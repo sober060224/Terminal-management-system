@@ -1,6 +1,9 @@
 const MENU_ITEMS = [
     { path: '/admin', title: '管理后台', icon: 'Setting', roles: ['ADMIN'] },
     { path: '/admin/users', title: '用户管理', icon: 'UserFilled', roles: ['ADMIN'] },
+    { path: '/admin/routes', title: '航线管理', icon: 'Guide', roles: ['ADMIN'] },
+    { path: '/admin/ships', title: '船舶管理', icon: 'Ship', roles: ['ADMIN'] },
+    { path: '/admin/schedules', title: '班次管理', icon: 'Calendar', roles: ['ADMIN'] },
     { path: '/admin/orders', title: '全部订单', icon: 'List', roles: ['ADMIN'] },
     { path: '/seller', title: '售票工作台', icon: 'Tickets', roles: ['ADMIN', 'SELLER'] },
     { path: '/seller/sell', title: '代售开票', icon: 'CirclePlus', roles: ['SELLER'] },

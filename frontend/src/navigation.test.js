@@ -8,6 +8,9 @@ describe('navigation', () => {
         expect(withoutRoles(navigationFor('ADMIN'))).toEqual([
             { path: '/admin', title: '管理后台', icon: 'Setting' },
             { path: '/admin/users', title: '用户管理', icon: 'UserFilled' },
+            { path: '/admin/routes', title: '航线管理', icon: 'Guide' },
+            { path: '/admin/ships', title: '船舶管理', icon: 'Ship' },
+            { path: '/admin/schedules', title: '班次管理', icon: 'Calendar' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
             { path: '/seller', title: '售票工作台', icon: 'Tickets' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
