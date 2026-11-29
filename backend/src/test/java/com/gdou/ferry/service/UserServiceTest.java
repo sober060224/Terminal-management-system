@@ -165,6 +165,7 @@ class UserServiceTest {
         assertEquals(originalUsername, saved.getUsername());
         assertEquals(originalPassword, saved.getPassword());
         assertEquals(UserStatus.ACTIVE, saved.getStatus());
+        assertEquals(1, saved.getAuthVersion());
     }
 
     @Test
@@ -207,6 +208,7 @@ class UserServiceTest {
         User saved = userService.changeStatus(2L, UserStatus.ACTIVE);
 
         assertEquals(UserStatus.ACTIVE, saved.getStatus());
+        assertEquals(1, saved.getAuthVersion());
     }
 
     @Test
@@ -218,6 +220,7 @@ class UserServiceTest {
         User saved = userService.resetPassword(2L, "new-password");
 
         assertTrue(encoder.matches("new-password", saved.getPassword()));
+        assertEquals(1, saved.getAuthVersion());
     }
 
     @Test
@@ -260,6 +263,35 @@ class UserServiceTest {
 
         assertNotEquals(oldHash, saved.getPassword());
         assertTrue(encoder.matches("new-password", saved.getPassword()));
+        assertEquals(1, saved.getAuthVersion());
+    }
+
+    @Test
+    void createUserRejectsMultibytePasswordBeyondBcryptLimit() {
+        when(userRepository.existsByUsername("staff1")).thenReturn(false);
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.createUser(new AdminUserForms.CreateUserRequest(
+                        "staff1", "中".repeat(25), "员工", "13800000000",
+                        "440100199001010015", "SELLER")));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, e.getCode());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void createUserRejectsIdCardThatIsShortAfterTrim() {
+        when(userRepository.existsByUsername("staff1")).thenReturn(false);
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.createUser(new AdminUserForms.CreateUserRequest(
+                        "staff1", "123456", "员工", "13800000000",
+                        "44030119900101001 ", "SELLER")));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, e.getCode());
+        verify(userRepository, never()).save(any(User.class));
     }
 
     private User user(Long id, Role role, UserStatus status) {

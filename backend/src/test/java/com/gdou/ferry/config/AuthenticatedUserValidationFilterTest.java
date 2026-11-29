@@ -101,6 +101,25 @@ class AuthenticatedUserValidationFilterTest {
     }
 
     @Test
+    void authVersionChangeRejectsOldSession() throws Exception {
+        User databaseUser = user(UserStatus.ACTIVE, Role.SELLER);
+        databaseUser.setAuthVersion(1);
+        LoginUser loginUser = new LoginUser(user(UserStatus.ACTIVE, Role.SELLER));
+        when(userRepository.findById(7L)).thenReturn(Optional.of(databaseUser));
+        authenticate(loginUser);
+
+        MockHttpServletRequest request = requestWithSession();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean called = new AtomicBoolean();
+
+        filter.doFilter(request, response, chain(called));
+
+        assertFalse(called.get());
+        assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatus());
+        verify(rememberMeServices).loginFail(request, response);
+    }
+
+    @Test
     void missingUserRejectsOldSession() throws Exception {
         LoginUser loginUser = new LoginUser(user(UserStatus.ACTIVE, Role.SELLER));
         when(userRepository.findById(7L)).thenReturn(Optional.empty());

@@ -92,6 +92,46 @@ class RememberMeServicesTest {
     }
 
     @Test
+    void roleChangeInvalidatesRememberMeCookie() {
+        User user = user("hashed-before");
+        RememberMeServices services = services(user);
+
+        MockHttpServletRequest loginRequest = new MockHttpServletRequest();
+        MockHttpServletResponse loginResponse = new MockHttpServletResponse();
+        services.loginSuccess(loginRequest, loginResponse, authentication(user));
+        Cookie cookie = loginResponse.getCookie(SecurityConfig.REMEMBER_ME_COOKIE_NAME);
+
+        user.setRole(Role.ADMIN);
+        user.setAuthVersion(1);
+        MockHttpServletRequest restoreRequest = new MockHttpServletRequest();
+        restoreRequest.setCookies(cookie);
+        assertNull(services.autoLogin(restoreRequest, new MockHttpServletResponse()));
+    }
+
+    @Test
+    void statusChangeAndReenableInvalidateRememberMeCookie() {
+        User user = user("hashed-before");
+        RememberMeServices services = services(user);
+
+        MockHttpServletRequest loginRequest = new MockHttpServletRequest();
+        MockHttpServletResponse loginResponse = new MockHttpServletResponse();
+        services.loginSuccess(loginRequest, loginResponse, authentication(user));
+        Cookie cookie = loginResponse.getCookie(SecurityConfig.REMEMBER_ME_COOKIE_NAME);
+
+        user.setStatus(UserStatus.DISABLED);
+        user.setAuthVersion(1);
+        MockHttpServletRequest disabledRequest = new MockHttpServletRequest();
+        disabledRequest.setCookies(cookie);
+        assertNull(services.autoLogin(disabledRequest, new MockHttpServletResponse()));
+
+        user.setStatus(UserStatus.ACTIVE);
+        user.setAuthVersion(2);
+        MockHttpServletRequest reenabledRequest = new MockHttpServletRequest();
+        reenabledRequest.setCookies(cookie);
+        assertNull(services.autoLogin(reenabledRequest, new MockHttpServletResponse()));
+    }
+
+    @Test
     void logoutCancelsRememberMeCookie() {
         User user = user("hashed");
         RememberMeServices services = services(user);

@@ -218,6 +218,19 @@ def main():
     status, body = create_user(admin, "m1bpass" + STAMP, "PASSENGER", "乘客员工")
     check("创建 PASSENGER 返回 400", status, 400)
     check("非法员工角色错误码", (body or {}).get("code"), "VALIDATION_ERROR")
+    status, body = create_user(admin, "m1bbytes" + STAMP, "SELLER", "多字节密码", "中" * 25)
+    check("25 个中文字符密码返回 400", status, 400)
+    check("多字节密码错误码", (body or {}).get("code"), "VALIDATION_ERROR")
+    status, body = admin.post("/api/admin/users", {
+        "username": "m1btrim" + STAMP,
+        "password": PASSWORD,
+        "name": "身份证边界",
+        "phone": "138" + STAMP[-8:],
+        "idCard": "44030119900101001 ",
+        "role": "SELLER",
+    })
+    check("身份证号尾随空格返回 400", status, 400)
+    check("身份证号错误码", (body or {}).get("code"), "VALIDATION_ERROR")
 
     query = urllib.parse.urlencode({"username": seller_username, "page": 1, "size": 10})
     status, body = admin.get("/api/admin/users?" + query)
@@ -305,7 +318,9 @@ def main():
     check("重置密码后旧 Session 401", status, 401)
 
     remember_only = Client()
-    remember_only.copy_cookie_from(seller2, "FERRY_REMEMBER_ME")
+    if old_remember is not None:
+        remember_only.jar.set_cookie(old_remember)
+    check_true("旧 Remember Me Cookie 已从保存快照恢复", remember_only.cookie("FERRY_REMEMBER_ME") is not None)
     status, body = remember_only.get("/api/auth/current")
     check("重置密码后旧 Remember Me 401", status, 401)
 
@@ -330,6 +345,25 @@ def main():
     check("角色变更 200", status, 200)
     status, body = seller2_again.get("/api/auth/current")
     check("角色变更后旧 Session 401", status, 401)
+
+    status, body = create_user(admin, seller3_username, "SELLER", "Remember 角色员工")
+    seller3_id = ((body or {}).get("data") or {}).get("id")
+    seller3, status, _ = login(seller3_username, PASSWORD, True)
+    old_role_cookie = seller3.cookie("FERRY_REMEMBER_ME")
+    check("角色变更 remembers 前置 Cookie", old_role_cookie is not None, True)
+    status, _ = admin.patch(f"/api/admin/users/{seller3_id}", {"role": "ADMIN"})
+    check("角色变更 remembers 设置 200", status, 200)
+    role_remember_only = Client()
+    if old_role_cookie is not None:
+        role_remember_only.jar.set_cookie(old_role_cookie)
+    status, body = role_remember_only.get("/api/auth/current")
+    check("角色变更后旧 Remember Me 401", status, 401)
+    admin.patch(f"/api/admin/users/{seller3_id}", {"role": "SELLER"})
+
+    status, _ = admin.patch(f"/api/admin/users/{seller2_id}/status", {"status": "DISABLED"})
+    status, _ = admin.patch(f"/api/admin/users/{seller2_id}/status", {"status": "ACTIVE"})
+    status, body = seller2_again.get("/api/auth/current")
+    check("禁用后重新启用旧 Session 401", status, 401)
 
     print("\n[4] 注册边界、个人资料、本人改密与 Remember Me 行为")
     _, status, body = register("abc")

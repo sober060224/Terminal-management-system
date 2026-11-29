@@ -54,9 +54,14 @@ console.log('\n[管理员用户管理]')
 
     await page.getByPlaceholder('用户名子串').fill('seller1')
     await Promise.all([
-        page.waitForResponse((response) => response.url().includes('/api/admin/users') && response.status() === 200),
+        page.waitForResponse((response) =>
+            response.url().includes('/api/admin/users') &&
+            response.url().includes('username=seller1') &&
+            response.status() === 200),
         page.getByRole('button', { name: '查询' }).click()
     ])
+    await page.waitForFunction(() =>
+        document.querySelector('.el-table')?.innerText.includes('seller1'))
     check('用户名筛选命中 seller1', (await page.locator('.el-table').innerText()).includes('seller1'), true)
     await page.getByRole('button', { name: '编辑' }).first().click()
     const dialog = page.locator('.el-dialog').filter({ hasText: '编辑用户' })
