@@ -14,6 +14,10 @@ public final class ErrorCodes {
     public static final String FORBIDDEN = "FORBIDDEN";
     /** 用户名已被占用 */
     public static final String USERNAME_EXISTS = "USERNAME_EXISTS";
+    /** 不能禁用或降级最后一名启用管理员 */
+    public static final String LAST_ADMIN = "LAST_ADMIN";
+    /** 原密码错误 */
+    public static final String OLD_PASSWORD_INCORRECT = "OLD_PASSWORD_INCORRECT";
     /** 请求参数不合法 */
     public static final String VALIDATION_ERROR = "VALIDATION_ERROR";
     /** 资源不存在 */

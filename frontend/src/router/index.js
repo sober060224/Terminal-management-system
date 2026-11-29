@@ -27,6 +27,12 @@ const routes = [
                 meta: { roles: ['PASSENGER', 'ADMIN'], title: '查询班次' }
             },
             {
+                path: 'profile',
+                name: 'profile',
+                component: () => import('../views/ProfileView.vue'),
+                meta: { roles: ['PASSENGER', 'ADMIN'], title: '个人中心' }
+            },
+            {
                 path: 'my-orders',
                 name: 'my-orders',
                 component: () => import('../views/passenger/MyOrders.vue'),
@@ -57,6 +63,18 @@ const routes = [
                 meta: { roles: ['ADMIN'], title: '管理后台' }
             },
             {
+                path: 'users',
+                name: 'admin-users',
+                component: () => import('../views/admin/AdminUsers.vue'),
+                meta: { roles: ['ADMIN'], title: '用户管理' }
+            },
+            {
+                path: 'profile',
+                name: 'admin-profile',
+                component: () => import('../views/ProfileView.vue'),
+                meta: { roles: ['ADMIN'], title: '个人中心' }
+            },
+            {
                 path: 'orders',
                 name: 'admin-orders',
                 component: () => import('../views/admin/AdminOrders.vue'),
@@ -85,6 +103,12 @@ const routes = [
                 name: 'seller-sell',
                 component: () => import('../views/seller/SellerSell.vue'),
                 meta: { roles: ['SELLER', 'ADMIN'], title: '代售开票' }
+            },
+            {
+                path: 'profile',
+                name: 'seller-profile',
+                component: () => import('../views/ProfileView.vue'),
+                meta: { roles: ['SELLER', 'ADMIN'], title: '个人中心' }
             },
             {
                 path: 'orders',

@@ -6,7 +6,17 @@ export const authApi = {
     register: (data) => request.post('/auth/register', data),
     login: (data) => request.post('/auth/login', data),
     current: () => request.get('/auth/current'),
-    logout: () => request.post('/auth/logout')
+    logout: () => request.post('/auth/logout'),
+    updateProfile: (data) => request.patch('/auth/me', data),
+    changePassword: (data) => request.put('/auth/password', data)
+}
+
+export const adminUserApi = {
+    list: (params) => request.get('/admin/users', { params }),
+    create: (data) => request.post('/admin/users', data),
+    update: (id, data) => request.patch(`/admin/users/${id}`, data),
+    resetPassword: (id, data) => request.put(`/admin/users/${id}/password`, data),
+    changeStatus: (id, data) => request.patch(`/admin/users/${id}/status`, data)
 }
 
 export const scheduleApi = {
