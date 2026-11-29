@@ -63,6 +63,8 @@ cd frontend && npm run test             # 前端用例，条数以命令输出�
 cd backend  && mvnw.cmd -B -o test     # 后端用例，条数以命令输出为准（含退票手续费、改签窗口、订单结清判据）
 verify\verify-db.cmd                   # 干净库导入 database.sql 并自检（8表/3视图/2触发器/1存储过程/500座位）
 verify\verify-m0.cmd                   # 端到端接口验收：CSRF/注册/登录/鉴权/登出，全 assert
+verify\verify-m1b.cmd                 # 模块一 B：用户管理、个人中心、改密、最后管理员与会话失效
+verify\verify-m1b-browser.cmd         # 真实浏览器：管理员用户管理与三端个人中心
 verify\verify-api-doc.cmd              # docs/api.md 里的响应示例 vs 实测响应
 verify\verify-m0-browser.cmd           # 真实浏览器：三角色落点 + 登出换账号（需在 frontend 下跑 node e2e/m0-browser.mjs）
 verify\verify-m3.cmd                   # 模块三端到端 + 并发：退改签规则、部分退票、双线程并发 + 退票/取消/改签三路并发 + 视图收入断言
