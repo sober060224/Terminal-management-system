@@ -22,6 +22,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 
@@ -53,12 +54,13 @@ public class UserService implements UserDetailsService {
             throw new BizException("用户名已存在", HttpStatus.CONFLICT, ErrorCodes.USERNAME_EXISTS);
         }
 
+        validatePassword(password);
         User user = new User();
         user.setUsername(normalizedUsername);
         user.setPassword(passwordEncoder.encode(password));
         user.setName(name.trim());
         user.setPhone(phone);
-        user.setIdCard(idCard);
+        user.setIdCard(requiredIdCard(idCard));
         user.setRole(Role.PASSENGER);
         user.setStatus(UserStatus.ACTIVE);
         return userRepository.save(user);
@@ -84,13 +86,14 @@ public class UserService implements UserDetailsService {
             throw new BizException("用户名已存在", HttpStatus.CONFLICT, ErrorCodes.USERNAME_EXISTS);
         }
         Role role = parseEmployeeRole(form.role());
+        validatePassword(form.password());
 
         User user = new User();
         user.setUsername(username);
         user.setPassword(passwordEncoder.encode(form.password()));
         user.setName(requiredName(form.name()));
         user.setPhone(form.phone().trim());
-        user.setIdCard(form.idCard().trim());
+        user.setIdCard(requiredIdCard(form.idCard()));
         user.setRole(role);
         user.setStatus(UserStatus.ACTIVE);
         return userRepository.save(user);
@@ -122,9 +125,12 @@ public class UserService implements UserDetailsService {
             target.setPhone(form.phone().trim());
         }
         if (form.idCard() != null) {
-            target.setIdCard(form.idCard().trim());
+            target.setIdCard(requiredIdCard(form.idCard()));
         }
-        target.setRole(newRole);
+        if (target.getRole() != newRole) {
+            target.setRole(newRole);
+            bumpAuthVersion(target);
+        }
         return userRepository.save(target);
     }
 
@@ -132,7 +138,9 @@ public class UserService implements UserDetailsService {
     public User resetPassword(Long id, String newPassword) {
         User target = userRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BizException("用户不存在", HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND));
+        validatePassword(newPassword);
         target.setPassword(passwordEncoder.encode(newPassword));
+        bumpAuthVersion(target);
         return userRepository.save(target);
     }
 
@@ -152,6 +160,7 @@ public class UserService implements UserDetailsService {
             throw lastAdmin();
         }
         target.setStatus(newStatus);
+        bumpAuthVersion(target);
         return userRepository.save(target);
     }
 
@@ -178,7 +187,9 @@ public class UserService implements UserDetailsService {
         if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
             throw new BizException("原密码错误", HttpStatus.BAD_REQUEST, ErrorCodes.OLD_PASSWORD_INCORRECT);
         }
+        validatePassword(newPassword);
         user.setPassword(passwordEncoder.encode(newPassword));
+        bumpAuthVersion(user);
         return userRepository.save(user);
     }
 
@@ -213,6 +224,24 @@ public class UserService implements UserDetailsService {
             throw validation("姓名长度为1-50字符");
         }
         return value;
+    }
+
+    private String requiredIdCard(String idCard) {
+        String value = idCard == null ? "" : idCard.trim();
+        if (value.length() != 18) {
+            throw validation("身份证号必须为18位");
+        }
+        return value;
+    }
+
+    private void validatePassword(String password) {
+        if (password == null || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw validation("密码不能超过72字节");
+        }
+    }
+
+    private void bumpAuthVersion(User user) {
+        user.setAuthVersion(user.getAuthVersion() + 1);
     }
 
     private String escapeLike(String value) {

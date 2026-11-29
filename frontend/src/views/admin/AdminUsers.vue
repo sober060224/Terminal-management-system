@@ -127,7 +127,7 @@ function validateForm() {
         ElMessage.warning('手机号格式不正确')
         return false
     }
-    if (!form.idCard || form.idCard.length !== 18) {
+    if (!(form.idCard || '').trim() || (form.idCard || '').trim().length !== 18) {
         ElMessage.warning('身份证号必须为18位')
         return false
     }
@@ -146,15 +146,16 @@ function validateForm() {
 
 async function save() {
     if (!validateForm()) return
+    const isCreate = dialogMode.value === 'create'
     saving.value = true
     try {
-        if (dialogMode.value === 'create') {
+        if (isCreate) {
             await adminUserApi.create({
                 username: form.username.trim(),
                 password: form.password,
                 name: form.name.trim(),
                 phone: form.phone,
-                idCard: form.idCard,
+                idCard: form.idCard.trim(),
                 role: form.role
             })
             ElMessage.success('用户创建成功')
@@ -170,16 +171,23 @@ async function save() {
                     return
                 }
             }
-            await adminUserApi.update(form.id, {
+            const result = await adminUserApi.update(form.id, {
                 name: form.name.trim(),
                 phone: form.phone,
-                idCard: form.idCard,
+                idCard: form.idCard.trim(),
                 role: form.role
             })
+            if (store.profile && form.id === store.profile.id && result.data) {
+                store.profile = result.data
+            }
             ElMessage.success('用户信息修改成功')
         }
         dialogVisible.value = false
-        await loadPage()
+        if (isCreate) {
+            await reload(queryParams())
+        } else {
+            await loadPage()
+        }
     } catch (e) {
         ElMessage.error(e.message || '保存用户失败')
     } finally {
@@ -197,6 +205,17 @@ async function resetPassword() {
     if (!passwordForm.newPassword || passwordForm.newPassword.length < 6 || passwordForm.newPassword.length > 50) {
         ElMessage.warning('新密码长度为6-50字符')
         return
+    }
+    if (store.profile && passwordTarget.value && passwordTarget.value.id === store.profile.id) {
+        try {
+            await ElMessageBox.confirm(
+                '重置本人密码后，当前 Session 会在下一次请求时失效，需要重新登录。确认继续？',
+                '重置本人密码',
+                { type: 'warning', confirmButtonText: '确认重置', cancelButtonText: '取消' }
+            )
+        } catch {
+            return
+        }
     }
     passwordSaving.value = true
     try {

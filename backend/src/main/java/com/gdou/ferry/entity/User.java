@@ -42,4 +42,8 @@ public class User extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private UserStatus status = UserStatus.ACTIVE;
+
+    @JsonIgnore
+    @Column(name = "auth_version", nullable = false)
+    private long authVersion;
 }
