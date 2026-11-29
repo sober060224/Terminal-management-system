@@ -353,8 +353,8 @@ Cookie: JSESSIONID=...
 | `username` | string | 登录账号 |
 | `role` | string | 角色：`ADMIN` / `SELLER` / `PASSENGER` |
 | `name` | string | 真实姓名 |
-| `phone` | string | 手机号 |
 | `idCard` | string | 身份证号；仅在返回本人资料时出现（注册、登录、current） |
+| `phone` | string | 手机号 |
 | `status` | string | 状态：`ACTIVE` / `DISABLED` / `PENDING` / `REJECTED` |
 | `createTime` | string | 注册时间，`yyyy-MM-ddTHH:mm:ss`（本地时区 `Asia/Shanghai`，秒级，无小数位） |
 
