@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.util.List;
 
@@ -29,8 +31,8 @@ class UserDirectoryJpaRepositoryTest {
     void batchLookupReturnsOnlyRequestedUsersSortedById() {
         User active = save("active-seller", Role.SELLER, UserStatus.ACTIVE);
         User disabled = save("disabled-seller", Role.SELLER, UserStatus.DISABLED);
-        save("unrequested-pending-seller", Role.SELLER, UserStatus.PENDING);
-        save("unrequested-passenger", Role.PASSENGER, UserStatus.ACTIVE);
+        save("unrequested-pending", Role.SELLER, UserStatus.PENDING);
+        save("other-passenger", Role.PASSENGER, UserStatus.ACTIVE);
 
         UserDirectoryService directory = new UserDirectoryService(userRepository);
         List<Long> requestedIds = List.of(disabled.getId(), active.getId());
@@ -58,6 +60,19 @@ class UserDirectoryJpaRepositoryTest {
                         .toList());
     }
 
+    @Test
+    void adminSearchPaginatesInDatabase() {
+        save("seller-a", Role.SELLER, UserStatus.ACTIVE);
+        save("seller-b", Role.SELLER, UserStatus.ACTIVE);
+        save("seller-c", Role.SELLER, UserStatus.ACTIVE);
+
+        var result = userRepository.searchForAdmin(
+                null, null, Role.SELLER, PageRequest.of(1, 1, Sort.by(Sort.Direction.DESC, "id")));
+
+        assertEquals(3, result.getTotalElements());
+        assertEquals(1, result.getContent().size());
+        assertEquals(3, result.getTotalPages());
+    }
     private User save(String username, Role role, UserStatus status) {
         User user = new User();
         user.setUsername(username);
@@ -68,5 +83,17 @@ class UserDirectoryJpaRepositoryTest {
         user.setRole(role);
         user.setStatus(status);
         return userRepository.saveAndFlush(user);
+    }
+
+    @Test
+    void adminSearchFiltersBySubstringAndRole() {
+        User seller = save("alice-seller", Role.SELLER, UserStatus.ACTIVE);
+        save("alice-passenger", Role.PASSENGER, UserStatus.ACTIVE);
+        save("bob-seller", Role.SELLER, UserStatus.ACTIVE);
+
+        var result = userRepository.searchForAdmin("alice", null, Role.SELLER, PageRequest.of(0, 10));
+
+        assertEquals(1, result.getTotalElements());
+        assertEquals(seller.getId(), result.getContent().getFirst().getId());
     }
 }

@@ -187,11 +187,11 @@ check("带会话查 current 200", st, 200)
 check("current 返回用户名", body.get("data", {}).get("username"), "admin")
 check("current 返回身份证号", body.get("data", {}).get("idCard"), "440100199001011001")
 
-# 判据不是「不等于 403」：M0 没有 /api/admin/** 的业务接口，管理员拿到的是 404
+# 判据不是「不等于 403」：用一个不存在的 /api/admin/** 探针，管理员拿到的是 404
 # （Spring 静态资源处理器），乘客/售票员拿到的是 403（被安全过滤链拦下）。
 # 只有「管理员 404 + 其他角色 403」才证明角色过滤真的生效。
-st, body = op.get_json("/api/admin/users")
-check("管理员通过角色过滤（404=没有该接口，不是 403）", st, 404)
+st, body = op.get_json("/api/admin/__m0_probe")
+check("管理员通过角色过滤（不存在接口返回 404，不是 403）", st, 404)
 
 op = Client()
 op.seed_csrf()
@@ -264,14 +264,14 @@ op.post("/api/auth/login", {"username": PASSENGER, "password": PASSWORD})
 st, body = op.get_json("/api/auth/current")
 check("新乘客登录后 current 200", st, 200)
 check("新乘客角色 PASSENGER", body.get("data", {}).get("role"), "PASSENGER")
-st, body = op.get_json("/api/admin/users")
+st, body = op.get_json("/api/admin/__m0_probe")
 check("乘客访问管理接口 403", st, 403)
 check("403 错误码 FORBIDDEN", body.get("code"), "FORBIDDEN")
 
 op = Client()
 op.seed_csrf()
 op.post("/api/auth/login", {"username": "seller1", "password": "seller123"})
-st, body = op.get_json("/api/admin/users")
+st, body = op.get_json("/api/admin/__m0_probe")
 check("售票员访问管理接口 403", st, 403)
 
 # --- 4. 登出 ---

@@ -7,6 +7,7 @@ describe('navigation', () => {
     it('管理员菜单保持现有入口、标题和图标', () => {
         expect(withoutRoles(navigationFor('ADMIN'))).toEqual([
             { path: '/admin', title: '管理后台', icon: 'Setting' },
+            { path: '/admin/users', title: '用户管理', icon: 'UserFilled' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
             { path: '/seller', title: '售票工作台', icon: 'Tickets' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },

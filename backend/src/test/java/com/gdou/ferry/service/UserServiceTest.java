@@ -1,16 +1,26 @@
 package com.gdou.ferry.service;
 
 import com.gdou.ferry.common.BizException;
+import com.gdou.ferry.common.ErrorCodes;
+import com.gdou.ferry.dto.AdminUserForms;
+import com.gdou.ferry.dto.PageQuery;
+import com.gdou.ferry.dto.PageView;
+import com.gdou.ferry.dto.ProfileForms;
+import com.gdou.ferry.dto.UserView;
 import com.gdou.ferry.entity.Role;
 import com.gdou.ferry.entity.User;
 import com.gdou.ferry.entity.UserStatus;
 import com.gdou.ferry.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -19,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -76,5 +88,190 @@ class UserServiceTest {
 
         BizException e = assertThrows(BizException.class, () -> userService.findById(99L));
         assertSame(HttpStatus.BAD_REQUEST, e.getStatus());
+    }
+
+    @Test
+    void searchUsersEscapesLikeWildcardsAndMapsPageView() {
+        User seller = user(7L, Role.SELLER, UserStatus.ACTIVE);
+        when(userRepository.searchForAdmin(eq("A!%B!_C!!"), isNull(), eq(Role.SELLER), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(seller), PageRequest.of(0, 10), 1));
+
+        PageView<UserView> result = userService.searchUsers(
+                " A%B_C! ", "  ", Role.SELLER, new PageQuery(1, 10));
+
+        assertEquals(1, result.total());
+        assertEquals(1, result.page());
+        assertEquals(10, result.size());
+        assertEquals(7L, result.items().getFirst().id());
+        verify(userRepository).searchForAdmin(
+                eq("A!%B!_C!!"), isNull(), eq(Role.SELLER), any(Pageable.class));
+    }
+
+    @Test
+    void createEmployeeHashesPasswordAndSetsActive() {
+        when(userRepository.existsByUsername("staff1")).thenReturn(false);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User saved = userService.createUser(new AdminUserForms.CreateUserRequest(
+                " staff1 ", "123456", " 员工 ", "13800000000", "440100199001010015", "seller"));
+
+        assertEquals("staff1", saved.getUsername());
+        assertEquals(Role.SELLER, saved.getRole());
+        assertEquals(UserStatus.ACTIVE, saved.getStatus());
+        assertEquals("员工", saved.getName());
+        assertTrue(encoder.matches("123456", saved.getPassword()));
+    }
+
+    @Test
+    void createUserRejectsDuplicateUsername() {
+        when(userRepository.existsByUsername("staff1")).thenReturn(true);
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.createUser(new AdminUserForms.CreateUserRequest(
+                        "staff1", "123456", "员工", "13800000000", "440100199001010015", "ADMIN")));
+
+        assertEquals(HttpStatus.CONFLICT, e.getStatus());
+        assertEquals(ErrorCodes.USERNAME_EXISTS, e.getCode());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void createUserRejectsPassengerRole() {
+        BizException e = assertThrows(BizException.class,
+                () -> userService.createUser(new AdminUserForms.CreateUserRequest(
+                        "staff1", "123456", "员工", "13800000000", "440100199001010015", "PASSENGER")));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, e.getCode());
+    }
+
+    @Test
+    void updateUserChangesOnlyEditableFieldsAndPromotesRole() {
+        User target = user(2L, Role.SELLER, UserStatus.ACTIVE);
+        String originalUsername = target.getUsername();
+        String originalPassword = target.getPassword();
+        when(userRepository.findForUpdateByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE)).thenReturn(List.of());
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(target));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User saved = userService.updateUser(2L, new AdminUserForms.UpdateUserRequest(
+                "新姓名", "13900000000", "440100199001010026", Role.ADMIN,
+                null, null, null));
+
+        assertEquals("新姓名", saved.getName());
+        assertEquals("13900000000", saved.getPhone());
+        assertEquals("440100199001010026", saved.getIdCard());
+        assertEquals(Role.ADMIN, saved.getRole());
+        assertEquals(originalUsername, saved.getUsername());
+        assertEquals(originalPassword, saved.getPassword());
+        assertEquals(UserStatus.ACTIVE, saved.getStatus());
+    }
+
+    @Test
+    void updateUserRejectsLastActiveAdminDemotion() {
+        User admin = user(1L, Role.ADMIN, UserStatus.ACTIVE);
+        when(userRepository.findForUpdateByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE))
+                .thenReturn(List.of(admin));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(admin));
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.updateUser(1L, new AdminUserForms.UpdateUserRequest(
+                        null, null, null, Role.SELLER, null, null, null)));
+
+        assertEquals(HttpStatus.CONFLICT, e.getStatus());
+        assertEquals(ErrorCodes.LAST_ADMIN, e.getCode());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void changeStatusRejectsLastActiveAdminDisable() {
+        User admin = user(1L, Role.ADMIN, UserStatus.ACTIVE);
+        when(userRepository.findForUpdateByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE))
+                .thenReturn(List.of(admin));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(admin));
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.changeStatus(1L, UserStatus.DISABLED));
+
+        assertEquals(HttpStatus.CONFLICT, e.getStatus());
+        assertEquals(ErrorCodes.LAST_ADMIN, e.getCode());
+    }
+
+    @Test
+    void changeStatusEnablesDisabledUser() {
+        User seller = user(2L, Role.SELLER, UserStatus.DISABLED);
+        when(userRepository.findForUpdateByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE)).thenReturn(List.of());
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(seller));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User saved = userService.changeStatus(2L, UserStatus.ACTIVE);
+
+        assertEquals(UserStatus.ACTIVE, saved.getStatus());
+    }
+
+    @Test
+    void resetPasswordHashesNewPassword() {
+        User seller = user(2L, Role.SELLER, UserStatus.ACTIVE);
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(seller));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User saved = userService.resetPassword(2L, "new-password");
+
+        assertTrue(encoder.matches("new-password", saved.getPassword()));
+    }
+
+    @Test
+    void updateProfileChangesNameAndPhoneOnly() {
+        User seller = user(2L, Role.SELLER, UserStatus.ACTIVE);
+        String originalRole = seller.getRole().name();
+        String originalIdCard = seller.getIdCard();
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(seller));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User saved = userService.updateProfile(2L,
+                new ProfileForms.UpdateProfileRequest("新姓名", "13900000000", null, null, null, null, null));
+
+        assertEquals("新姓名", saved.getName());
+        assertEquals("13900000000", saved.getPhone());
+        assertEquals(originalRole, saved.getRole().name());
+        assertEquals(originalIdCard, saved.getIdCard());
+    }
+
+    @Test
+    void changePasswordRejectsIncorrectOldPassword() {
+        User user = user(1L, Role.PASSENGER, UserStatus.ACTIVE);
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.changePassword(1L, "wrong-old", "new-password"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+        assertEquals(ErrorCodes.OLD_PASSWORD_INCORRECT, e.getCode());
+    }
+
+    @Test
+    void changePasswordStoresNewHash() {
+        User user = user(1L, Role.PASSENGER, UserStatus.ACTIVE);
+        String oldHash = user.getPassword();
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User saved = userService.changePassword(1L, "123456", "new-password");
+
+        assertNotEquals(oldHash, saved.getPassword());
+        assertTrue(encoder.matches("new-password", saved.getPassword()));
+    }
+
+    private User user(Long id, Role role, UserStatus status) {
+        User user = new User();
+        user.setId(id);
+        user.setUsername("user" + id);
+        user.setPassword(encoder.encode("123456"));
+        user.setName("测试用户");
+        user.setPhone("13800000000");
+        user.setIdCard("440100199001010015");
+        user.setRole(role);
+        user.setStatus(status);
+        return user;
     }
 }

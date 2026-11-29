@@ -5,6 +5,7 @@ import com.gdou.ferry.common.ErrorCodes;
 import com.gdou.ferry.common.LoginUser;
 import com.gdou.ferry.common.Result;
 import com.gdou.ferry.dto.AuthForms;
+import com.gdou.ferry.dto.ProfileForms;
 import com.gdou.ferry.entity.Role;
 import com.gdou.ferry.entity.User;
 import com.gdou.ferry.entity.UserStatus;
@@ -36,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -147,6 +149,47 @@ class AuthControllerTest {
         verify(rememberMeServices).loginFail(request, response);
     }
 
+    @Test
+    void updateMeReturnsUpdatedOwnProfile() {
+        User user = user();
+        user.setName("新姓名");
+        when(userService.updateProfile(eq(7L), any(ProfileForms.UpdateProfileRequest.class))).thenReturn(user);
+
+        Result<Map<String, Object>> result = controller.updateMe(
+                new LoginUser(user),
+                new ProfileForms.UpdateProfileRequest("新姓名", null, null, null, null, null, null));
+
+        assertEquals("新姓名", result.getData().get("name"));
+        assertEquals("440100199001010015", result.getData().get("idCard"));
+        verify(userService).updateProfile(eq(7L), any(ProfileForms.UpdateProfileRequest.class));
+    }
+
+    @Test
+    void changePasswordRefreshesCurrentSessionPasswordSnapshot() {
+        User oldUser = user();
+        User updatedUser = user();
+        updatedUser.setPassword("hashed-after-change");
+        when(userService.changePassword(7L, "123456", "new-password")).thenReturn(updatedUser);
+
+        LoginUser loginUser = new LoginUser(oldUser);
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new UsernamePasswordAuthenticationToken(
+                loginUser, null, loginUser.getAuthorities()));
+        SecurityContextHolder.setContext(context);
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setSession(new MockHttpSession());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        Result<Void> result = controller.changePassword(loginUser,
+                new ProfileForms.ChangePasswordRequest("123456", "new-password"), request, response);
+
+        assertTrue(result.isSuccess());
+        LoginUser refreshed = (LoginUser) SecurityContextHolder.getContext()
+                .getAuthentication().getPrincipal();
+        assertEquals("hashed-after-change", refreshed.getPassword());
+        verify(securityContextRepository).saveContext(any(), eq(request), eq(response));
+    }
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
