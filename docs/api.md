@@ -1,6 +1,6 @@
 # 轮渡码头客运管理系统 API 文档
 
-**版本**: M3 (2026-11-21)  
+**版本**: M3 + M1B (2026-11-29)<br>
 **基础路径**: `/api`  
 **认证方式**: Session Cookie (Spring Security)
 
@@ -44,7 +44,7 @@
 
 ---
 
-## 2. 错误码表（M0）
+## 2. 错误码表（M0/M1B）
 
 | 错误码 | HTTP 状态码 | message 示例 |
 |--------|-------------|--------------|
@@ -52,6 +52,8 @@
 | `NOT_LOGGED_IN` | 401 | "请先登录" |
 | `FORBIDDEN` | 403 | "当前角色没有执行该操作的权限" |
 | `USERNAME_EXISTS` | 409 | "用户名已存在" |
+| `LAST_ADMIN` | 409 | "不能禁用或降级最后一名启用管理员" |
+| `OLD_PASSWORD_INCORRECT` | 400 | "原密码错误" |
 | `VALIDATION_ERROR` | 400 | "手机号格式不正确" |
 | `NOT_FOUND` | 404 | "资源不存在" |
 | `CONFLICT` | 409 | "数据冲突，请检查输入" |
@@ -72,22 +74,21 @@
 
 ---
 
-## 3. 认证接口（M0 全部接口）
+## 3. 认证接口（M0/M1B）
 
-M0 只有下面 5 个接口。业务接口（航线/班次/售票/检票/统计）从 M1 起按模块往上加，
+M0/M1B 包含下面 7 个认证接口。业务接口（航线/班次/售票/检票/统计）从 M1 起按模块往上加，
 它们的路径前缀与所需角色已经是确定的：
 
-| 路径前缀 | 允许的角色 | M0 现状 |
+| 路径前缀 | 允许的角色 | 当前实现 |
 |----------|------------|---------|
-| `/api/auth/**` | 公开（登录/注册/取令牌）或已登录（current/logout） | 已实现 |
-| `/api/admin/**` | 仅 `ADMIN` | 尚未实现任何业务接口，管理员访问会得到 **404**，其他角色得到 **403** |
-| `/api/seller/**` | `SELLER` 与 `ADMIN` | 同上 |
-| 其他 `/api/**` | 任何已登录用户 | 同上 |
+| `/api/auth/**` | 公开（登录/注册/取令牌）或已登录（current/logout/me/password） | 已实现 |
+| `/api/admin/**` | 仅 `ADMIN` | 用户管理已有实现；其他未实现路径通过角色过滤后返回 404 |
+| `/api/seller/**` | `SELLER` 与 `ADMIN` | 模块三已有实现 |
+| 其他 `/api/**` | 任何已登录用户 | 模块一/三已有实现 |
 
-判定规则（`backend/.../config/SecurityConfig.java`）：先按角色过滤（不满足 → 403
-`FORBIDDEN`），再落到控制器（没有对应处理方法 → 404）。所以「管理员 404 / 售票员 403」
-这一对结果就是角色过滤生效的证据，不能只看「不是 403」。
-
+判定规则（`backend/.../config/SecurityConfig.java`）：先认证再按角色过滤（不满足 → 403
+`FORBIDDEN`），最后落到控制器（没有对应处理方法 → 404）。因此未登录是 401，角色不符是 403；
+通过角色过滤但无路由才是 404。
 
 ### 3.0 获取 CSRF Token
 
@@ -341,7 +342,62 @@ Cookie: JSESSIONID=...
 
 ---
 
-## 4. 数据模型（M0 用户信息）
+### 3.5 修改本人资料
+
+**请求**
+
+```http
+PATCH /api/auth/me
+Content-Type: application/json
+Cookie: JSESSIONID=...
+```
+
+```json
+{
+  "name": "新姓名",
+  "phone": "13800000000"
+}
+```
+
+本人只能修改 `name` 和 `phone`。请求中出现非 `null` 的 `username`、`role`、`idCard`、`status` 或 `password` 时返回 400 `VALIDATION_ERROR`；用户名、角色、身份证号和状态不因该接口改变。
+
+**成功响应** (200)：返回更新后的本人资料，字段同 `GET /api/auth/current`。
+
+---
+
+### 3.6 修改本人密码
+
+**请求**
+
+```http
+PUT /api/auth/password
+Content-Type: application/json
+Cookie: JSESSIONID=...
+```
+
+```json
+{
+  "oldPassword": "旧密码",
+  "newPassword": "新密码"
+}
+```
+
+**成功响应** (200)
+
+```json
+{
+  "success": true,
+  "message": "密码修改成功",
+  "data": null,
+  "code": null
+}
+```
+
+原密码错误时返回 400 `OLD_PASSWORD_INCORRECT`。修改成功后旧密码立即失效；当前 Session 保持有效，其他旧 Session 和旧 Remember Me 凭据在下一次请求时失效。
+
+---
+
+## 4. 数据模型（M0/M1B 用户信息）
 
 ### UserDTO
 
@@ -353,12 +409,12 @@ Cookie: JSESSIONID=...
 | `username` | string | 登录账号 |
 | `role` | string | 角色：`ADMIN` / `SELLER` / `PASSENGER` |
 | `name` | string | 真实姓名 |
-| `idCard` | string | 身份证号；仅在返回本人资料时出现（注册、登录、current） |
+| `idCard` | string | 身份证号；本人资料和管理员用户列表可见，其他场景不返回 |
 | `phone` | string | 手机号 |
 | `status` | string | 状态：`ACTIVE` / `DISABLED` / `PENDING` / `REJECTED` |
 | `createTime` | string | 注册时间，`yyyy-MM-ddTHH:mm:ss`（本地时区 `Asia/Shanghai`，秒级，无小数位） |
 
-**注意**: `password` 永远不出现在响应中；`idCard` 仅在注册、登录、current 返回本人资料时出现，不对其他用户公开。
+**注意**: `password` 永远不出现在响应中；`idCard` 仅在本人资料（注册、登录、current、本人资料修改）和管理员用户列表/用户编辑响应中返回，不向普通用户或售票员公开他人身份证号。
 
 ---
 
@@ -803,6 +859,96 @@ hash 路由。同一份「订单 + 票」列表组件按角色挂在不同布局
 | 模块五 | `/api/admin/reports/**` | `ADMIN` | 预留；全站统计和售票员排名 |
 
 模块四、五的当前用户 ID 只能从登录上下文取得。检票记录以 `check_in.seller_id` 为人员事实，销售业绩以 `orders.seller_id` 为人员事实；通过 `UserReference` 解析姓名，但不根据当前 `user.role` 反推历史身份。`/api/seller/performance` 的 `ADMIN` 调用同样只看登录人本人；管理员查看全站售票员排名使用 `/api/admin/reports/**`。
+
+---
+
+## 9. 模块一：管理员用户管理与个人中心（M1B）
+
+### 9.1 公共分页
+
+所有分页接口使用同一分页参数和响应结构：
+
+| 参数 | 默认值 | 约束 |
+|---|---:|---|
+| `page` | 1 | 从 1 开始 |
+| `size` | 10 | 1–100；大于 100 或小于 1 返回 400 `VALIDATION_ERROR` |
+
+```json
+{
+  "total": 37,
+  "page": 2,
+  "size": 10,
+  "items": []
+}
+```
+
+`PageView<T>` 固定字段为 `total`、`page`、`size`、`items`。用户列表由数据库分页完成，不在应用层截取全表。
+
+### 9.2 管理员用户接口
+
+以下接口全部要求 `ADMIN`；未登录返回 401 `NOT_LOGGED_IN`，其他角色返回 403 `FORBIDDEN`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/admin/users` | 分页列表，支持 `username`、`name` 子串搜索和 `role` 筛选 |
+| `POST` | `/api/admin/users` | 创建 `ADMIN` / `SELLER` 员工账号，初始状态 `ACTIVE` |
+| `PATCH` | `/api/admin/users/{id}` | 修改姓名、手机号、身份证号、角色；用户名不可修改 |
+| `PUT` | `/api/admin/users/{id}/password` | 管理员重置密码 |
+| `PATCH` | `/api/admin/users/{id}/status` | 启用或禁用用户，只接受 `ACTIVE` / `DISABLED` |
+
+列表响应示例：
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "total": 1,
+    "page": 1,
+    "size": 10,
+    "items": [
+      {
+        "id": 2,
+        "username": "seller1",
+        "role": "SELLER",
+        "name": "张售票",
+        "phone": "13800000002",
+        "idCard": "440100199002021002",
+        "status": "ACTIVE",
+        "createTime": "2026-11-20T21:18:25"
+      }
+    ]
+  },
+  "code": null
+}
+```
+
+创建请求字段：
+
+```json
+{
+  "username": "staff1",
+  "password": "123456",
+  "name": "新员工",
+  "phone": "13800000000",
+  "idCard": "440100199001010015",
+  "role": "SELLER"
+}
+```
+
+编辑请求只接受 `name`、`phone`、`idCard`、`role`；请求中出现非 `null` 的 `username`、`password` 或 `status` 时返回 400。状态变更使用单独的 `PATCH /status` 接口。重置密码请求体为 `{ "newPassword": "..." }`。
+
+不能禁用或降级最后一名启用管理员，冲突返回 409 `LAST_ADMIN`。禁用代替物理删除；用户被禁用、角色变化、密码被修改或管理员重置密码会递增认证版本，旧会话/旧 Remember Me 凭据不能继续使用。管理员修改自己的角色或状态后，下一次受保护请求返回 401 并需要重新登录。
+
+### 9.3 三端个人中心
+
+| 角色 | 页面 |
+|---|---|
+| `ADMIN` | `/admin/profile` |
+| `SELLER` | `/seller/profile` |
+| `PASSENGER` | `/profile` |
+
+三端复用 `ProfileView.vue`，均通过 `GET /api/auth/current` 读取本人完整资料；本人资料修改和密码修改使用 3.5、3.6。管理员用户列表和本人资料响应均不包含 `password` 或密码哈希。
 
 ---
 

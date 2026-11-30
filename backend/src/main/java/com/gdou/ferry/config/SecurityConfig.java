@@ -3,6 +3,7 @@ package com.gdou.ferry.config;
 import com.gdou.ferry.common.ErrorCodes;
 import com.gdou.ferry.common.LoginUser;
 import com.gdou.ferry.repository.UserRepository;
+import org.springframework.security.core.userdetails.UserDetails;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -54,8 +55,13 @@ public class SecurityConfig {
         if (key == null || key.isBlank()) {
             throw new IllegalStateException("FERRY_REMEMBER_ME_KEY 未配置");
         }
-        TokenBasedRememberMeServices services = new TokenBasedRememberMeServices(
-                key, userDetailsService, TokenBasedRememberMeServices.RememberMeTokenAlgorithm.SHA256);
+        UserDetailsService rememberMeUserDetailsService = username -> {
+            UserDetails user = userDetailsService.loadUserByUsername(username);
+            return user instanceof LoginUser loginUser ? new RememberMeLoginUser(loginUser) : user;
+        };
+        TokenBasedRememberMeServices services = new AuthAwareTokenBasedRememberMeServices(
+                key, rememberMeUserDetailsService,
+                TokenBasedRememberMeServices.RememberMeTokenAlgorithm.SHA256);
         services.setTokenValiditySeconds(REMEMBER_ME_SECONDS);
         services.setAlwaysRemember(true);
         services.setCookieName(REMEMBER_ME_COOKIE_NAME);

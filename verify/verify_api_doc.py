@@ -50,6 +50,31 @@ def get(op, path):
         return e.code, json.loads(e.read().decode("utf-8"))
 
 
+def write(op, jar, method, path, payload):
+    req = urllib.request.Request(
+        BASE + path,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        method=method,
+    )
+    req.add_header("Content-Type", "application/json;charset=UTF-8")
+    token = next((c.value for c in jar if c.name == "XSRF-TOKEN"), None)
+    if token:
+        req.add_header("X-XSRF-TOKEN", token)
+    try:
+        r = op.open(req)
+        return r.status, json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode("utf-8"))
+
+
+def patch(op, jar, path, payload):
+    return write(op, jar, "PATCH", path, payload)
+
+
+def put(op, jar, path, payload):
+    return write(op, jar, "PUT", path, payload)
+
+
 def doc_examples():
     text = open(DOC, encoding="utf-8").read()
     blocks = []
@@ -79,6 +104,9 @@ def main():
     st, body = get(op, "/api/auth/current")
     results.append(("当前用户", body))
 
+    st, body = get(op, "/api/admin/users?page=1&size=10")
+    results.append(("管理员用户列表", body))
+
     st, body = post(
         op,
         jar,
@@ -96,6 +124,17 @@ def main():
     st, body = post(op, jar, "/api/auth/register", {"username": "admin", "password": "123456", "name": "x", "phone": "13800138000", "idCard": "440101199001011234"})
     results.append(("用户名已存在", body))
 
+    user_op, user_jar = new_client()
+    csrf(user_op, user_jar)
+    st, body = post(user_op, user_jar, "/api/auth/login",
+                    {"username": "chk" + suffix, "password": "123456"})
+    st, body = patch(user_op, user_jar, "/api/auth/me",
+                     {"name": "核对", "phone": "13800138000"})
+    results.append(("本人资料修改", body))
+    st, body = put(user_op, user_jar, "/api/auth/password",
+                   {"oldPassword": "123456", "newPassword": "123456"})
+    results.append(("本人改密", body))
+
     st, body = post(op, jar, "/api/auth/login", {"username": "admin", "password": "wrongpass"})
     results.append(("登录失败", body))
 
@@ -106,14 +145,27 @@ def main():
     results.append(("未登录", body))
 
     examples = doc_examples()
-    print("文档中的 JSON 示例数:", len(examples))
+    print("文档中的 JSON 示例数（解析）:", len(examples))
     ok = True
     for name, actual in results:
         target = keyset(actual)
         matches = [e for e in examples if keyset(e) == target]
         # 成功示例 data 是用户对象，失败示例 data 为 null
-        if name in ("登录成功", "当前用户", "注册成功"):
+        if name in ("登录成功", "当前用户", "注册成功", "本人资料修改"):
             cands = [e for e in examples if e.get("success") is True and isinstance(e.get("data"), dict) and "id" in e["data"] and keyset(e["data"]) == keyset(actual["data"])]
+            hit = bool(cands)
+        elif name == "管理员用户列表":
+            cands = [e for e in examples if e.get("success") is True and isinstance(e.get("data"), dict)
+                     and set(e["data"].keys()) == {"total", "page", "size", "items"}]
+            hit = bool(cands)
+            if hit:
+                actual_items = actual.get("data", {}).get("items") or []
+                doc_items = cands[0]["data"].get("items") or []
+                hit = bool(actual_items and doc_items
+                           and keyset(actual_items[0]) == keyset(doc_items[0]))
+        elif name == "本人改密":
+            cands = [e for e in examples if e.get("success") is True and e.get("data") is None
+                     and e.get("message") == "密码修改成功"]
             hit = bool(cands)
         elif name == "用户名已存在":
             cands = [e for e in examples if e.get("success") is False and e.get("code") == "USERNAME_EXISTS"]

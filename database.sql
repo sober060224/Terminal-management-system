@@ -20,6 +20,7 @@ CREATE TABLE user (
     phone VARCHAR(20) NOT NULL,
     id_card VARCHAR(18) NOT NULL COMMENT '18位身份证',
     status ENUM('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED') NOT NULL DEFAULT 'ACTIVE',
+    auth_version BIGINT NOT NULL DEFAULT 0 COMMENT '认证快照版本',
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_username (username),
     INDEX idx_id_card (id_card)

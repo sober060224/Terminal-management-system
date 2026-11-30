@@ -15,9 +15,23 @@ const router = useRouter()
 
 const menus = computed(() => navigationFor(props.role))
 
+const profilePath = computed(() => ({
+    ADMIN: '/admin/profile',
+    SELLER: '/seller/profile',
+    PASSENGER: '/profile'
+}[props.role] || '/'))
+
 async function handleLogout() {
     await store.logout()
     router.push('/login')
+}
+
+function handleCommand(command) {
+    if (command === 'profile') {
+        router.push(profilePath.value)
+        return
+    }
+    handleLogout()
 }
 
 const displayName = computed(() =>
@@ -50,7 +64,7 @@ const displayName = computed(() =>
         <el-container>
             <el-header class="header">
                 <div class="crumb">{{ route.meta.title || '首页' }}</div>
-                <el-dropdown @command="handleLogout">
+                <el-dropdown @command="handleCommand">
                     <span class="user">
                         {{ displayName }}
                         <el-tag size="small" type="info">{{ ROLE_NAMES[store.role] }}</el-tag>
@@ -58,6 +72,7 @@ const displayName = computed(() =>
                     </span>
                     <template #dropdown>
                         <el-dropdown-menu>
+                            <el-dropdown-item command="profile">个人中心</el-dropdown-item>
                             <el-dropdown-item command="logout">退出登录</el-dropdown-item>
                         </el-dropdown-menu>
                     </template>

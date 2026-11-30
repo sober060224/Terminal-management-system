@@ -2,10 +2,10 @@ package com.gdou.ferry.controller;
 
 import com.gdou.ferry.common.BizException;
 import com.gdou.ferry.common.ErrorCodes;
-import org.springframework.http.HttpStatus;
 import com.gdou.ferry.common.LoginUser;
 import com.gdou.ferry.common.Result;
 import com.gdou.ferry.dto.AuthForms;
+import com.gdou.ferry.dto.ProfileForms;
 import com.gdou.ferry.entity.User;
 import com.gdou.ferry.repository.UserRepository;
 import com.gdou.ferry.service.UserService;
@@ -13,6 +13,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.DisabledException;
@@ -26,7 +27,9 @@ import org.springframework.security.web.authentication.RememberMeServices;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,7 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 模块一：登录、注册、当前用户信息。
+ * 模块一：登录、注册、当前用户信息和个人资料。
  *
  * 登录走 Spring Security 的 AuthenticationManager，认证成功后手工把 SecurityContext
  * 存回 session，这样后续请求由过滤器链自动识别登录态。
@@ -133,6 +136,43 @@ public class AuthController {
                 .orElseThrow(() -> new BizException("用户不存在"))));
     }
 
+    @PatchMapping("/me")
+    public Result<Map<String, Object>> updateMe(@AuthenticationPrincipal LoginUser loginUser,
+                                                @Valid @RequestBody ProfileForms.UpdateProfileRequest form) {
+        if (loginUser == null) {
+            throw new BizException("请先登录", HttpStatus.UNAUTHORIZED, ErrorCodes.NOT_LOGGED_IN);
+        }
+        return Result.ok("资料修改成功", profileOf(userService.updateProfile(loginUser.getId(), form)));
+    }
+
+    @PutMapping("/password")
+    public Result<Void> changePassword(@AuthenticationPrincipal LoginUser loginUser,
+                                       @Valid @RequestBody ProfileForms.ChangePasswordRequest form,
+                                       HttpServletRequest request,
+                                       HttpServletResponse response) {
+        if (loginUser == null) {
+            throw new BizException("请先登录", HttpStatus.UNAUTHORIZED, ErrorCodes.NOT_LOGGED_IN);
+        }
+        User updated = userService.changePassword(loginUser.getId(), form.oldPassword(), form.newPassword());
+        // 当前 Session 按本人改密规格保留；同时刷新密码快照，避免下一次请求被过滤器误判为旧会话。
+        refreshSecurityContext(updated, request, response);
+        return Result.ok("密码修改成功", null);
+    }
+
+    private void refreshSecurityContext(User user, HttpServletRequest request, HttpServletResponse response) {
+        Authentication old = SecurityContextHolder.getContext().getAuthentication();
+        if (old == null) {
+            return;
+        }
+        LoginUser refreshed = new LoginUser(user);
+        Authentication authentication = new UsernamePasswordAuthenticationToken(
+                refreshed, old.getCredentials(), refreshed.getAuthorities());
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        securityContextRepository.saveContext(context, request, response);
+    }
+
     private void clearAuthenticationState(HttpServletRequest request, HttpServletResponse response) {
         SecurityContextHolder.clearContext();
         HttpSession session = request.getSession(false);
@@ -155,5 +195,4 @@ public class AuthController {
         map.put("createTime", user.getCreateTime());
         return map;
     }
-
 }

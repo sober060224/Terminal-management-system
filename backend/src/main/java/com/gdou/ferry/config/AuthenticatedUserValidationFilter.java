@@ -64,7 +64,8 @@ public class AuthenticatedUserValidationFilter extends OncePerRequestFilter {
         if (current == null
                 || current.getStatus() != UserStatus.ACTIVE
                 || current.getRole() != loginUser.getRole()
-                || !current.getPassword().equals(loginUser.getPassword())) {
+                || current.getAuthVersion() != loginUser.getAuthVersion()
+                || !current.getPassword().equals(loginUser.getPasswordHash())) {
             reject(request, response);
             return;
         }
