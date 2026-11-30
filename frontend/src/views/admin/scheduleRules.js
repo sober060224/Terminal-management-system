@@ -129,6 +129,20 @@ export function crossesMidnight(departTime, arriveTime) {
 }
 
 /**
+ * 日期区间的天数（含首尾），不做展开，只用日期差算。
+ * 任何一端非法或起始晚于结束返回 0。
+ *
+ * 页面上的「共 X 天」与校验都走它，避免为了显示一个数字就 expandDates()；
+ * 审阅 P3 的卡死场景正是「先展开再判上限」。
+ */
+export function spanDays(dateFrom, dateTo) {
+    const from = parseLocalDate(dateFrom)
+    const to = parseLocalDate(dateTo)
+    if (!from || !to || from.getTime() > to.getTime()) return 0
+    return Math.round((to.getTime() - from.getTime()) / 86400000) + 1
+}
+
+/**
  * 展开日期区间（含首尾）：'2026-12-01' ~ '2026-12-03' → 3 个日期。
  * 任何一端非法或起始晚于结束都返回空数组。
  */
@@ -148,6 +162,10 @@ export function expandDates(dateFrom, dateTo) {
 /**
  * 批量生成的日期区间校验（§8.4.8）：
  * dateFrom 不能晚于 dateTo，跨度最多 62 天（含）。
+ *
+ * 注意：必须先做日期差算术判断跨度，超限直接返回，**不能**先 expandDates()。
+ * 审阅 P3：像 2026-01-01 ~ 2099-01-01 这种区间一旦先展开就是几万个 Date
+ * 对象，页面会卡死；而超限与否用两个毫秒时间戳相减就能判定。
  */
 export function validateDateRange(dateFrom, dateTo) {
     const from = parseLocalDate(dateFrom)
@@ -158,6 +176,13 @@ export function validateDateRange(dateFrom, dateTo) {
     if (from.getTime() > to.getTime()) {
         return { ok: false, message: '日期范围不合法' }
     }
+    // 含首尾天数 = 日期差 + 1。两端都是本地零点，除以一天的毫秒数再用 round
+    // 抵掉夏令时地区的 +1h/-1h 偏差，保证与 expandDates().length 同一口径。
+    const span = spanDays(dateFrom, dateTo)
+    if (span > MAX_BATCH_SPAN) {
+        return { ok: false, message: `批量生成最多 ${MAX_BATCH_SPAN} 天` }
+    }
+    // 跨度已确认在上限内（最多 62 天），这时展开才是安全且有意义的。
     const days = expandDates(dateFrom, dateTo).length
     if (days > MAX_BATCH_SPAN) {
         return { ok: false, message: `批量生成最多 ${MAX_BATCH_SPAN} 天` }

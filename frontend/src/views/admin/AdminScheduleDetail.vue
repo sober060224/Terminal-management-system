@@ -7,7 +7,8 @@ import { adminScheduleApi } from '../../api'
 import { crossesMidnight, effectiveArrive } from './scheduleRules'
 
 // 班次详情（docs/api.md §8.4.2）
-// GET /admin/schedules/{id} → AdminScheduleRowView + seats: [{ seatId, seatNo, state }]
+// GET /admin/schedules/{id} → { schedule: AdminScheduleRowView, seats: [{ seatId, seatNo, state }] }
+// 响应是嵌套结构：班次字段都在 data.schedule 里，data.seats 是座位列表。
 // 座位图复用 §7.2 的 SeatMap，管理员只读（disabled）。
 
 const route = useRoute()
@@ -39,7 +40,9 @@ async function load() {
     try {
         const res = await adminScheduleApi.detail(route.params.id)
         const data = res.data || null
-        detail.value = data
+        // 后端返回 { schedule, seats } 嵌套结构（docs/api.md §8.4.2）：
+        // 模板读的是扁平字段，所以这里必须取 data.schedule，不能把整个 data 赋给 detail。
+        detail.value = (data && data.schedule) || null
         seats.value = (data && data.seats) || []
     } catch (e) {
         ElMessage.error(e.message || '加载班次详情失败')

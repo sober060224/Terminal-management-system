@@ -31,10 +31,14 @@ const form = reactive({
     status: '正常'
 })
 
+// 船名长度前后端统一为 50：后端 AdminForms.ShipForm 与数据库列都是 50，
+// 前端原来写 100 会让用户输入到 50 字以上才在提交时被后端拒绝（PR #8 审阅 P3）。
+const SHIP_NAME_MAX = 50
+
 const rules = {
     shipName: [
         { required: true, message: '船舶名称不能为空', trigger: 'blur' },
-        { max: 100, message: '船舶名称最多 100 个字符', trigger: 'blur' }
+        { max: SHIP_NAME_MAX, message: `船舶名称最多 ${SHIP_NAME_MAX} 个字符`, trigger: 'blur' }
     ],
     totalSeats: [
         { required: true, message: '总座位数不能为空', trigger: 'blur' },
@@ -237,7 +241,12 @@ onMounted(load)
         >
             <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
                 <el-form-item label="船名" prop="shipName">
-                    <el-input v-model="form.shipName" placeholder="如：粤港01" maxlength="100" />
+                    <el-input
+                        v-model="form.shipName"
+                        placeholder="如：粤港01"
+                        :maxlength="SHIP_NAME_MAX"
+                        show-word-limit
+                    />
                 </el-form-item>
                 <el-form-item label="总座位数" prop="totalSeats">
                     <el-input-number v-model="form.totalSeats" :min="1" :max="500" :step="10" />

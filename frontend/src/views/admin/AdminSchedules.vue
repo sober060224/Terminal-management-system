@@ -8,6 +8,8 @@ import {
     crossesMidnight,
     effectiveArrive,
     expandDates,
+    spanDays,
+    MAX_BATCH_SPAN,
     composeDepartTime,
     validateScheduleForm,
     validateBatchForm
@@ -86,8 +88,23 @@ const estimatedCrosses = computed(() => {
     return crossesMidnight(form.departTime, estimatedArrive.value)
 })
 
+// 区间天数只用日期差算，不为显示一个数字就展开（审阅 P3：先展开再判上限会卡死页面）
+const batchSpan = computed(() => {
+    if (!batchForm.dateRange || batchForm.dateRange.length !== 2) return 0
+    return spanDays(batchForm.dateRange[0], batchForm.dateRange[1])
+})
+
+const batchSpanText = computed(() => {
+    if (!batchSpan.value) return ''
+    return batchSpan.value > MAX_BATCH_SPAN
+        ? `共 ${batchSpan.value} 天，超过上限（${MAX_BATCH_SPAN} 天）`
+        : `共 ${batchSpan.value} 天`
+})
+
+// 只有在上限内才真正展开：超限区间一旦展开就是数万个 Date 对象
 const batchDates = computed(() => {
     if (!batchForm.dateRange || batchForm.dateRange.length !== 2) return []
+    if (batchSpan.value <= 0 || batchSpan.value > MAX_BATCH_SPAN) return []
     return expandDates(batchForm.dateRange[0], batchForm.dateRange[1])
 })
 
@@ -590,7 +607,7 @@ onMounted(() => {
                         style="width: 100%"
                     />
                     <div class="muted arrive-tip">
-                        两端都含，最多 62 天；共 {{ batchDates.length }} 天
+                        两端都含，最多 62 天；{{ batchSpanText }}
                     </div>
                 </el-form-item>
                 <el-form-item label="每日发船时刻" required>
