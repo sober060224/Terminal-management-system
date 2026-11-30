@@ -367,6 +367,7 @@ class OrderServiceTest {
         ticket.setStatus("待支付");
 
         when(ordersRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(scheduleLock.lock(1L)).thenReturn(schedule(FIXED_NOW.plusHours(5)));
         when(ordersRepository.markPaid(eq(1L), any())).thenReturn(1);
         when(ticketRepository.findByOrderIdOrderByIdAsc(1L)).thenReturn(java.util.List.of(ticket));
         // 座位已被新订单锁走：按归属条件更新 0 行，必须整单回滚，不能悄悄置售
@@ -377,6 +378,44 @@ class OrderServiceTest {
         assertTrue(ex.getMessage().contains("座位已被其他订单占用"));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         verify(seatRepository, never()).save(any(Seat.class));
+    }
+
+    // ---- PR #8 审阅 P1-1：支付必须先拿班次行锁，并校验班次仍可售 ----
+
+    @Test
+    void 班次已取消时支付被拒且不改订单() {
+        Orders order = order(1L, 99L, new BigDecimal("100.00"));
+        order.setExpireAt(FIXED_NOW.plusMinutes(10));
+        Schedule cancelled = schedule(FIXED_NOW.plusHours(5));
+        cancelled.setStatus("已取消");
+
+        when(ordersRepository.findById(1L)).thenReturn(Optional.of(order));
+        // 关键：支付路径必须真的去锁班次，否则与「取消班次」交错会留下已取消班次上的已支付票
+        when(scheduleLock.lock(1L)).thenReturn(cancelled);
+
+        BizException ex = assertThrows(BizException.class, () -> service.payOrder(1L, passenger));
+
+        assertEquals("班次不在售票中，无法支付", ex.getMessage());
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        verify(ordersRepository, never()).markPaid(anyLong(), any());
+        verify(seatRepository, never()).sellByOrder(anyLong(), anyLong());
+    }
+
+    @Test
+    void 班次已发船时支付被拒且不改订单() {
+        Orders order = order(1L, 99L, new BigDecimal("100.00"));
+        order.setExpireAt(FIXED_NOW.plusMinutes(10));
+        // 状态仍停在「售票中」，但发船时间已过：定时任务延迟时的真实窗口
+        Schedule departed = schedule(FIXED_NOW.minusMinutes(1));
+
+        when(ordersRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(scheduleLock.lock(1L)).thenReturn(departed);
+
+        BizException ex = assertThrows(BizException.class, () -> service.payOrder(1L, passenger));
+
+        assertEquals("班次已发船，无法支付", ex.getMessage());
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        verify(ordersRepository, never()).markPaid(anyLong(), any());
     }
 
     @Test

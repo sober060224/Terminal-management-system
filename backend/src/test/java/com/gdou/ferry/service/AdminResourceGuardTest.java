@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,14 +44,26 @@ class AdminResourceGuardTest {
     private ShipRepository shipRepository;
     @Mock
     private ScheduleRepository scheduleRepository;
+    @Mock
+    private ConfigLock configLock;
+    @Mock
+    private ScheduleViewAssembler viewAssembler;
 
     private RouteService routeService;
     private ShipService shipService;
 
     @BeforeEach
     void setUp() {
-        routeService = new RouteService(routeRepository, scheduleRepository);
-        shipService = new ShipService(shipRepository, scheduleRepository);
+        routeService = new RouteService(routeRepository, scheduleRepository, configLock, viewAssembler);
+        shipService = new ShipService(shipRepository, scheduleRepository, configLock);
+        // 两个服务现在通过 ConfigLock 取行锁（PR #8 审阅 P2-3），
+        // 这里让锁入口委托给仓库 mock，各用例仍按 findById 造场景。
+        lenient().when(configLock.lockRoute(anyLong())).thenAnswer(inv -> routeRepository
+                .findById(inv.getArgument(0))
+                .orElseThrow(() -> new BizException("航线不存在", HttpStatus.NOT_FOUND)));
+        lenient().when(configLock.lockShip(anyLong())).thenAnswer(inv -> shipRepository
+                .findById(inv.getArgument(0))
+                .orElseThrow(() -> new BizException("船舶不存在", HttpStatus.NOT_FOUND)));
     }
 
     // ------------------------------------------------------------------ 航线

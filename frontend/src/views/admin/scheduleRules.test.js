@@ -3,6 +3,7 @@ import {
     arriveAt,
     crossesMidnight,
     expandDates,
+    spanDays,
     validateScheduleForm,
     validateBatchForm,
     validateDateRange,
@@ -137,6 +138,24 @@ describe('validateDateRange（§8.4.8 批量生成跨度 ≤ 62 天）', () => {
         expect(r.message).toContain('62')
     })
 
+    // 审阅 P3：修复前 validateDateRange 会先 expandDates 再判断上限，
+    // 极大区间要先生成几万个 Date 对象。这里用「含首尾 63 天」和「千年区间」
+    // 两个用例锁住口径：超限必须在展开之前就返回。
+    it('含首尾 63 天不通过，文案与后端一致', () => {
+        expect(validateDateRange('2026-01-01', '2026-03-04'))
+            .toEqual({ ok: false, message: '批量生成最多 62 天' })
+    })
+
+    it('极大区间不展开、快速返回超限', () => {
+        const startedAt = Date.now()
+        const r = validateDateRange('1000-01-01', '9999-12-31')
+        const elapsed = Date.now() - startedAt
+        expect(r).toEqual({ ok: false, message: '批量生成最多 62 天' })
+        // 修复前这条要循环 300 多万天（几秒级并占用大量内存）；
+        // 修复后只做毫秒差算术，正常机器远小于该阈值，留足余量避免偶发抖动。
+        expect(elapsed).toBeLessThan(500)
+    })
+
     it('起始晚于结束报「日期范围不合法」', () => {
         const r = validateDateRange('2026-12-31', '2026-12-01')
         expect(r.ok).toBe(false)
@@ -230,6 +249,16 @@ describe('validateScheduleForm（§8.4.3 / §8.6）', () => {
             { ...base, departTime: '2026-11-20T08:00:00', ignorePast: true }, NOW)
         expect(r.ok).toBe(true)
     })
+
+    // 审阅 P3（配合后端 update 的 timeChanged 口径）：ignorePast 只是「本次没改
+    // 发船时间」的豁免；一旦编辑时改了时间，就必须按新时间严格校验，不能沿用豁免。
+    it('ignorePast 只豁免未改动的发船时间，默认（改了时间）仍严格拦截过去时间', () => {
+        const past = '2026-11-20T08:00:00'
+        expect(validateScheduleForm({ ...base, departTime: past, ignorePast: true }, NOW).ok)
+            .toBe(true)
+        expect(validateScheduleForm({ ...base, departTime: past }, NOW))
+            .toEqual({ ok: false, message: '发船时间不能早于当前时间' })
+    })
 })
 
 describe('validateBatchForm（§8.4.8）', () => {
@@ -290,5 +319,34 @@ describe('composeDepartTime', () => {
     it('非法输入返回空字符串', () => {
         expect(composeDepartTime('不是日期', '08:00:00')).toBe('')
         expect(composeDepartTime('2026-12-01', '乱写')).toBe('')
+    })
+})
+
+describe('spanDays（区间天数，不展开日期）', () => {
+    it('含首尾：一天区间是 1 天，三天区间是 3 天', () => {
+        expect(spanDays('2026-12-01', '2026-12-01')).toBe(1)
+        expect(spanDays('2026-12-01', '2026-12-03')).toBe(3)
+    })
+
+    it('跨月跨年按真实天数计算', () => {
+        expect(spanDays('2026-12-30', '2027-01-02')).toBe(4)
+    })
+
+    it('非法或倒序区间返回 0', () => {
+        expect(spanDays('2026-12-03', '2026-12-01')).toBe(0)
+        expect(spanDays('不是日期', '2026-12-01')).toBe(0)
+        expect(spanDays(null, null)).toBe(0)
+    })
+
+    it('与 expandDates 同一口径（上限内）', () => {
+        for (const [from, to] of [['2026-12-01', '2026-12-31'], ['2027-02-01', '2027-03-01']]) {
+            expect(spanDays(from, to)).toBe(expandDates(from, to).length)
+        }
+    })
+
+    it('极大区间只做算术，不生成日期对象', () => {
+        const started = Date.now()
+        expect(spanDays('2026-01-01', '2099-01-01')).toBeGreaterThan(MAX_BATCH_SPAN)
+        expect(Date.now() - started).toBeLessThan(100)
     })
 })

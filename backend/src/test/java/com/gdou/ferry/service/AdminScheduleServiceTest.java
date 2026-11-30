@@ -63,6 +63,8 @@ class AdminScheduleServiceTest {
     @Mock
     private ScheduleLock scheduleLock;
     @Mock
+    private ConfigLock configLock;
+    @Mock
     private SeatGenerator seatGenerator;
     @Mock
     private ScheduleViewAssembler viewAssembler;
@@ -76,8 +78,19 @@ class AdminScheduleServiceTest {
         Clock clock = Clock.fixed(NOW.atZone(ZoneId.of("Asia/Shanghai")).toInstant(),
                 ZoneId.of("Asia/Shanghai"));
         service = new AdminScheduleService(scheduleRepository, routeRepository, shipRepository,
-                seatRepository, ticketRepository, ordersRepository, scheduleLock, seatGenerator,
-                viewAssembler, orderService, clock);
+                seatRepository, ticketRepository, ordersRepository, scheduleLock, configLock,
+                seatGenerator, viewAssembler, orderService, clock);
+        // create / batch / update 现在先取 route、ship 行锁（PR #8 审阅 P2-2 / P2-3）。
+        // 让锁入口委托给仓库 mock，各用例仍按 findById 造配置场景。
+        lenient().when(configLock.lockRoute(anyLong())).thenAnswer(inv -> routeRepository
+                .findById(inv.getArgument(0))
+                .orElseThrow(() -> new BizException("航线不存在", HttpStatus.NOT_FOUND)));
+        lenient().when(configLock.lockShip(anyLong())).thenAnswer(inv -> shipRepository
+                .findById(inv.getArgument(0))
+                .orElseThrow(() -> new BizException("船舶不存在", HttpStatus.NOT_FOUND)));
+        // 大多数用例都用「航线 1 + 船舶 1」的默认配置，缺省给出，避免每个用例重复造桩
+        lenient().when(routeRepository.findById(1L)).thenReturn(Optional.of(route()));
+        lenient().when(shipRepository.findById(1L)).thenReturn(Optional.of(ship()));
     }
 
     // ------------------------------------------------------------------ 到达时间
@@ -167,14 +180,12 @@ class AdminScheduleServiceTest {
 
     @Test
     void 发船时间早于当前时刻不能新建班次() {
-        when(routeRepository.findById(1L)).thenReturn(Optional.of(route()));
-        when(shipRepository.findById(1L)).thenReturn(Optional.of(ship()));
-        when(scheduleRepository.existsOverlapping(eq(1L), any(), any(), eq(0L))).thenReturn(false);
-
+        // 时间校验发生在区间重叠判定之前，所以这里不需要 existsOverlapping 的桩
         AdminForms.ScheduleForm form = new AdminForms.ScheduleForm(1L, 1L,
                 NOW.minusDays(1), new BigDecimal("150.00"));
         BizException e = assertThrows(BizException.class, () -> service.create(form));
         assertEquals("发船时间不能早于当前时间", e.getMessage());
+        verify(scheduleRepository, never()).save(any(Schedule.class));
     }
 
     // ------------------------------------------------------------------ 编辑
@@ -182,6 +193,7 @@ class AdminScheduleServiceTest {
     @Test
     void 已发船的班次不能修改() {
         Schedule schedule = schedule("已发船");
+        when(scheduleRepository.findById(10L)).thenReturn(Optional.of(schedule));
         when(scheduleLock.lock(10L)).thenReturn(schedule);
 
         AdminForms.ScheduleUpdateForm form = new AdminForms.ScheduleUpdateForm(null, null, new BigDecimal("99.00"));
@@ -192,6 +204,7 @@ class AdminScheduleServiceTest {
     @Test
     void 已售票的班次不能改发船时间() {
         Schedule schedule = schedule("售票中");
+        when(scheduleRepository.findById(10L)).thenReturn(Optional.of(schedule));
         when(scheduleLock.lock(10L)).thenReturn(schedule);
         when(ticketRepository.existsActiveTicketBySchedule(10L)).thenReturn(true);
 
@@ -204,9 +217,14 @@ class AdminScheduleServiceTest {
     @Test
     void 有历史售票记录的班次不能换船() {
         Schedule schedule = schedule("待发布");
+        when(scheduleRepository.findById(10L)).thenReturn(Optional.of(schedule));
         when(scheduleLock.lock(10L)).thenReturn(schedule);
         when(ticketRepository.existsActiveTicketBySchedule(10L)).thenReturn(false);
         when(ticketRepository.existsByScheduleId(10L)).thenReturn(true);
+        // 目标船存在（2L），否则会先报「船舶不存在」而不是守卫文案
+        Ship target = ship();
+        target.setId(2L);
+        when(shipRepository.findById(2L)).thenReturn(Optional.of(target));
 
         AdminForms.ScheduleUpdateForm form = new AdminForms.ScheduleUpdateForm(2L, null, null);
         BizException e = assertThrows(BizException.class, () -> service.update(10L, form));
@@ -216,6 +234,7 @@ class AdminScheduleServiceTest {
     @Test
     void 换船时按新船座位数重建座位() {
         Schedule schedule = schedule("待发布");
+        when(scheduleRepository.findById(10L)).thenReturn(Optional.of(schedule));
         when(scheduleLock.lock(10L)).thenReturn(schedule);
         when(ticketRepository.existsActiveTicketBySchedule(10L)).thenReturn(false);
         when(ticketRepository.existsByScheduleId(10L)).thenReturn(false);
@@ -374,6 +393,78 @@ class AdminScheduleServiceTest {
         assertEquals("日期范围不合法", e.getMessage());
     }
 
+    // ------------------------------------------------------------------ 审阅修复的回归
+
+    @Test
+    void 批量生成跳过过去的日期并回报原因() {
+        lenient().when(scheduleRepository.save(any(Schedule.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(routeRepository.findById(1L)).thenReturn(Optional.of(route()));
+        when(shipRepository.findById(1L)).thenReturn(Optional.of(ship()));
+        when(scheduleRepository.existsOverlapping(eq(1L), any(), any(), eq(0L))).thenReturn(false);
+
+        // NOW = 2026-11-25 12:00：24 日与 25 日 08:00 都已过去，只有 26 日能生成
+        AdminForms.BatchScheduleForm form = new AdminForms.BatchScheduleForm(1L, 1L,
+                java.time.LocalDate.of(2026, 11, 24), java.time.LocalDate.of(2026, 11, 26),
+                java.time.LocalTime.of(8, 0), new BigDecimal("150.00"));
+        var result = service.batchGenerate(form);
+
+        assertEquals(1, result.created());
+        assertEquals(2, result.skipped().size());
+        assertEquals("2026-11-24", result.skipped().get(0).date());
+        assertEquals("发船时间早于当前时间", result.skipped().get(0).reason());
+    }
+
+    @Test
+    void 发船时间已过的班次不能发布() {
+        // 状态还停在「待发布」，但实际发船时间已过（定时任务没跑或延迟）
+        Schedule schedule = schedule("待发布", NOW.minusHours(1));
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+
+        BizException e = assertThrows(BizException.class, () -> service.publish(10L));
+        assertEquals("发船时间已过，不能发布", e.getMessage());
+        verify(scheduleRepository, never()).markOnSale(anyLong());
+    }
+
+    @Test
+    void 状态仍是售票中但已过发船时间时不能取消() {
+        Schedule schedule = schedule("售票中", NOW.minusHours(1));
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+
+        BizException e = assertThrows(BizException.class, () -> service.cancel(10L));
+        assertEquals("已发船的班次不能取消", e.getMessage());
+    }
+
+    @Test
+    void 未改动发船时间时可以修改已过期班次的票价() {
+        // 已过发船时间的班次只改票价不该被「不能早于当前时间」挡下（与前端 ignorePast 同口径）
+        Schedule schedule = schedule("售票中", NOW.minusHours(2));
+        when(scheduleRepository.findById(10L)).thenReturn(Optional.of(schedule));
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+        when(scheduleRepository.existsOverlapping(eq(1L), any(), any(), eq(10L))).thenReturn(false);
+        lenient().when(scheduleRepository.save(any(Schedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AdminForms.ScheduleUpdateForm form = new AdminForms.ScheduleUpdateForm(null, null,
+                new BigDecimal("199.00"));
+        service.update(10L, form);
+
+        assertEquals(new BigDecimal("199.00"), schedule.getPrice());
+    }
+
+    @Test
+    void 改动发船时间时仍然拒绝过去时间() {
+        Schedule schedule = schedule("待发布", NOW.minusHours(2));
+        when(scheduleRepository.findById(10L)).thenReturn(Optional.of(schedule));
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+        when(ticketRepository.existsActiveTicketBySchedule(10L)).thenReturn(false);
+        when(routeRepository.findById(1L)).thenReturn(Optional.of(route()));
+        when(shipRepository.findById(1L)).thenReturn(Optional.of(ship()));
+
+        AdminForms.ScheduleUpdateForm form = new AdminForms.ScheduleUpdateForm(null,
+                NOW.minusHours(1), null);
+        BizException e = assertThrows(BizException.class, () -> service.update(10L, form));
+        assertEquals("发船时间不能早于当前时间", e.getMessage());
+    }
+
     // ------------------------------------------------------------------ 工具
 
     private static Route route() {
@@ -398,12 +489,16 @@ class AdminScheduleServiceTest {
     }
 
     private static Schedule schedule(String status) {
+        return schedule(status, LocalDateTime.of(2026, 12, 1, 8, 0));
+    }
+
+    private static Schedule schedule(String status, LocalDateTime depart) {
         Schedule schedule = new Schedule();
         schedule.setId(10L);
         schedule.setRouteId(1L);
         schedule.setShipId(1L);
-        schedule.setDepartTime(LocalDateTime.of(2026, 12, 1, 8, 0));
-        schedule.setArriveTime(LocalDateTime.of(2026, 12, 1, 10, 0));
+        schedule.setDepartTime(depart);
+        schedule.setArriveTime(depart.plusHours(2));
         schedule.setPrice(new BigDecimal("150.00"));
         schedule.setTotalSeats(120);
         schedule.setStatus(status);
