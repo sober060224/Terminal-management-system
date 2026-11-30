@@ -47,6 +47,9 @@ console.log('\n[管理员用户管理]')
     await page.goto(`${BASE}/#/login`, { waitUntil: 'networkidle' })
     await login(page, 'admin', 'admin123', '#/admin')
     await page.goto(`${BASE}/#/admin/users`, { waitUntil: 'networkidle' })
+    // 只等 .crumb 可见是不够的：上一个路由（#/admin）的 .crumb 本来就可见，
+    // 会读到「管理后台」导致假失败。先等 hash 真正切到目标路由。
+    await page.waitForFunction(() => window.location.hash === '#/admin/users', null, { timeout: 10000 })
     await page.locator('.crumb').waitFor({ state: 'visible' })
     check('用户管理页标题', (await page.locator('.crumb').innerText()).trim(), '用户管理')
     check('用户表格存在', await page.locator('.el-table').isVisible(), true)

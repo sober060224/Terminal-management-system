@@ -1,9 +1,11 @@
 @echo off
-REM M2 real-browser acceptance: admin opens /admin/routes, /admin/ships, /admin/schedules.
-REM Checks page titles, table rendering, no JS errors, no HTTP >= 400 responses.
+REM M2 real-browser acceptance: admin opens /admin/routes, /admin/ships, /admin/schedules,
+REM then one schedule detail page (/admin/schedules/<id>): title, fields, seat map.
+REM Checks page titles, table rendering, detail fields non-empty, no JS errors, no HTTP >= 400.
 REM Chrome: FERRY_CHROME override, else Playwright's bundled Chromium.
 REM Usage: verify\verify-m2-browser.cmd
-REM Needs: backend on 8089, database.sql imported, npm install in frontend, node on PATH.
+REM Needs: backend reachable at FERRY_BASE (default http://localhost:8089), database.sql
+REM        imported, npm install in frontend, node on PATH.
 REM Keep comments ASCII (cmd reads GBK). Log kept in temporary\dbpractice-m2\.
 setlocal
 if not defined FERRY_ARTIFACTS set "FERRY_ARTIFACTS=%~dp0..\temporary\dbpractice-m2\"

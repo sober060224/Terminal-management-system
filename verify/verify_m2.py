@@ -10,7 +10,9 @@
     重复发布 409 → 乘客端可见 → 改票价
   - 批量生成：3 天 created==3；预占 1 天进 skipped；超过 62 天 400
   - 取消班次自动退票：乘客下单+支付 → 管理员取消 → 退款字段/票/座位/订单总额
-  - 收尾：取消本轮全部班次、航线改停运、船舶改停用，保证可重复运行
+  - 班次详情严格按 {schedule, seats} 嵌套断言（不兼容扁平结构，防契约漂移）
+  - 收尾：取消本轮全部班次、航线改停运、船舶改停用，保证可重复运行；
+    收尾清理失败计入 cleanup_failures，最终退出码非 0 且结果段写明「清理失败 N 项」
 
 名字带时间戳后缀，每次运行互不冲突；失败时打印实际响应体便于定位。
 """
@@ -53,6 +55,8 @@ STATE = {
 }
 
 failures = []
+# 收尾清理单独记一份：清理失败也要让最终退出码非 0（审阅 P3）。
+cleanup_failures = []
 
 
 def _short(body, limit=1800):
@@ -90,6 +94,11 @@ def check_status(label, status, body, expected):
 def check_msg(label, body, needle):
     msg = body.get("message", "") if isinstance(body, dict) else ""
     return check(label, needle in str(msg), True, body)
+
+
+def is_number(value):
+    """JSON 数字（排掉 bool：Python 里 True 也是 int）。"""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 # ------------------------- 身份证 / 手机号（同 verify_m3.py） -------------------------
@@ -222,22 +231,51 @@ def create_schedule(admin, route_id, ship_id, depart_dt, price):
 
 
 def admin_schedule(admin, schedule_id):
+    """GET /api/admin/schedules/{id}：严格按契约 {schedule, seats} 嵌套断言后，返回「行字段 + seats」。
+
+    审阅 P1-2：docs/api.md §8.4.2 的 data 是 { schedule: AdminScheduleRowView, seats: [...] }。
+    这里不再兼容「data 顶层就是行字段」的扁平结构——那会掩盖契约漂移；发现顶层有 id 直接判失败。
+    断言通过后摊平成 {**schedule, "seats": seats}，供后续用例继续读状态 / 座位。
+    """
     status, body = admin.get_json(f"/api/admin/schedules/{schedule_id}")
     if status != 200:
         raise SystemExit(f"班次详情失败 id={schedule_id}: {status} {_short(body)}")
-    data = body["data"]
-    # 后端 AdminScheduleDetailView 是 {schedule: row, seats: [...]}；契约文字又写作「row + seats」，
-    # 这里两种形状都兼容，统一摊平成「行字段 + seats」。
-    if isinstance(data, dict) and isinstance(data.get("schedule"), dict):
-        row = dict(data["schedule"])
-        row["seats"] = data.get("seats") or []
-        return row
-    return data
+    prefix = f"班次详情 id={schedule_id}"
+    data = body.get("data") if isinstance(body, dict) else None
+    # 契约漂移的典型形态：data 顶层直接是行字段（有 id），而不是 {schedule, seats} 嵌套。
+    flat = isinstance(data, dict) and "id" in data
+    check(f"{prefix} 契约应为 {{schedule, seats}} 嵌套（data 顶层出现扁平 id 即契约漂移）",
+          not flat, True, body)
+    row = data.get("schedule") if isinstance(data, dict) else None
+    seats = data.get("seats") if isinstance(data, dict) else None
+    check(f"{prefix} data.schedule 是对象", isinstance(row, dict), True, body)
+    check(f"{prefix} data.seats 是数组", isinstance(seats, list), True, body)
+    if not isinstance(row, dict) or not isinstance(seats, list):
+        # 结构都不对时，后续字段断言没有意义，直接返回空行让调用方后续断言自然失败。
+        return {}
+    check(f"{prefix} schedule.id == 请求的 id", row.get("id"), schedule_id, body)
+    check(f"{prefix} seats.length == schedule.totalSeats", len(seats), row.get("totalSeats"), body)
+    check(f"{prefix} schedule.shipName 非空", bool(str(row.get("shipName") or "").strip()), True, body)
+    check(f"{prefix} schedule.routeName 非空", bool(str(row.get("routeName") or "").strip()), True, body)
+    check(f"{prefix} schedule.soldSeats 是数字", is_number(row.get("soldSeats")), True, body)
+    check(f"{prefix} schedule.remainingSeats 是数字", is_number(row.get("remainingSeats")), True, body)
+    flattened = dict(row)
+    flattened["seats"] = seats
+    return flattened
 
 
 # ------------------------------- 收尾清理 -------------------------------
+def cleanup_fail(label):
+    """收尾失败不再只打警告：记进 cleanup_failures，最终退出码非 0。"""
+    print(f"  [FAIL] 收尾清理: {label}")
+    cleanup_failures.append(label)
+
+
 def cleanup():
-    """把本轮创建的班次全部取消，航线改停运、船舶改停用（可重复运行）。"""
+    """把本轮创建的班次全部取消，航线改停运、船舶改停用（可重复运行）。
+
+    审阅 P3：清理失败必须计入失败集合，不能「清理失败」仍以 0 报告全部通过。
+    """
     admin = STATE.get("admin")
     if not admin:
         return
@@ -252,9 +290,12 @@ def cleanup():
                 for s in items:
                     if s.get("status") in ("待发布", "售票中"):
                         st, bd = admin.post(f"/api/admin/schedules/{s['id']}/cancel")
-                        print(f"  取消班次 {s['id']} -> {st}")
+                        if st == 200:
+                            print(f"  取消班次 {s['id']} -> {st}")
+                        else:
+                            cleanup_fail(f"取消班次 {s['id']} 失败: {st} {_short(bd)}")
             else:
-                print(f"  [WARN] 查询本轮班次失败: {status} {_short(body)}")
+                cleanup_fail(f"查询本轮班次失败: {status} {_short(body)}")
 
         # 有历史班次的航线不能删，改停运（保留 durationMin 原值，否则触发守卫）。
         if route_id and STATE.get("route_work_name"):
@@ -267,14 +308,21 @@ def cleanup():
                 "description": "M2 验收收尾：停运",
                 "status": "停运",
             })
-            print(f"  航线 {route_id} 改停运 -> {st}")
+            if st == 200:
+                print(f"  航线 {route_id} 改停运 -> {st}")
+            else:
+                cleanup_fail(f"航线 {route_id} 改停运失败: {st} {_short(bd)}")
 
-        # 无班次的临时航线可以物理删除。
+        # 无班次的临时航线可以物理删除；404 说明本轮已删过，不算清理失败。
         crud_id = STATE.get("route_crud")
         if crud_id:
             st, bd = admin.delete(f"/api/admin/routes/{crud_id}")
             if st == 200:
                 print(f"  临时航线 {crud_id} 已删除")
+            elif st == 404:
+                print(f"  临时航线 {crud_id} 已不存在（404）")
+            else:
+                cleanup_fail(f"删除临时航线 {crud_id} 失败: {st} {_short(bd)}")
             STATE["route_crud"] = None
 
         # 有历史班次的船舶不能删，改停用（保留 totalSeats 原值）。
@@ -287,9 +335,12 @@ def cleanup():
                 "description": STATE["ship_work_desc"],
                 "status": "停用",
             })
-            print(f"  船舶 {ship_id} 改停用 -> {st}")
-    except Exception as e:  # 收尾不许影响主结果
-        print(f"  [WARN] 收尾异常: {e}")
+            if st == 200:
+                print(f"  船舶 {ship_id} 改停用 -> {st}")
+            else:
+                cleanup_fail(f"船舶 {ship_id} 改停用失败: {st} {_short(bd)}")
+    except Exception as e:  # 收尾异常同样计入失败集合，不再静默吞掉
+        cleanup_fail(f"收尾异常: {e}")
 
 
 # ------------------------------- 主流程 -------------------------------
@@ -665,11 +716,32 @@ def main():
     released = [s for s in (detail.get("seats") or []) if s.get("seatNo") == seat["seatNo"]]
     check("取消后原座位回到可选", released[0].get("state") if released else None, "可选", detail)
 
+    return 0 if not failures else 1
+
+
+# ------------------------------- 结果汇总 -------------------------------
+def report(main_code):
+    """统一的结果段：断言失败 + 收尾清理失败都写清楚，任一非空则最终退出码 1。
+
+    结果段放在 cleanup() 之后打印，这样「清理失败 N 项」能进最终输出与退出码。
+    """
     print("\n=== 结果 ===")
     if failures:
         print("失败 %d 项:" % len(failures))
         for name in failures:
             print("  -", name)
+    else:
+        print("断言失败 0 项")
+    if cleanup_failures:
+        print("清理失败 %d 项:" % len(cleanup_failures))
+        for name in cleanup_failures:
+            print("  -", name)
+    else:
+        print("清理失败 0 项（收尾清理成功）")
+    if failures or cleanup_failures:
+        return 1
+    if main_code != 0:
+        print("主流程提前退出（退出码 %s），详见上面的中止信息" % main_code)
         return 1
     print("全部通过")
     return 0
@@ -679,6 +751,10 @@ if __name__ == "__main__":
     code = 1
     try:
         code = main()
+    except SystemExit as e:
+        # 主流程提前中止（如登录失败）：收尾仍要执行，结果段仍要打印。
+        print("\n[中止] %s" % (e.code,))
+        code = 1
     finally:
         cleanup()
-    raise SystemExit(code)
+    raise SystemExit(report(code))
