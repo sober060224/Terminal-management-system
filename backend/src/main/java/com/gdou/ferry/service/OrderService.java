@@ -148,6 +148,14 @@ public class OrderService {
 
     /**
      * 支付订单：待支付 → 已支付，座位转已售，票转已支付。
+     *
+     * <p>PR #8 审阅 P1-1：必须先拿**班次行锁**再改订单。否则与「管理员取消班次」交错时会出现：
+     * 取消流程查票时还没看到已支付票 → 支付事务提交 → 取消流程的 cancelAsSystem 返回 false，
+     * 但班次已被置为「已取消」，最终留下「已取消班次上的已支付票」。
+     * 加了班次锁后，两条路径在同一行上串行：取消在前则支付看到「已取消」被拒，
+     * 支付在前则取消流程随后一定能查到这笔已支付票并全额退款。
+     *
+     * <p>锁顺序与 ADR-0002 一致：schedule → orders → ticket → seat。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Orders payOrder(Long orderId, LoginUser loginUser) {
@@ -158,7 +166,16 @@ public class OrderService {
             throw new BizException("订单已超时，请重新下单", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
 
-        // 不持班次锁，靠条件更新判定状态：并发支付、取消、超时清理只有一方能改到行
+        // 锁内重新读取班次：不能信任支付前读到的快照
+        Schedule schedule = scheduleLock.lock(order.getScheduleId());
+        if (!"售票中".equals(schedule.getStatus())) {
+            throw new BizException("班次不在售票中，无法支付", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+        if (!schedule.getDepartTime().isAfter(now)) {
+            throw new BizException("班次已发船，无法支付", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+
+        // 不持订单行锁，靠条件更新判定状态：并发支付、取消、超时清理只有一方能改到行
         if (ordersRepository.markPaid(orderId, now) == 0) {
             throw new BizException("订单状态不允许支付", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }

@@ -16,21 +16,6 @@ import java.util.List;
 public class AdminViews {
 
     /**
-     * 统一分页结果（api.md §8.1）。
-     */
-    public record PageResult<T>(
-            List<T> items,
-            long total,
-            int page,
-            int size) {
-
-        public static <T> PageResult<T> of(org.springframework.data.domain.Page<T> page) {
-            return new PageResult<>(page.getContent(), page.getTotalElements(),
-                    page.getNumber() + 1, page.getSize());
-        }
-    }
-
-    /**
      * 航线视图。
      */
     public record RouteView(

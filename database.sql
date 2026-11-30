@@ -35,6 +35,7 @@ CREATE TABLE route (
     duration_min INT NOT NULL COMMENT '航程时长（分钟）',
     description VARCHAR(200) NULL COMMENT '航线描述（需求2.2功能1）',
     status ENUM('正常', '停运') NOT NULL DEFAULT '正常',
+    UNIQUE KEY uk_route_name (route_name) COMMENT '航线名唯一，应用层校验的数据库兜底',
     CHECK (duration_min > 0)
 ) ENGINE=InnoDB COMMENT='航线表';
 

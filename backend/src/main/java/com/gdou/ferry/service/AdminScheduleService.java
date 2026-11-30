@@ -2,8 +2,10 @@ package com.gdou.ferry.service;
 
 import com.gdou.ferry.common.BizException;
 import com.gdou.ferry.common.ErrorCodes;
+import com.gdou.ferry.common.PageQuery;
 import com.gdou.ferry.dto.AdminForms;
 import com.gdou.ferry.dto.AdminViews;
+import com.gdou.ferry.dto.PageView;
 import com.gdou.ferry.entity.Orders;
 import com.gdou.ferry.entity.Route;
 import com.gdou.ferry.entity.Schedule;
@@ -17,7 +19,6 @@ import com.gdou.ferry.repository.SeatRepository;
 import com.gdou.ferry.repository.ShipRepository;
 import com.gdou.ferry.repository.TicketRepository;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -39,8 +40,10 @@ import java.util.List;
  * 2.3 业务规则（同船时段不冲突、发船后不可改、取消触发全额退票）、
  * 2.4 状态流转（待发布 → 售票中 → 已发船 → 已完成，售票中 → 已取消）。
  *
- * <p>并发与锁：沿用 ADR-0002 的悲观锁方案，锁顺序固定为 schedule → orders → ticket → seat。
- * 区间重叠检查用应用层查询（PLAN.md §6：数据库唯一索引表达不了区间不重叠）。
+ * <p>并发与锁：全局锁顺序 <b>route → ship → schedule → orders → ticket → seat</b>。
+ * 区间重叠判定与配置读取都在 ship / route 行锁内完成，所以两个管理员同时排同一艘船
+ * 也无法排出重叠班次（PR #8 审阅 P2-2 / P2-3，见 {@link ConfigLock}）。
+ * 数据库唯一键只能拦「同船同刻」，区间不重叠只能靠应用层（PLAN.md §6）。
  */
 @Service
 public class AdminScheduleService {
@@ -64,6 +67,7 @@ public class AdminScheduleService {
     private final TicketRepository ticketRepository;
     private final OrdersRepository ordersRepository;
     private final ScheduleLock scheduleLock;
+    private final ConfigLock configLock;
     private final SeatGenerator seatGenerator;
     private final ScheduleViewAssembler viewAssembler;
     private final OrderService orderService;
@@ -76,6 +80,7 @@ public class AdminScheduleService {
                                 TicketRepository ticketRepository,
                                 OrdersRepository ordersRepository,
                                 ScheduleLock scheduleLock,
+                                ConfigLock configLock,
                                 SeatGenerator seatGenerator,
                                 ScheduleViewAssembler viewAssembler,
                                 OrderService orderService,
@@ -87,6 +92,7 @@ public class AdminScheduleService {
         this.ticketRepository = ticketRepository;
         this.ordersRepository = ordersRepository;
         this.scheduleLock = scheduleLock;
+        this.configLock = configLock;
         this.seatGenerator = seatGenerator;
         this.viewAssembler = viewAssembler;
         this.orderService = orderService;
@@ -96,19 +102,17 @@ public class AdminScheduleService {
     // ------------------------------------------------------------------ 查询
 
     @Transactional(readOnly = true)
-    public AdminViews.PageResult<AdminViews.AdminScheduleRowView> search(Long routeId, Long shipId,
-                                                                         LocalDate dateFrom, LocalDate dateTo,
-                                                                         String status, int page, int size) {
+    public PageView<AdminViews.AdminScheduleRowView> search(Long routeId, Long shipId,
+                                                            LocalDate dateFrom, LocalDate dateTo,
+                                                            String status, Integer page, Integer size) {
         Page<Schedule> result = scheduleRepository.search(
                 routeId, shipId, blankToNull(status),
                 dateFrom == null ? null : dateFrom.atStartOfDay(),
                 dateTo == null ? null : dateTo.atTime(LocalTime.MAX),
-                PageRequest.of(page - 1, size, Sort.by(Sort.Direction.ASC, "departTime")));
-        return AdminViews.PageResult.of(
-                new org.springframework.data.domain.PageImpl<>(
-                        viewAssembler.toRows(result.getContent()),
-                        result.getPageable(),
-                        result.getTotalElements()));
+                PageQuery.toPageable(page, size, Sort.by(Sort.Direction.ASC, "departTime")));
+        // 分页头沿用归一化后的值（PageQuery 已把非法 page/size 拉回边界，PR #8 审阅 P2-6）
+        return new PageView<>(result.getTotalElements(), result.getNumber() + 1, result.getSize(),
+                viewAssembler.toRows(result.getContent()));
     }
 
     @Transactional(readOnly = true)
@@ -129,15 +133,17 @@ public class AdminScheduleService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdminViews.AdminScheduleRowView create(AdminForms.ScheduleForm form) {
-        Route route = loadRoute(form.routeId());
-        Ship ship = loadShip(form.shipId());
+        // 锁顺序 route → ship：与「改航程时长 / 改座位数」串行，也与同船的区间重叠判定串行
+        Route route = configLock.lockRoute(form.routeId());
+        checkRouteUsable(route);
+        Ship ship = configLock.lockShip(form.shipId());
         LocalDateTime depart = form.departTime();
         LocalDateTime arrive = arriveTime(depart, route.getDurationMin());
         checkShipUsable(ship);
-        checkNoOverlap(ship.getId(), depart, arrive, 0L);
         if (!depart.isAfter(LocalDateTime.now(clock))) {
             throw new BizException("发船时间不能早于当前时间", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
+        checkNoOverlap(ship.getId(), depart, arrive, 0L);
 
         Schedule schedule = new Schedule();
         schedule.setRouteId(route.getId());
@@ -167,9 +173,11 @@ public class AdminScheduleService {
             throw new BizException("批量生成最多 " + MAX_BATCH_DAYS + " 天", HttpStatus.BAD_REQUEST,
                     ErrorCodes.VALIDATION_ERROR);
         }
-        Route route = loadRoute(form.routeId());
-        Ship ship = loadShip(form.shipId());
+        Route route = configLock.lockRoute(form.routeId());
+        checkRouteUsable(route);
+        Ship ship = configLock.lockShip(form.shipId());
         checkShipUsable(ship);
+        LocalDateTime now = LocalDateTime.now(clock);
 
         List<AdminViews.BatchResultView.Skipped> skipped = new ArrayList<>();
         int created = 0;
@@ -177,7 +185,11 @@ public class AdminScheduleService {
         while (!day.isAfter(form.dateTo())) {
             LocalDateTime depart = LocalDateTime.of(day, form.departTime());
             LocalDateTime arrive = arriveTime(depart, route.getDurationMin());
-            if (scheduleRepository.existsOverlapping(ship.getId(), depart, arrive, 0L)) {
+            // PR #8 审阅 P2-4：过去的日期不能生成班次。单条新增会 409，
+            // 批量这里按「跳过并回报原因」处理，与批量本身的语义一致（可重放、不整批失败）。
+            if (!depart.isAfter(now)) {
+                skipped.add(new AdminViews.BatchResultView.Skipped(day.toString(), "发船时间早于当前时间"));
+            } else if (scheduleRepository.existsOverlapping(ship.getId(), depart, arrive, 0L)) {
                 skipped.add(new AdminViews.BatchResultView.Skipped(day.toString(), "该船舶在该时段已有班次"));
             } else {
                 Schedule schedule = new Schedule();
@@ -211,12 +223,20 @@ public class AdminScheduleService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdminViews.AdminScheduleRowView update(Long id, AdminForms.ScheduleUpdateForm form) {
+        // 先无锁读 routeId / shipId：routeId 建好后不可变，只用来确定加锁目标。
+        // 之后按全局锁顺序 route → ship → schedule 依次加锁（PR #8 审阅 P2-2 / P2-3）。
+        Schedule snapshot = load(id);
+        Long routeId = snapshot.getRouteId();
+        Long targetShipId = form.shipId() != null ? form.shipId() : snapshot.getShipId();
+        Route route = configLock.lockRoute(routeId);
+        Ship ship = configLock.lockShip(targetShipId);
         Schedule schedule = scheduleLock.lock(id);
+
         if (!"待发布".equals(schedule.getStatus()) && !"售票中".equals(schedule.getStatus())) {
             throw new BizException("班次已发船或已关闭，不能修改", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
         LocalDateTime depart = form.departTime() != null ? form.departTime() : schedule.getDepartTime();
-        boolean shipChanged = form.shipId() != null && !form.shipId().equals(schedule.getShipId());
+        boolean shipChanged = !ship.getId().equals(schedule.getShipId());
         boolean timeChanged = form.departTime() != null && !form.departTime().equals(schedule.getDepartTime());
 
         if (shipChanged) {
@@ -230,14 +250,14 @@ public class AdminScheduleService {
             throw new BizException("班次已售票，不能修改发船时间或船舶", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
 
-        Ship ship = shipChanged ? loadShip(form.shipId()) : loadShip(schedule.getShipId());
         checkShipUsable(ship);
-        Route route = routeRepository.findById(schedule.getRouteId())
-                .orElseThrow(() -> new BizException("航线不存在", HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND));
 
         LocalDateTime newDepart = depart;
         LocalDateTime newArrive = arriveTime(depart, route.getDurationMin());
-        if (!newDepart.isAfter(LocalDateTime.now(clock))) {
+        // PR #8 审阅 P3：只有发船时间实际变化时才校验「不能早于当前时间」。
+        // 否则「已存在的班次只改票价」会被一条与本次编辑无关的时间规则挡下，
+        // 与前端 ignorePast 的口径也不一致（docs/api.md §8.4.4）。
+        if (timeChanged && !newDepart.isAfter(LocalDateTime.now(clock))) {
             throw new BizException("发船时间不能早于当前时间", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
         checkNoOverlap(ship.getId(), newDepart, newArrive, id);
@@ -261,12 +281,18 @@ public class AdminScheduleService {
 
     /**
      * 发布班次：待发布 → 售票中。
+     *
+     * <p>PR #8 审阅 P2-1：不能只看状态字段。定时任务没跑或延迟时，班次可能仍标着「待发布」
+     * 却早已过了发船时间，发布后会被立即当成「售票中」卖票。所以发布时按发船时间再校验一次。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdminViews.AdminScheduleRowView publish(Long id) {
         Schedule schedule = scheduleLock.lock(id);
         if (!"待发布".equals(schedule.getStatus())) {
             throw new BizException("班次不在待发布状态，不能发布", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+        if (!schedule.getDepartTime().isAfter(LocalDateTime.now(clock))) {
+            throw new BizException("发船时间已过，不能发布", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
         if (scheduleRepository.markOnSale(id) == 0) {
             throw new BizException("班次不在待发布状态，不能发布", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
@@ -295,6 +321,11 @@ public class AdminScheduleService {
             throw new BizException("只有待发布或售票中的班次可以取消", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
         LocalDateTime now = LocalDateTime.now(clock);
+        // PR #8 审阅 P2-1：状态字段可能滞后。实际已到发船时间就不能再取消，
+        // 否则会把「已经开走的船」做全额退款。
+        if (!schedule.getDepartTime().isAfter(now)) {
+            throw new BizException("已发船的班次不能取消", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
 
         int refundedTickets = 0;
         BigDecimal refundedAmount = BigDecimal.ZERO;
@@ -349,24 +380,16 @@ public class AdminScheduleService {
         }
     }
 
+    private void checkRouteUsable(Route route) {
+        if (!"正常".equals(route.getStatus())) {
+            throw new BizException("航线已停运，不能新建班次", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+    }
+
     private void checkNoOverlap(Long shipId, LocalDateTime depart, LocalDateTime arrive, Long excludeId) {
         if (scheduleRepository.existsOverlapping(shipId, depart, arrive, excludeId)) {
             throw new BizException("该船舶在该时段已有班次", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
-    }
-
-    private Route loadRoute(Long id) {
-        Route route = routeRepository.findById(id)
-                .orElseThrow(() -> new BizException("航线不存在", HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND));
-        if (!"正常".equals(route.getStatus())) {
-            throw new BizException("航线已停运，不能新建班次", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
-        }
-        return route;
-    }
-
-    private Ship loadShip(Long id) {
-        return shipRepository.findById(id)
-                .orElseThrow(() -> new BizException("船舶不存在", HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND));
     }
 
     private Schedule load(Long id) {

@@ -3,6 +3,7 @@ package com.gdou.ferry.controller;
 import com.gdou.ferry.common.Result;
 import com.gdou.ferry.dto.AdminForms;
 import com.gdou.ferry.dto.AdminViews;
+import com.gdou.ferry.dto.PageView;
 import com.gdou.ferry.service.AdminScheduleService;
 import com.gdou.ferry.service.RouteService;
 import com.gdou.ferry.service.ShipService;
@@ -45,12 +46,12 @@ public class AdminResourceController {
     // ---------------------------------------------------------------- 航线
 
     @GetMapping("/routes")
-    public Result<AdminViews.PageResult<AdminViews.RouteView>> listRoutes(
+    public Result<PageView<AdminViews.RouteView>> listRoutes(
             @RequestParam(required = false) String name,
             @RequestParam(required = false) String startPort,
             @RequestParam(required = false) String endPort,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
         return Result.ok(routeService.search(name, startPort, endPort, page, size));
     }
 
@@ -79,10 +80,10 @@ public class AdminResourceController {
     // ---------------------------------------------------------------- 船舶
 
     @GetMapping("/ships")
-    public Result<AdminViews.PageResult<AdminViews.ShipView>> listShips(
+    public Result<PageView<AdminViews.ShipView>> listShips(
             @RequestParam(required = false) String name,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
         return Result.ok(shipService.search(name, page, size));
     }
 
@@ -111,14 +112,14 @@ public class AdminResourceController {
     // ---------------------------------------------------------------- 班次
 
     @GetMapping("/schedules")
-    public Result<AdminViews.PageResult<AdminViews.AdminScheduleRowView>> listSchedules(
+    public Result<PageView<AdminViews.AdminScheduleRowView>> listSchedules(
             @RequestParam(required = false) Long routeId,
             @RequestParam(required = false) Long shipId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
             @RequestParam(required = false) String status,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
         return Result.ok(adminScheduleService.search(routeId, shipId, dateFrom, dateTo, status, page, size));
     }
 

@@ -2,16 +2,18 @@ package com.gdou.ferry.service;
 
 import com.gdou.ferry.common.BizException;
 import com.gdou.ferry.common.ErrorCodes;
+import com.gdou.ferry.common.PageQuery;
 import com.gdou.ferry.dto.AdminForms;
 import com.gdou.ferry.dto.AdminViews;
+import com.gdou.ferry.dto.PageView;
 import com.gdou.ferry.entity.Route;
 import com.gdou.ferry.repository.RouteRepository;
 import com.gdou.ferry.repository.ScheduleRepository;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -25,6 +27,10 @@ import java.util.List;
  *   <li>该航线只有历史班次 → 物理删除会被外键拦，改成提示「改为停运」；</li>
  *   <li>该航线已有班次 → 不允许改航程时长（改了历史班次的到达时间就对不上了）。</li>
  * </ul>
+ *
+ * <p>并发（PR #8 审阅 P2-3）：编辑与删除都在 {@link ConfigLock#lockRoute} 的行锁内做校验与写入，
+ * 与「按该航程建班次」串行；否则两个事务可能都先看到「尚无班次」，
+ * 随后分别提交「改航程」与「按旧航程算出的班次」。
  */
 @Service
 public class RouteService {
@@ -34,35 +40,42 @@ public class RouteService {
 
     private final RouteRepository routeRepository;
     private final ScheduleRepository scheduleRepository;
+    private final ConfigLock configLock;
+    private final ScheduleViewAssembler viewAssembler;
 
-    public RouteService(RouteRepository routeRepository, ScheduleRepository scheduleRepository) {
+    public RouteService(RouteRepository routeRepository,
+                        ScheduleRepository scheduleRepository,
+                        ConfigLock configLock,
+                        ScheduleViewAssembler viewAssembler) {
         this.routeRepository = routeRepository;
         this.scheduleRepository = scheduleRepository;
+        this.configLock = configLock;
+        this.viewAssembler = viewAssembler;
     }
 
     /**
      * 航线分页列表：支持按名称、出发港、到达港模糊搜索。
      */
     @Transactional(readOnly = true)
-    public AdminViews.PageResult<AdminViews.RouteView> search(String name, String startPort, String endPort,
-                                                              int page, int size) {
+    public PageView<AdminViews.RouteView> search(String name, String startPort, String endPort,
+                                                 Integer page, Integer size) {
         Page<Route> result = routeRepository.search(blankToNull(name), blankToNull(startPort), blankToNull(endPort),
-                PageRequest.of(page - 1, size, Sort.by(Sort.Direction.ASC, "id")));
-        return AdminViews.PageResult.of(result.map(AdminViews.RouteView::from));
+                PageQuery.toPageable(page, size));
+        return new PageView<>(result.getTotalElements(), result.getNumber() + 1, result.getSize(),
+                result.getContent().stream().map(AdminViews.RouteView::from).toList());
     }
 
     /**
      * 航线详情：含该航线下的全部班次。
+     *
+     * <p>班次行必须走 {@link ScheduleViewAssembler}，否则船名 / 已售 / 余票会是
+     * 硬编码的空值（PR #8 审阅 P2-5）。
      */
     @Transactional(readOnly = true)
     public AdminViews.RouteDetailView detail(Long id) {
         Route route = load(id);
-        List<AdminViews.AdminScheduleRowView> schedules = scheduleRepository
-                .findByRouteIdOrderByDepartTimeAsc(id).stream()
-                .map(s -> AdminViews.AdminScheduleRowView.of(s, route.getRouteName(), route.getStartPort(),
-                        route.getEndPort(), null, 0, 0))
-                .toList();
-        return AdminViews.RouteDetailView.from(route, schedules);
+        return AdminViews.RouteDetailView.from(route,
+                viewAssembler.toRows(scheduleRepository.findByRouteIdOrderByDepartTimeAsc(id)));
     }
 
     /**
@@ -81,9 +94,9 @@ public class RouteService {
     /**
      * 编辑航线。已有班次时不允许改航程时长。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Route update(Long id, AdminForms.RouteForm form) {
-        Route route = load(id);
+        Route route = configLock.lockRoute(id);
         String newName = form.routeName().trim();
         if (!newName.equals(route.getRouteName())
                 && routeRepository.existsByRouteNameAndIdNot(newName, id)) {
@@ -101,20 +114,16 @@ public class RouteService {
     /**
      * 删除航线：先校验前置条件。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(Long id) {
-        Route route = load(id);
+        Route route = configLock.lockRoute(id);
         if (scheduleRepository.countByRouteIdAndStatusIn(id, UNFINISHED_STATUSES) > 0) {
             throw new BizException("该航线还有未完成班次，不能删除", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
-        if (hasAnySchedule(id)) {
+        if (scheduleRepository.existsByRouteId(id)) {
             throw new BizException("该航线已有历史班次，请改为停运", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
         routeRepository.delete(route);
-    }
-
-    private boolean hasAnySchedule(Long routeId) {
-        return scheduleRepository.existsByRouteId(routeId);
     }
 
     private Route load(Long id) {

@@ -1,11 +1,15 @@
 package com.gdou.ferry.repository;
 
 import com.gdou.ferry.entity.Route;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
 
 public interface RouteRepository extends JpaRepository<Route, Long> {
 
@@ -28,4 +32,12 @@ public interface RouteRepository extends JpaRepository<Route, Long> {
     /** 改名时排除自身：同一条航线不会被自己撞名。 */
     @Query("select count(r) > 0 from Route r where r.routeName = :routeName and r.id <> :excludeId")
     boolean existsByRouteNameAndIdNot(@Param("routeName") String routeName, @Param("excludeId") Long excludeId);
+
+    /**
+     * 航线行悲观锁：改航程时长 与 建班次（按航程算到达时间）必须串行化在同一行锁上
+     * （PR #8 审阅 P2-3，锁顺序 route → ship → schedule）。
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Route r where r.id = :id")
+    Optional<Route> findByIdForUpdate(@Param("id") Long id);
 }

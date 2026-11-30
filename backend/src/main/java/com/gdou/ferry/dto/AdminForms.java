@@ -1,6 +1,7 @@
 package com.gdou.ferry.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -87,6 +88,7 @@ public class AdminForms {
 
             @NotNull(message = "票价不能为空")
             @DecimalMin(value = "0.00", message = "票价不能为负")
+            @Digits(integer = 8, fraction = 2, message = "票价最多 8 位整数、2 位小数")
             BigDecimal price
     ) {}
 
@@ -99,6 +101,7 @@ public class AdminForms {
             LocalDateTime departTime,
 
             @DecimalMin(value = "0.00", message = "票价不能为负")
+            @Digits(integer = 8, fraction = 2, message = "票价最多 8 位整数、2 位小数")
             BigDecimal price
     ) {}
 
@@ -123,6 +126,7 @@ public class AdminForms {
 
             @NotNull(message = "票价不能为空")
             @DecimalMin(value = "0.00", message = "票价不能为负")
+            @Digits(integer = 8, fraction = 2, message = "票价最多 8 位整数、2 位小数")
             BigDecimal price
     ) {}
 }
