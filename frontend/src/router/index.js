@@ -56,12 +56,8 @@ const routes = [
         path: '/admin',
         component: () => import('../layouts/AdminLayout.vue'),
         children: [
-            {
-                path: '',
-                name: 'admin',
-                component: () => import('../views/admin/AdminHome.vue'),
-                meta: { roles: ['ADMIN'], title: '管理后台' }
-            },
+            // 管理后台没有独立的首页，登录后直接落到用户管理
+            { path: '', redirect: '/admin/users' },
             {
                 path: 'users',
                 name: 'admin-users',
@@ -92,12 +88,7 @@ const routes = [
         path: '/seller',
         component: () => import('../layouts/SellerLayout.vue'),
         children: [
-            {
-                path: '',
-                name: 'seller',
-                component: () => import('../views/seller/SellerHome.vue'),
-                meta: { roles: ['SELLER', 'ADMIN'], title: '售票工作台' }
-            },
+            { path: '', redirect: '/seller/sell' },
             {
                 path: 'sell',
                 name: 'seller-sell',
@@ -139,7 +130,7 @@ const router = createRouter({
     routes
 })
 
-// 各角色登录后该去哪个首页。ADMIN 也给售票台/乘客端入口，但默认落管理后台。
+// 各角色登录后该去哪个首页。ADMIN 也给售票台/乘客端入口，但默认经重定向落到用户管理。
 const LANDING = {
     ADMIN: '/admin',
     SELLER: '/seller',

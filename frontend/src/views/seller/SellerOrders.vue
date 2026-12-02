@@ -2,12 +2,13 @@
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import OrderList from '../../components/OrderList.vue'
-import { sellerOrderApi } from '../../api'
+import { orderActions } from '../../api/orderActions'
 
 const orderId = ref('')
 const idCard = ref('')
 // 默认列自己经手的订单；填了订单号或身份证就跨经手人查，窗口代退要处理乘客线上自购的票
 const params = ref(null)
+const sellerActions = orderActions('seller')
 
 function search() {
     const p = {}
@@ -40,6 +41,6 @@ function search() {
                 </el-form-item>
             </el-form>
         </div>
-        <OrderList title="代售订单" :api="sellerOrderApi" :params="params" detail-prefix="/seller/orders" />
+        <OrderList title="代售订单" :api="sellerActions" :params="params" detail-prefix="/seller/orders" />
     </div>
 </template>

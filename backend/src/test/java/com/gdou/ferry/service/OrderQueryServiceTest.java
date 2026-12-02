@@ -105,7 +105,7 @@ class OrderQueryServiceTest {
         when(ordersRepository.searchForSeller(eq(5L), isNull(), isNull(), isNull(), isNull(), isNull(),
                 any(Pageable.class))).thenReturn(pageOf());
 
-        assertTrue(service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, null, null,
+        assertTrue(service.orderBook(user(5L, Role.SELLER), null, null, null, null, null, null, null,
                 new PageQuery(1, 10)).items().isEmpty());
 
         verify(ordersRepository).searchForSeller(eq(5L), isNull(), isNull(), isNull(), isNull(), isNull(),
@@ -180,7 +180,7 @@ class OrderQueryServiceTest {
         when(ordersRepository.searchForSeller(eq(5L), isNull(), isNull(), isNull(), eq(3L), isNull(),
                 any(Pageable.class))).thenReturn(pageOf());
 
-        service.sellerOrders(user(5L, Role.SELLER), null, null, 3L, null, null, null, null, new PageQuery(1, 10));
+        service.orderBook(user(5L, Role.SELLER), null, null, 3L, null, null, null, null, new PageQuery(1, 10));
 
         // 订单原始班次是 2、有一张票改到 3 也要命中，靠的是 searchForSeller 里那条 exists(t.scheduleId=:scheduleId)
         verify(ordersRepository).searchForSeller(eq(5L), isNull(), isNull(), isNull(), eq(3L), isNull(),
@@ -215,7 +215,7 @@ class OrderQueryServiceTest {
         when(scheduleRepository.findAllById(List.of(2L))).thenReturn(List.of());
         when(seatRepository.findAllById(List.of(11L))).thenReturn(List.of());
 
-        var views = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, 1L, null,
+        var views = service.orderBook(user(5L, Role.SELLER), null, null, null, null, null, 1L, null,
                 new PageQuery(1, 10)).items();
 
         // 窗口代退要能打开乘客线上自购的单：不能只在自己经手的范围里找
@@ -231,7 +231,7 @@ class OrderQueryServiceTest {
         when(scheduleRepository.findAllById(List.of(2L))).thenReturn(List.of());
         when(seatRepository.findAllById(List.of(11L))).thenReturn(List.of());
 
-        var views = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, null,
+        var views = service.orderBook(user(5L, Role.SELLER), null, null, null, null, null, null,
                 "110101199003071234", new PageQuery(1, 10)).items();
 
         assertEquals(1, views.size());
@@ -249,12 +249,12 @@ class OrderQueryServiceTest {
         when(seatRepository.findAllById(List.of(11L))).thenReturn(List.of());
 
         // 订单号命中但身份证不是单里任何一位乘客 → 空
-        var miss = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, 1L,
+        var miss = service.orderBook(user(5L, Role.SELLER), null, null, null, null, null, 1L,
                 "440100199001286708", new PageQuery(1, 10)).items();
         assertEquals(0, miss.size());
 
         // 两个都对上 → 命中
-        var hit = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, 1L,
+        var hit = service.orderBook(user(5L, Role.SELLER), null, null, null, null, null, 1L,
                 "110101199003071234", new PageQuery(1, 10)).items();
         assertEquals(1, hit.size());
     }
