@@ -2,9 +2,11 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import OrderList from '../../components/OrderList.vue'
-import { scheduleApi, sellerOrderApi } from '../../api'
+import { scheduleApi } from '../../api'
+import { orderActions } from '../../api/orderActions'
 
-// 管理员的 /api/seller/orders 返回全部订单，带筛选参数即可。
+// 管理员的 /api/seller/orders 返回全部订单：端点与售票台共用，范围由后端按角色决定。
+const adminActions = orderActions('admin')
 const schedules = ref([])
 const dateRange = ref([])
 const scheduleId = ref(null)
@@ -81,7 +83,7 @@ onMounted(loadSchedules)
 
         <OrderList
             title="全部订单"
-            :api="sellerOrderApi"
+            :api="adminActions"
             :params="params"
             detail-prefix="/admin/orders"
         />

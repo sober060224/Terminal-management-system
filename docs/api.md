@@ -452,8 +452,8 @@ axios.defaults.xsrfHeaderName = 'X-XSRF-TOKEN';
 
 | 角色 | 跳转路径 | 说明 |
 |------|----------|------|
-| `ADMIN` | `/admin` | 管理后台首页 |
-| `SELLER` | `/seller` | 售票员工作台 |
+| `ADMIN` | `/admin/users` | 用户管理（`/admin` 重定向到此） |
+| `SELLER` | `/seller/sell` | 代售开票（`/seller` 重定向到此） |
 | `PASSENGER` | `/` | 乘客端首页 |
 
 未登录访问受保护路由时，重定向到 `/login?redirect=原路径`。
