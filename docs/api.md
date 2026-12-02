@@ -595,7 +595,6 @@ POST /api/orders/{id}/cancel
 #### 7.3.4 我的订单
 
 ```http
-```http
 GET /api/orders/mine?status=已支付&page=1&size=10
 ```
 

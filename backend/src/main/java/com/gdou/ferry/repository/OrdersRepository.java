@@ -39,8 +39,7 @@ public interface OrdersRepository extends JpaRepository<Orders, Long> {
             + "     or exists (select t.id from Ticket t where t.orderId = o.id and t.scheduleId = :scheduleId)) "
             + "and (:passengerName is null "
             + "     or exists (select n.id from Ticket n where n.orderId = o.id "
-            + "                and n.passengerName like concat('%', :passengerName, '%'))) "
-            + "order by o.createTime desc",
+            + "                and n.passengerName like concat('%', :passengerName, '%'))) ",
             countQuery = "select count(o) from Orders o where "
             + "(:sellerId is null or o.sellerId = :sellerId) "
             + "and (:status is null or o.status = :status) "
@@ -87,6 +86,6 @@ public interface OrdersRepository extends JpaRepository<Orders, Long> {
      * 一张订单可能有多位乘客，所以按票的 id_card 匹配后 distinct。
      */
     @Query("select distinct o from Orders o, Ticket t "
-            + "where t.orderId = o.id and t.idCard = :idCard order by o.createTime desc")
+            + "where t.orderId = o.id and t.idCard = :idCard order by o.createTime desc, o.id desc")
     List<Orders> findByTicketIdCard(@Param("idCard") String idCard);
 }

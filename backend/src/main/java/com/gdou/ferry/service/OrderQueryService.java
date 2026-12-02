@@ -41,7 +41,8 @@ import java.util.stream.Collectors;
 @Service
 public class OrderQueryService {
 
-    private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createTime");
+    // createTime 截断到秒，同秒多单必须有第二排序键，否则跨页会重复或遗漏
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Order.desc("createTime"), Sort.Order.desc("id"));
 
     private final OrdersRepository ordersRepository;
     private final TicketRepository ticketRepository;
@@ -87,11 +88,11 @@ public class OrderQueryService {
                                                Long orderId, String idCard, PageQuery pageQuery) {
         if (orderId != null) {
             return pageInMemory(ordersRepository.findById(orderId).map(List::of).orElse(List.of()),
-                    dateFrom, dateTo, scheduleId, passengerName, status, pageQuery);
+                    dateFrom, dateTo, scheduleId, passengerName, status, blankToNull(idCard), pageQuery);
         }
         if (idCard != null && !idCard.isBlank()) {
             return pageInMemory(ordersRepository.findByTicketIdCard(idCard.trim()),
-                    dateFrom, dateTo, scheduleId, passengerName, status, pageQuery);
+                    dateFrom, dateTo, scheduleId, passengerName, status, null, pageQuery);
         }
         Long sellerId = loginUser.getRole() == Role.ADMIN ? null : loginUser.getId();
         String name = blankToNull(passengerName);
@@ -106,12 +107,15 @@ public class OrderQueryService {
     /** 精确查询（订单号/身份证）命中量小，先取回来再按同一套筛选与页码切片。 */
     private PageView<OrderRowView> pageInMemory(List<Orders> orders, LocalDate dateFrom, LocalDate dateTo,
                                                 Long scheduleId, String passengerName, String status,
-                                                PageQuery pageQuery) {
+                                                String idCard, PageQuery pageQuery) {
         String name = blankToNull(passengerName);
         String wanted = blankToNull(status);
         List<OrderRowView> matched = views(orders).stream()
                 .filter(view -> wanted == null || wanted.equals(view.status()))
                 .filter(view -> matches(view, dateFrom, dateTo, scheduleId, name))
+                // 订单号与身份证同时给时按 AND：订单里没有任何一张票属于这个乘客就剔除
+                .filter(view -> idCard == null
+                        || view.tickets().stream().anyMatch(t -> idCard.equals(t.idCard())))
                 .toList();
         int from = Math.min((pageQuery.page() - 1) * pageQuery.size(), matched.size());
         int to = Math.min(from + pageQuery.size(), matched.size());

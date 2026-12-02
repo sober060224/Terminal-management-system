@@ -20,6 +20,7 @@ import com.gdou.ferry.repository.TicketRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -235,6 +236,40 @@ class OrderQueryServiceTest {
 
         assertEquals(1, views.size());
         verify(ordersRepository, never()).searchForSeller(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void 订单号与身份证同时给时按AND过滤() {
+        Orders order = order(1L, 2L, 99L);
+        Ticket other = ticket(10L, 1L, 2L);
+        other.setIdCard("110101199003071234");
+        when(ordersRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(ticketRepository.findByOrderIdInOrderByIdAsc(List.of(1L))).thenReturn(List.of(other));
+        when(scheduleRepository.findAllById(List.of(2L))).thenReturn(List.of());
+        when(seatRepository.findAllById(List.of(11L))).thenReturn(List.of());
+
+        // 订单号命中但身份证不是单里任何一位乘客 → 空
+        var miss = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, 1L,
+                "440100199001286708", new PageQuery(1, 10)).items();
+        assertEquals(0, miss.size());
+
+        // 两个都对上 → 命中
+        var hit = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, 1L,
+                "110101199003071234", new PageQuery(1, 10)).items();
+        assertEquals(1, hit.size());
+    }
+
+    @Test
+    void 分页排序带id第二排序键防止同秒订单跨页错乱() {
+        when(ordersRepository.searchMine(eq(99L), isNull(), any(Pageable.class))).thenReturn(pageOf());
+
+        service.myOrders(99L, null, new PageQuery(2, 10));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(ordersRepository).searchMine(eq(99L), isNull(), captor.capture());
+        // createTime 只到秒，同秒多单必须靠 id 决出稳定次序
+        assertEquals(List.of("createTime: DESC", "id: DESC"),
+                captor.getValue().getSort().stream().map(o -> o.getProperty() + ": " + o.getDirection()).toList());
     }
 
     private Schedule schedule(Long id, Long routeId, LocalDateTime departTime) {
