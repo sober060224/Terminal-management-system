@@ -50,7 +50,7 @@ public class SellerOrderController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size,
             @AuthenticationPrincipal LoginUser loginUser) {
-        return Result.ok(orderQueryService.sellerOrders(loginUser, dateFrom, dateTo, scheduleId, passengerName,
+        return Result.ok(orderQueryService.orderBook(loginUser, dateFrom, dateTo, scheduleId, passengerName,
                 status, orderId, idCard, new PageQuery(page, size)));
     }
 

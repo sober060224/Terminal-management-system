@@ -45,7 +45,7 @@ console.log('\n[管理员用户管理]')
     const page = await context.newPage()
     const errors = watch(page)
     await page.goto(`${BASE}/#/login`, { waitUntil: 'networkidle' })
-    await login(page, 'admin', 'admin123', '#/admin')
+    await login(page, 'admin', 'admin123', '#/admin/users')
     await page.goto(`${BASE}/#/admin/users`, { waitUntil: 'networkidle' })
     await page.locator('.crumb').waitFor({ state: 'visible' })
     check('用户管理页标题', (await page.locator('.crumb').innerText()).trim(), '用户管理')
@@ -80,7 +80,7 @@ console.log('\n[管理员用户管理]')
 }
 
 for (const item of [
-    { username: 'seller1', password: 'seller123', route: '#/seller/profile', landing: '#/seller', label: '售票员' },
+    { username: 'seller1', password: 'seller123', route: '#/seller/profile', landing: '#/seller/sell', label: '售票员' },
     { username: 'passenger1', password: '123456', route: '#/profile', landing: '#/', label: '乘客' }
 ]) {
     console.log(`\n[${item.label}个人中心]`)

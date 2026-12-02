@@ -78,12 +78,12 @@ public class OrderQueryService {
     }
 
     /**
-     * 售票员/管理员订单列表：管理员看全部，售票员默认看自己经手的；
+     * 窗口与后台共用的订单台账：管理员看全部，售票员默认看自己经手的；
      * 传 orderId / idCard 时改成跨经手人精确查询——窗口代退要能处理乘客线上自购的票，
      * 这两条命中量很小，查回来后在内存里分页。
      */
     @Transactional(readOnly = true)
-    public PageView<OrderRowView> sellerOrders(LoginUser loginUser, LocalDate dateFrom, LocalDate dateTo,
+    public PageView<OrderRowView> orderBook(LoginUser loginUser, LocalDate dateFrom, LocalDate dateTo,
                                                Long scheduleId, String passengerName, String status,
                                                Long orderId, String idCard, PageQuery pageQuery) {
         if (orderId != null) {

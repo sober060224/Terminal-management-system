@@ -6,10 +6,8 @@ const withoutRoles = items => items.map(({ path, title, icon }) => ({ path, titl
 describe('navigation', () => {
     it('管理员菜单保持现有入口、标题和图标', () => {
         expect(withoutRoles(navigationFor('ADMIN'))).toEqual([
-            { path: '/admin', title: '管理后台', icon: 'Setting' },
             { path: '/admin/users', title: '用户管理', icon: 'UserFilled' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
-            { path: '/seller', title: '售票工作台', icon: 'Tickets' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
             { path: '/', title: '查询班次', icon: 'Van' }
         ])
@@ -17,7 +15,6 @@ describe('navigation', () => {
 
     it('售票员只看到售票入口', () => {
         expect(withoutRoles(navigationFor('SELLER'))).toEqual([
-            { path: '/seller', title: '售票工作台', icon: 'Tickets' },
             { path: '/seller/sell', title: '代售开票', icon: 'CirclePlus' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' }
         ])
