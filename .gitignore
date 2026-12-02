@@ -12,3 +12,5 @@ temporary/*
 
 # Python
 __pycache__/
+
+*.docx
