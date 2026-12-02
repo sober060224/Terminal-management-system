@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElSelect } from 'element-plus'
+import ElementPlus, { ElPagination, ElSelect } from 'element-plus'
 import { describe, expect, it, vi } from 'vitest'
 
 // 改签弹窗自己去拉班次列表，这里挡掉真实请求
@@ -173,6 +173,30 @@ describe('OrderList', () => {
         expect(dialog.vm.originTooLate).toBe(true)
         expect(dialog.vm.candidates).toEqual([])
         expect(dialog.vm.emptyText).toContain('原班次距发船不足 1 小时')
+    })
+
+    it('一次只渲染一页 10 单：300 单不会把页面渲染成几万个节点', async () => {
+        const many = Array.from({ length: 30 }, (_, i) => ({
+            id: i + 1,
+            status: '已支付',
+            totalAmount: '100.00',
+            createTime: '2026-11-21 10:00',
+            routeId: 7,
+            tickets: [{ id: 100 + i, passengerName: '乘客' + (i + 1), idCard: '440100199001010017', price: '100.00', status: '已支付' }]
+        }))
+        const { wrapper } = mountList({ list: vi.fn(async () => ({ data: many })) })
+        await flushPromises()
+
+        // 只渲染第 1 页的 10 单，而不是 30 单
+        expect(wrapper.findAll('.order')).toHaveLength(10)
+        expect(wrapper.text()).toContain('乘客1')
+        expect(wrapper.text()).not.toContain('乘客11')
+
+        // 翻到第 3 页才出现第 21-30 单
+        wrapper.findComponent(ElPagination).vm.$emit('update:current-page', 3)
+        await flushPromises()
+        expect(wrapper.text()).toContain('乘客21')
+        expect(wrapper.findAll('.order')).toHaveLength(10)
     })
 
     it('票级发船时间随票展示：改签过的票在列表里显示自己的班次', async () => {

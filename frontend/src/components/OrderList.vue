@@ -25,6 +25,9 @@ const loading = ref(false)
 const rebookTicket = ref(null)
 const rebookVisible = ref(false)
 const statusFilter = ref('全部')
+// 一次只渲染 PAGE_SIZE 单：每单一个嵌套 el-table，全量渲染 300 单要几十秒，界面像卡死
+const PAGE_SIZE = 10
+const page = ref(1)
 const refundVisible = ref(false)
 const refundTicket = ref(null)
 const refundReason = ref('')
@@ -38,11 +41,16 @@ const filteredOrders = computed(() =>
         : orders.value.filter(o => o.status === statusFilter.value)
 )
 
+const pagedOrders = computed(() =>
+    filteredOrders.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
+)
+
 async function load() {
     loading.value = true
     try {
         const res = await props.api.list(props.params || undefined)
         orders.value = res.data || []
+        page.value = 1
     } catch (e) {
         ElMessage.error(e.message || '加载订单失败')
     } finally {
@@ -149,6 +157,7 @@ function statusType(status) {
 }
 
 watch(() => props.params, load, { deep: true })
+watch(statusFilter, () => { page.value = 1 })
 onMounted(load)
 </script>
 
@@ -166,7 +175,7 @@ onMounted(load)
 
         <el-empty v-if="!loading && !filteredOrders.length" description="暂无订单" />
 
-        <div class="order" v-for="o in filteredOrders" :key="o.id">
+        <div class="order" v-for="o in pagedOrders" :key="o.id">
             <div class="order-head">
                 <span class="oid">订单 #{{ o.id }}</span>
                 <el-tag :type="statusType(o.status)">{{ o.status }}</el-tag>
@@ -218,6 +227,15 @@ onMounted(load)
                 <el-button size="small" :loading="acting" @click="cancel(o)">取消订单</el-button>
             </div>
         </div>
+
+        <el-pagination
+            v-if="filteredOrders.length > PAGE_SIZE"
+            v-model:current-page="page"
+            :page-size="PAGE_SIZE"
+            :total="filteredOrders.length"
+            layout="prev, pager, next, total"
+            class="pager"
+        />
 
         <el-dialog v-model="refundVisible" title="退票" width="440px" :close-on-click-modal="false">
             <div v-if="refundTicket" class="refund-tip">
@@ -287,6 +305,11 @@ onMounted(load)
     margin-top: 10px;
     display: flex;
     gap: 10px;
+}
+
+.pager {
+    margin-top: 4px;
+    justify-content: flex-end;
 }
 
 .refund-tip {
