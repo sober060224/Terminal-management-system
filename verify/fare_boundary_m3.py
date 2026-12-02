@@ -144,7 +144,7 @@ def run_case(client, schedule_id, offset):
             raise SystemExit(f"边界支付失败 offset={offset}: {status} {body}")
         status, body = client.get_json("/api/orders/mine")
         ticket_id = None
-        for order in body["data"] or []:
+        for order in body["data"]["items"] or []:
             if order["id"] == order_id:
                 ticket_id = order["tickets"][0]["id"]
         if ticket_id is None:

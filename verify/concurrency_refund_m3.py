@@ -148,7 +148,7 @@ def run_round(index):
     # 支付接口回的不是订单视图，重新拉一次列表拿票号
     status, listing = buyer.get("/api/orders/mine")
     assert status == 200, listing
-    order = next(o for o in listing["data"] if o["id"] == order_id)
+    order = next(o for o in listing["data"]["items"] if o["id"] == order_id)
     ticket_ids = [t["id"] for t in order["tickets"]]
     price = float(order["tickets"][0]["price"])
     assert len(ticket_ids) == 2, "订单没有两张票：%s" % order
@@ -176,7 +176,7 @@ def run_round(index):
 
     status, body = buyer.get("/api/orders/mine")
     assert status == 200, body
-    order = next((o for o in body["data"] if o["id"] == order_id), None)
+    order = next((o for o in body["data"]["items"] if o["id"] == order_id), None)
     if order is None:
         return "第 %d 轮订单不见了" % index
 

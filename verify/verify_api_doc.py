@@ -155,14 +155,13 @@ def main():
             cands = [e for e in examples if e.get("success") is True and isinstance(e.get("data"), dict) and "id" in e["data"] and keyset(e["data"]) == keyset(actual["data"])]
             hit = bool(cands)
         elif name == "管理员用户列表":
+            # 分页示例不止一份（我的订单也是 PageView），挑 items 形状对得上的那份
+            actual_items = actual.get("data", {}).get("items") or []
             cands = [e for e in examples if e.get("success") is True and isinstance(e.get("data"), dict)
-                     and set(e["data"].keys()) == {"total", "page", "size", "items"}]
+                     and set(e["data"].keys()) == {"total", "page", "size", "items"}
+                     and e["data"].get("items") and actual_items
+                     and keyset(e["data"]["items"][0]) == keyset(actual_items[0])]
             hit = bool(cands)
-            if hit:
-                actual_items = actual.get("data", {}).get("items") or []
-                doc_items = cands[0]["data"].get("items") or []
-                hit = bool(actual_items and doc_items
-                           and keyset(actual_items[0]) == keyset(doc_items[0]))
         elif name == "本人改密":
             cands = [e for e in examples if e.get("success") is True and e.get("data") is None
                      and e.get("message") == "密码修改成功"]

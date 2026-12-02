@@ -5,6 +5,8 @@ import com.gdou.ferry.common.ErrorCodes;
 import com.gdou.ferry.common.LoginUser;
 import com.gdou.ferry.dto.OrderDetailView;
 import com.gdou.ferry.dto.OrderRowView;
+import com.gdou.ferry.dto.PageQuery;
+import com.gdou.ferry.dto.PageView;
 import com.gdou.ferry.dto.TicketView;
 import com.gdou.ferry.entity.Orders;
 import com.gdou.ferry.entity.Role;
@@ -19,6 +21,8 @@ import com.gdou.ferry.repository.ScheduleRepository;
 import com.gdou.ferry.repository.SeatRepository;
 import com.gdou.ferry.repository.ShipRepository;
 import com.gdou.ferry.repository.TicketRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +40,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class OrderQueryService {
+
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createTime");
 
     private final OrdersRepository ordersRepository;
     private final TicketRepository ticketRepository;
@@ -58,32 +64,67 @@ public class OrderQueryService {
         this.shipRepository = shipRepository;
     }
 
+    /**
+     * 我的订单：分页与状态筛选都下推到数据库。
+     * 一单一个嵌套表格，全量下发 300 单前端要渲染几十秒。
+     */
     @Transactional(readOnly = true)
-    public List<OrderRowView> myOrders(Long passengerId) {
-        return views(ordersRepository.findByPassengerIdOrderByCreateTimeDesc(passengerId));
+    public PageView<OrderRowView> myOrders(Long passengerId, String status, PageQuery pageQuery) {
+        Page<Orders> page = ordersRepository.searchMine(passengerId, blankToNull(status),
+                pageQuery.pageable(NEWEST_FIRST));
+        List<OrderRowView> rows = views(page.getContent());
+        return new PageView<>(page.getTotalElements(), page.getNumber() + 1, page.getSize(), rows);
     }
 
     /**
      * 售票员/管理员订单列表：管理员看全部，售票员默认看自己经手的；
-     * 传 orderId / idCard 时改成跨经手人精确查询——窗口代退要能处理乘客线上自购的票。
+     * 传 orderId / idCard 时改成跨经手人精确查询——窗口代退要能处理乘客线上自购的票，
+     * 这两条命中量很小，查回来后在内存里分页。
      */
     @Transactional(readOnly = true)
-    public List<OrderRowView> sellerOrders(LoginUser loginUser, LocalDate dateFrom, LocalDate dateTo,
-                                           Long scheduleId, String passengerName,
-                                           Long orderId, String idCard) {
-        List<Orders> orders;
+    public PageView<OrderRowView> sellerOrders(LoginUser loginUser, LocalDate dateFrom, LocalDate dateTo,
+                                               Long scheduleId, String passengerName, String status,
+                                               Long orderId, String idCard, PageQuery pageQuery) {
         if (orderId != null) {
-            orders = ordersRepository.findById(orderId).map(List::of).orElse(List.of());
-        } else if (idCard != null && !idCard.isBlank()) {
-            orders = ordersRepository.findByTicketIdCard(idCard.trim());
-        } else if (loginUser.getRole() == Role.ADMIN) {
-            orders = ordersRepository.findAll();
-        } else {
-            orders = ordersRepository.findBySellerIdOrderByCreateTimeDesc(loginUser.getId());
+            return pageInMemory(ordersRepository.findById(orderId).map(List::of).orElse(List.of()),
+                    dateFrom, dateTo, scheduleId, passengerName, status, pageQuery);
         }
-        return views(orders).stream()
-                .filter(view -> matches(view, dateFrom, dateTo, scheduleId, passengerName))
+        if (idCard != null && !idCard.isBlank()) {
+            return pageInMemory(ordersRepository.findByTicketIdCard(idCard.trim()),
+                    dateFrom, dateTo, scheduleId, passengerName, status, pageQuery);
+        }
+        Long sellerId = loginUser.getRole() == Role.ADMIN ? null : loginUser.getId();
+        String name = blankToNull(passengerName);
+        Page<Orders> page = ordersRepository.searchForSeller(sellerId, blankToNull(status),
+                dateFrom == null ? null : dateFrom.atStartOfDay(),
+                dateTo == null ? null : dateTo.plusDays(1).atStartOfDay(),
+                scheduleId, name, pageQuery.pageable(NEWEST_FIRST));
+        return new PageView<>(page.getTotalElements(), page.getNumber() + 1, page.getSize(),
+                views(page.getContent()));
+    }
+
+    /** 精确查询（订单号/身份证）命中量小，先取回来再按同一套筛选与页码切片。 */
+    private PageView<OrderRowView> pageInMemory(List<Orders> orders, LocalDate dateFrom, LocalDate dateTo,
+                                                Long scheduleId, String passengerName, String status,
+                                                PageQuery pageQuery) {
+        String name = blankToNull(passengerName);
+        String wanted = blankToNull(status);
+        List<OrderRowView> matched = views(orders).stream()
+                .filter(view -> wanted == null || wanted.equals(view.status()))
+                .filter(view -> matches(view, dateFrom, dateTo, scheduleId, name))
                 .toList();
+        int from = Math.min((pageQuery.page() - 1) * pageQuery.size(), matched.size());
+        int to = Math.min(from + pageQuery.size(), matched.size());
+        return new PageView<>(matched.size(), pageQuery.page(), pageQuery.size(),
+                matched.subList(from, to));
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     /** 订单详情：班次挂了的话明细字段留空，订单本身仍然返回。 */
@@ -149,9 +190,8 @@ public class OrderQueryService {
                 return false;
             }
         }
-        String name = passengerName == null ? null : passengerName.trim();
-        if (name != null && !name.isEmpty()) {
-            return view.tickets().stream().anyMatch(t -> t.passengerName().contains(name));
+        if (passengerName != null) {
+            return view.tickets().stream().anyMatch(t -> t.passengerName().contains(passengerName));
         }
         return true;
     }

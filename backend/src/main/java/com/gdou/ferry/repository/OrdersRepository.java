@@ -1,6 +1,8 @@
 package com.gdou.ferry.repository;
 
 import com.gdou.ferry.entity.Orders;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -14,9 +16,48 @@ import java.util.Optional;
 
 public interface OrdersRepository extends JpaRepository<Orders, Long> {
 
-    List<Orders> findByPassengerIdOrderByCreateTimeDesc(Long passengerId);
+    /**
+     * 我的订单（分页）。status 为空表示不过滤；筛选下推到数据库，页码才有意义。
+     */
+    @Query("select o from Orders o where o.passengerId = :passengerId "
+            + "and (:status is null or o.status = :status)")
+    Page<Orders> searchMine(@Param("passengerId") Long passengerId,
+                            @Param("status") String status,
+                            Pageable pageable);
 
-    List<Orders> findBySellerIdOrderByCreateTimeDesc(Long sellerId);
+    /**
+     * 售票员/管理员订单列表（分页）。sellerId 为空表示不限经手人（管理员）；
+     * 班次条件命中订单原班次或任一票的班次（改签后同单跨班次）；
+     * 乘船人姓名按票模糊匹配。条件全部下推到数据库，否则分页只能截全表。
+     */
+    @Query(value = "select o from Orders o where "
+            + "(:sellerId is null or o.sellerId = :sellerId) "
+            + "and (:status is null or o.status = :status) "
+            + "and (:dateFrom is null or o.createTime >= :dateFrom) "
+            + "and (:dateTo is null or o.createTime < :dateTo) "
+            + "and (:scheduleId is null or o.scheduleId = :scheduleId "
+            + "     or exists (select t.id from Ticket t where t.orderId = o.id and t.scheduleId = :scheduleId)) "
+            + "and (:passengerName is null "
+            + "     or exists (select n.id from Ticket n where n.orderId = o.id "
+            + "                and n.passengerName like concat('%', :passengerName, '%'))) "
+            + "order by o.createTime desc",
+            countQuery = "select count(o) from Orders o where "
+            + "(:sellerId is null or o.sellerId = :sellerId) "
+            + "and (:status is null or o.status = :status) "
+            + "and (:dateFrom is null or o.createTime >= :dateFrom) "
+            + "and (:dateTo is null or o.createTime < :dateTo) "
+            + "and (:scheduleId is null or o.scheduleId = :scheduleId "
+            + "     or exists (select t.id from Ticket t where t.orderId = o.id and t.scheduleId = :scheduleId)) "
+            + "and (:passengerName is null "
+            + "     or exists (select n.id from Ticket n where n.orderId = o.id "
+            + "                and n.passengerName like concat('%', :passengerName, '%')))")
+    Page<Orders> searchForSeller(@Param("sellerId") Long sellerId,
+                                 @Param("status") String status,
+                                 @Param("dateFrom") LocalDateTime dateFrom,
+                                 @Param("dateTo") LocalDateTime dateTo,
+                                 @Param("scheduleId") Long scheduleId,
+                                 @Param("passengerName") String passengerName,
+                                 Pageable pageable);
 
     /**
      * 退改签取订单行悲观锁：同一订单的两张票并发退时串行化，避免各自读到旧 total_amount 互相覆盖。

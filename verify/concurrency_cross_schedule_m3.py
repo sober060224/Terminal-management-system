@@ -60,7 +60,7 @@ def run_round(index):
         return "第 %d 轮支付失败 %s %s" % (index, status, body)
 
     status, listing = buyer.get("/api/orders/mine")
-    order = next((o for o in listing["data"] if o["id"] == order_id), None)
+    order = next((o for o in listing["data"]["items"] if o["id"] == order_id), None)
     if not order or len(order["tickets"]) != 2:
         return "第 %d 轮订单票数不对：%s" % (index, order)
     keep_id, move_id = [t["id"] for t in order["tickets"]]
@@ -96,7 +96,7 @@ def run_round(index):
         return "第 %d 轮退票返回异常 %s" % (index, [(s, b.get("message")) for _, s, b in bad])
 
     status, body = buyer.get("/api/orders/mine")
-    order = next((o for o in body["data"] if o["id"] == order_id), None)
+    order = next((o for o in body["data"]["items"] if o["id"] == order_id), None)
     if order is None:
         return "第 %d 轮订单查不到" % index
 

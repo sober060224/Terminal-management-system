@@ -31,9 +31,14 @@ const ORDERS = [
     }
 ]
 
+// 后端列表接口统一返回 PageView：{ total, page, size, items }
+function pageOf(items, { page = 1, size = 10, total = items.length } = {}) {
+    return { data: { total, page, size, items } }
+}
+
 function mountList(overrides = {}) {
     const api = {
-        list: vi.fn(async () => ({ data: ORDERS })),
+        list: vi.fn(async () => pageOf(ORDERS)),
         pay: vi.fn(async () => ({})),
         cancel: vi.fn(async () => ({})),
         refund: vi.fn(async () => ({})),
@@ -93,20 +98,24 @@ describe('OrderList', () => {
 
         expect(wrapper.exists()).toBe(true)
     })
-    it('状态筛选含已取消：选已取消只剩已取消订单', async () => {
-        const orders = [
-            ...ORDERS,
-            { id: 2, status: '已取消', totalAmount: '0.00', createTime: '2026-11-21 11:00', routeId: 7,
-                tickets: [{ id: 11, passengerName: '李四', idCard: '440100199001010019', price: '100.00', status: '已取消' }] }
-        ]
-        const { wrapper } = mountList({ list: vi.fn(async () => ({ data: orders })) })
+    it('状态筛选含已取消：选中后把 status 交给后端重新查', async () => {
+        const cancelled = [{
+            id: 2, status: '已取消', totalAmount: '0.00', createTime: '2026-11-21 11:00', routeId: 7,
+            tickets: [{ id: 11, passengerName: '李四', idCard: '440100199001010019', price: '100.00', status: '已取消' }]
+        }]
+        const list = vi.fn(async () => pageOf(ORDERS))
+        const { wrapper } = mountList({ list })
         await flushPromises()
+        expect(wrapper.text()).toContain('订单 #1')
 
+        list.mockResolvedValueOnce(pageOf(cancelled))
         // 顶部第一个下拉是状态筛选
         const statusSelect = wrapper.findAllComponents(ElSelect)[0]
         statusSelect.vm.$emit('update:modelValue', '已取消')
         await flushPromises()
 
+        // 筛选交给后端：status 进 query，列表只显示后端回来的这一页
+        expect(list).toHaveBeenLastCalledWith({ status: '已取消', page: 1, size: 10 })
         expect(wrapper.text()).toContain('订单 #2')
         expect(wrapper.text()).not.toContain('订单 #1')
     })
@@ -117,7 +126,7 @@ describe('OrderList', () => {
             tickets: [{ id: 12, passengerName: '张三', idCard: '440100199001010011', price: '100.00', status: '已支付',
                 departTime: new Date(Date.now() + 30 * 60 * 1000).toISOString() }]
         }]
-        const { wrapper } = mountList({ list: vi.fn(async () => ({ data: orders })) })
+        const { wrapper } = mountList({ list: vi.fn(async () => pageOf(orders)) })
         await flushPromises()
 
         const rebook = buttonWithText(wrapper, '改签')
@@ -175,7 +184,7 @@ describe('OrderList', () => {
         expect(dialog.vm.emptyText).toContain('原班次距发船不足 1 小时')
     })
 
-    it('一次只渲染一页 10 单：300 单不会把页面渲染成几万个节点', async () => {
+    it('一页只渲染后端返回的 10 单，翻页只换一页数据', async () => {
         const many = Array.from({ length: 30 }, (_, i) => ({
             id: i + 1,
             status: '已支付',
@@ -184,17 +193,21 @@ describe('OrderList', () => {
             routeId: 7,
             tickets: [{ id: 100 + i, passengerName: '乘客' + (i + 1), idCard: '440100199001010017', price: '100.00', status: '已支付' }]
         }))
-        const { wrapper } = mountList({ list: vi.fn(async () => ({ data: many })) })
+        // 后端按 page/size 切片：翻页只换一页数据，前端不再自己切
+        const list = vi.fn(async ({ page, size }) =>
+            pageOf(many.slice((page - 1) * size, page * size), { page, size, total: 30 }))
+        const { wrapper } = mountList({ list })
         await flushPromises()
 
-        // 只渲染第 1 页的 10 单，而不是 30 单
+        // 后端一次只给 10 单：页面就只渲染这 10 单，total 仍是 30
         expect(wrapper.findAll('.order')).toHaveLength(10)
         expect(wrapper.text()).toContain('乘客1')
         expect(wrapper.text()).not.toContain('乘客11')
 
-        // 翻到第 3 页才出现第 21-30 单
-        wrapper.findComponent(ElPagination).vm.$emit('update:current-page', 3)
+        wrapper.findComponent(ElPagination).vm.$emit('current-change', 3)
         await flushPromises()
+
+        expect(list).toHaveBeenLastCalledWith({ page: 3, size: 10 })
         expect(wrapper.text()).toContain('乘客21')
         expect(wrapper.findAll('.order')).toHaveLength(10)
     })
@@ -209,7 +222,7 @@ describe('OrderList', () => {
                     departTime: '2099-02-02 09:00' }
             ]
         }]
-        const { wrapper } = mountList({ list: vi.fn(async () => ({ data: orders })) })
+        const { wrapper } = mountList({ list: vi.fn(async () => pageOf(orders)) })
         await flushPromises()
 
         expect(wrapper.text()).toContain('2099-01-01 08:00')

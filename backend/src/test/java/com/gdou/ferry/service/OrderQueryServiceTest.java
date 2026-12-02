@@ -10,6 +10,7 @@ import com.gdou.ferry.entity.Ticket;
 import com.gdou.ferry.entity.User;
 import com.gdou.ferry.entity.UserStatus;
 import com.gdou.ferry.dto.OrderRowView;
+import com.gdou.ferry.dto.PageQuery;
 import com.gdou.ferry.repository.OrdersRepository;
 import com.gdou.ferry.repository.RouteRepository;
 import com.gdou.ferry.repository.ScheduleRepository;
@@ -21,6 +22,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -29,6 +33,9 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,6 +58,10 @@ class OrderQueryServiceTest {
 
     private OrderQueryService service;
 
+    private Page<Orders> pageOf(Orders... orders) {
+        return new PageImpl<>(List.of(orders), Pageable.ofSize(10), orders.length);
+    }
+
     @BeforeEach
     void setUp() {
         service = new OrderQueryService(ordersRepository, ticketRepository, scheduleRepository,
@@ -72,27 +83,32 @@ class OrderQueryServiceTest {
         LocalDateTime depart = LocalDateTime.of(2026, 11, 21, 18, 0);
         schedule.setDepartTime(depart);
 
-        when(ordersRepository.findByPassengerIdOrderByCreateTimeDesc(99L)).thenReturn(List.of(order));
+        when(ordersRepository.searchMine(eq(99L), isNull(), any(Pageable.class))).thenReturn(pageOf(order));
         when(ticketRepository.findByOrderIdInOrderByIdAsc(List.of(1L))).thenReturn(List.of(ticket));
         when(scheduleRepository.findAllById(List.of(2L))).thenReturn(List.of(schedule));
 
-        List<OrderRowView> views = service.myOrders(99L);
+        var page = service.myOrders(99L, null, new PageQuery(1, 10));
+        List<OrderRowView> views = page.items();
 
         assertEquals(7L, views.get(0).routeId());
         assertEquals(1, views.get(0).tickets().size());
         assertEquals(new BigDecimal("100.00"), views.get(0).tickets().get(0).price());
         // 列表接口也要带票级发船时间：前端靠它隐藏已发船的退改签按钮
         assertEquals(depart, views.get(0).tickets().get(0).departTime());
+        assertEquals(1L, page.total());
         verify(scheduleRepository).findAllById(List.of(2L));
     }
 
     @Test
     void 售票员只看自己经手的订单() {
-        when(ordersRepository.findBySellerIdOrderByCreateTimeDesc(5L)).thenReturn(List.of());
+        when(ordersRepository.searchForSeller(eq(5L), isNull(), isNull(), isNull(), isNull(), isNull(),
+                any(Pageable.class))).thenReturn(pageOf());
 
-        assertTrue(service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, null).isEmpty());
+        assertTrue(service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, null, null,
+                new PageQuery(1, 10)).items().isEmpty());
 
-        verify(ordersRepository).findBySellerIdOrderByCreateTimeDesc(5L);
+        verify(ordersRepository).searchForSeller(eq(5L), isNull(), isNull(), isNull(), isNull(), isNull(),
+                any(Pageable.class));
         verify(ordersRepository, never()).findAll();
     }
 
@@ -159,22 +175,15 @@ class OrderQueryServiceTest {
     }
 
     @Test
-    void 按目标班次筛选能查到改签后的订单() {
-        Orders order = order(1L, 2L, 99L);
-        Schedule origin = schedule(2L, 7L, LocalDateTime.of(2026, 11, 21, 18, 0));
-        Ticket oldTicket = ticket(10L, 1L, 2L);
-        Ticket newTicket = ticket(11L, 1L, 3L);
+    void 班次筛选把条件交给SQL而不是整表捞回来() {
+        when(ordersRepository.searchForSeller(eq(5L), isNull(), isNull(), isNull(), eq(3L), isNull(),
+                any(Pageable.class))).thenReturn(pageOf());
 
-        when(ordersRepository.findBySellerIdOrderByCreateTimeDesc(5L)).thenReturn(List.of(order));
-        when(ticketRepository.findByOrderIdInOrderByIdAsc(List.of(1L))).thenReturn(List.of(oldTicket, newTicket));
-        when(seatRepository.findAllById(List.of(11L, 12L))).thenReturn(List.of());
-        when(scheduleRepository.findAllById(List.of(2L, 3L))).thenReturn(List.of(origin));
+        service.sellerOrders(user(5L, Role.SELLER), null, null, 3L, null, null, null, null, new PageQuery(1, 10));
 
-        var views = service.sellerOrders(user(5L, Role.SELLER), null, null, 3L, null, null, null);
-
-        // 订单原始班次是 2，但有一张票改到了 3：按 3 筛必须命中
-        assertEquals(1, views.size());
-        assertTrue(service.sellerOrders(user(5L, Role.SELLER), null, null, 4L, null, null, null).isEmpty());
+        // 订单原始班次是 2、有一张票改到 3 也要命中，靠的是 searchForSeller 里那条 exists(t.scheduleId=:scheduleId)
+        verify(ordersRepository).searchForSeller(eq(5L), isNull(), isNull(), isNull(), eq(3L), isNull(),
+                any(Pageable.class));
     }
 
     @Test
@@ -186,12 +195,12 @@ class OrderQueryServiceTest {
         Ticket oldTicket = ticket(10L, 1L, 2L);
         Ticket newTicket = ticket(11L, 1L, 3L);
 
-        when(ordersRepository.findByPassengerIdOrderByCreateTimeDesc(99L)).thenReturn(List.of(order));
+        when(ordersRepository.searchMine(eq(99L), isNull(), any(Pageable.class))).thenReturn(pageOf(order));
         when(ticketRepository.findByOrderIdInOrderByIdAsc(List.of(1L))).thenReturn(List.of(oldTicket, newTicket));
         when(seatRepository.findAllById(List.of(11L, 12L))).thenReturn(List.of());
         when(scheduleRepository.findAllById(List.of(2L, 3L))).thenReturn(List.of(origin, target));
 
-        List<OrderRowView> views = service.myOrders(99L);
+        List<OrderRowView> views = service.myOrders(99L, null, new PageQuery(1, 10)).items();
 
         assertEquals(origin.getDepartTime(), views.get(0).tickets().get(0).departTime());
         assertEquals(target.getDepartTime(), views.get(0).tickets().get(1).departTime());
@@ -205,11 +214,12 @@ class OrderQueryServiceTest {
         when(scheduleRepository.findAllById(List.of(2L))).thenReturn(List.of());
         when(seatRepository.findAllById(List.of(11L))).thenReturn(List.of());
 
-        var views = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, 1L, null);
+        var views = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, 1L, null,
+                new PageQuery(1, 10)).items();
 
         // 窗口代退要能打开乘客线上自购的单：不能只在自己经手的范围里找
         assertEquals(1, views.size());
-        verify(ordersRepository, never()).findBySellerIdOrderByCreateTimeDesc(5L);
+        verify(ordersRepository, never()).searchForSeller(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -220,10 +230,11 @@ class OrderQueryServiceTest {
         when(scheduleRepository.findAllById(List.of(2L))).thenReturn(List.of());
         when(seatRepository.findAllById(List.of(11L))).thenReturn(List.of());
 
-        var views = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, "110101199003071234");
+        var views = service.sellerOrders(user(5L, Role.SELLER), null, null, null, null, null, null,
+                "110101199003071234", new PageQuery(1, 10)).items();
 
         assertEquals(1, views.size());
-        verify(ordersRepository, never()).findBySellerIdOrderByCreateTimeDesc(5L);
+        verify(ordersRepository, never()).searchForSeller(any(), any(), any(), any(), any(), any(), any());
     }
 
     private Schedule schedule(Long id, Long routeId, LocalDateTime departTime) {
