@@ -5,6 +5,8 @@ import com.gdou.ferry.common.Result;
 import com.gdou.ferry.dto.OrderForms;
 import com.gdou.ferry.dto.OrderRowView;
 import com.gdou.ferry.dto.OrderView;
+import com.gdou.ferry.dto.PageQuery;
+import com.gdou.ferry.dto.PageView;
 import com.gdou.ferry.dto.TicketView;
 import com.gdou.ferry.service.OrderQueryService;
 import com.gdou.ferry.service.OrderService;
@@ -20,7 +22,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-import java.util.List;
 /**
  * 售票员侧订单：订单列表（含按订单号/身份证跨经手人查询）、代售下单、代付、代取消、代退、代改签。
  * 代售订单 passenger_id 与 seller_id 都挂售票员本人，真实乘船人信息写在票上。
@@ -38,16 +39,19 @@ public class SellerOrderController {
     }
 
     @GetMapping
-    public Result<List<OrderRowView>> list(
+    public Result<PageView<OrderRowView>> list(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
             @RequestParam(required = false) Long scheduleId,
             @RequestParam(required = false) String passengerName,
+            @RequestParam(required = false) String status,
             @RequestParam(required = false) Long orderId,
             @RequestParam(required = false) String idCard,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size,
             @AuthenticationPrincipal LoginUser loginUser) {
         return Result.ok(orderQueryService.sellerOrders(loginUser, dateFrom, dateTo, scheduleId, passengerName,
-                orderId, idCard));
+                status, orderId, idCard, new PageQuery(page, size)));
     }
 
     /** 代售：passengerId 与 sellerId 都取登录售票员。 */

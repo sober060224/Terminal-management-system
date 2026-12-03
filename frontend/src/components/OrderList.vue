@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import RebookDialog from './RebookDialog.vue'
+import { usePaging } from '../composables/usePaging'
 
 // 三端通用订单列表：乘客、售票员、管理员只是在传进来的 api 上不同，
 // 列表/支付/取消/退票/改签的交互完全一致，抽出来避免三份重复实现。
@@ -20,8 +21,6 @@ const STATUS_OPTIONS = ['全部', '待支付', '已支付', '已检票', '已完
 // 退票与改签都要求票所属班次发船还有 1 小时以上，和后端 OrderService 的窗口一致
 const ACTION_WINDOW_MS = 60 * 60 * 1000
 
-const orders = ref([])
-const loading = ref(false)
 const rebookTicket = ref(null)
 const rebookVisible = ref(false)
 const statusFilter = ref('全部')
@@ -32,22 +31,41 @@ const refunding = ref(false)
 // 支付/取消/退票共用一个在途标志：连点时不会重复发请求、不会弹两次报错
 const acting = ref(false)
 
-const filteredOrders = computed(() =>
-    statusFilter.value === '全部'
-        ? orders.value
-        : orders.value.filter(o => o.status === statusFilter.value)
-)
+// 分页与状态筛选都交给后端：每单一个嵌套表格，300 单一次性下发+渲染要几十秒，界面像卡死
+const searchParams = computed(() => {
+    const params = { ...(props.params || {}) }
+    // 「全部」不发 status，避免把 undefined 拼进查询串
+    if (statusFilter.value !== '全部') params.status = statusFilter.value
+    return params
+})
 
-async function load() {
-    loading.value = true
-    try {
-        const res = await props.api.list(props.params || undefined)
-        orders.value = res.data || []
-    } catch (e) {
-        ElMessage.error(e.message || '加载订单失败')
-    } finally {
-        loading.value = false
-    }
+const {
+    page,
+    size,
+    total,
+    items: orders,
+    loading,
+    error,
+    load,
+    changePage,
+    changeSize
+} = usePaging((extra) => props.api.list(extra))
+
+watch(error, (message) => {
+    if (message) ElMessage.error(message)
+})
+
+// 操作后停在当前页重载：翻回第 1 页会让用户丢掉正在看的这一屏
+function refresh() {
+    return load(searchParams.value)
+}
+
+function goPage(next) {
+    return changePage(next, searchParams.value)
+}
+
+function goSize(next) {
+    return changeSize(next, searchParams.value)
 }
 
 async function pay(order) {
@@ -56,7 +74,7 @@ async function pay(order) {
     try {
         await props.api.pay(order.id)
         ElMessage.success('支付成功')
-        load()
+        refresh()
     } catch (e) {
         ElMessage.error(e.message || '支付失败')
     } finally {
@@ -70,7 +88,7 @@ async function cancel(order) {
     try {
         await props.api.cancel(order.id)
         ElMessage.success('订单已取消')
-        load()
+        refresh()
     } catch (e) {
         ElMessage.error(e.message || '取消失败')
     } finally {
@@ -108,7 +126,7 @@ async function confirmRefund() {
         await props.api.refund(refundTicket.value.id, refundReason.value)
         refundVisible.value = false
         ElMessage.success('退票成功')
-        load()
+        refresh()
     } catch (e) {
         ElMessage.error(e.message || '退票失败')
     } finally {
@@ -134,7 +152,7 @@ async function onRebookDone(payload) {
         targetSeatId: payload.targetSeatId
     })
     // 改签成功后列表要重载，否则行里还是旧票状态
-    load()
+    refresh()
 }
 
 function statusType(status) {
@@ -148,8 +166,12 @@ function statusType(status) {
     }[status] || ''
 }
 
-watch(() => props.params, load, { deep: true })
-onMounted(load)
+// 筛选条件一变就回第 1 页重新查，否则会停在一个新结果集里不存在的页码上
+watch(searchParams, () => {
+    page.value = 1
+    load(searchParams.value)
+}, { deep: true })
+onMounted(() => load(searchParams.value))
 </script>
 
 <template>
@@ -160,13 +182,13 @@ onMounted(load)
                 <el-select v-model="statusFilter" style="width: 130px">
                     <el-option v-for="s in STATUS_OPTIONS" :key="s" :label="s" :value="s" />
                 </el-select>
-                <el-button :loading="loading" @click="load">刷新</el-button>
+                <el-button :loading="loading" @click="refresh">刷新</el-button>
             </div>
         </div>
 
-        <el-empty v-if="!loading && !filteredOrders.length" description="暂无订单" />
+        <el-empty v-if="!loading && !orders.length" description="暂无订单" />
 
-        <div class="order" v-for="o in filteredOrders" :key="o.id">
+        <div class="order" v-for="o in orders" :key="o.id">
             <div class="order-head">
                 <span class="oid">订单 #{{ o.id }}</span>
                 <el-tag :type="statusType(o.status)">{{ o.status }}</el-tag>
@@ -218,6 +240,17 @@ onMounted(load)
                 <el-button size="small" :loading="acting" @click="cancel(o)">取消订单</el-button>
             </div>
         </div>
+
+        <el-pagination
+            v-if="total > size"
+            :current-page="page"
+            :page-size="size"
+            :total="total"
+            layout="prev, pager, next, total"
+            class="pager"
+            @current-change="goPage"
+            @size-change="goSize"
+        />
 
         <el-dialog v-model="refundVisible" title="退票" width="440px" :close-on-click-modal="false">
             <div v-if="refundTicket" class="refund-tip">
@@ -287,6 +320,11 @@ onMounted(load)
     margin-top: 10px;
     display: flex;
     gap: 10px;
+}
+
+.pager {
+    margin-top: 4px;
+    justify-content: flex-end;
 }
 
 .refund-tip {
