@@ -26,7 +26,8 @@ export const scheduleApi = {
 }
 
 export const orderApi = {
-    mine: () => request.get('/orders/mine'),
+    // 分页 + 状态筛选都走 query，后端 PageView 返回 { total, page, size, items }
+    mine: (params) => request.get('/orders/mine', { params }),
     detail: (id) => request.get(`/orders/${id}`),
     create: (data) => request.post('/orders', data),
     pay: (id) => request.post(`/orders/${id}/pay`),

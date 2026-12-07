@@ -149,14 +149,14 @@ def teardown(client, username, order_id):
         status, body = client.get_json("/api/orders/mine")
         if status != 200:
             return
-        order = next((o for o in body["data"] or [] if o["id"] == order_id), None)
+        order = next((o for o in body["data"]["items"] or [] if o["id"] == order_id), None)
         if not order:
             return
         for ticket in order.get("tickets") or []:
             if ticket.get("status") in ("已支付", "已检票"):
                 client.post(f"/api/tickets/{ticket["id"]}/refund", {"reason": "其他"})
         status, body = client.get_json("/api/orders/mine")
-        order = next((o for o in body["data"] or [] if o["id"] == order_id), None)
+        order = next((o for o in body["data"]["items"] or [] if o["id"] == order_id), None)
         if order and order.get("status") == "已退票":
             print(f"[fixture] 已清理测试订单 {order_id}（整单退票）", file=sys.stderr)
     except Exception as e:
@@ -192,7 +192,7 @@ def main():
         status, body = client.get_json("/api/orders/mine")
         if status != 200:
             fail(f"订单列表失败: {status} {body}")
-        order = next((o for o in body["data"] if o["id"] == order_id), None)
+        order = next((o for o in body["data"]["items"] if o["id"] == order_id), None)
         if order is None:
             fail(f"订单 {order_id} 不在 /api/orders/mine")
 

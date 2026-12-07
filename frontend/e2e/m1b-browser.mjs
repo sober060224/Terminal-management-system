@@ -45,7 +45,7 @@ console.log('\n[管理员用户管理]')
     const page = await context.newPage()
     const errors = watch(page)
     await page.goto(`${BASE}/#/login`, { waitUntil: 'networkidle' })
-    await login(page, 'admin', 'admin123', '#/admin')
+    await login(page, 'admin', 'admin123', '#/admin/users')
     await page.goto(`${BASE}/#/admin/users`, { waitUntil: 'networkidle' })
     // 只等 .crumb 可见是不够的：上一个路由（#/admin）的 .crumb 本来就可见，
     // 会读到「管理后台」导致假失败。先等 hash 真正切到目标路由。
@@ -83,7 +83,7 @@ console.log('\n[管理员用户管理]')
 }
 
 for (const item of [
-    { username: 'seller1', password: 'seller123', route: '#/seller/profile', landing: '#/seller', label: '售票员' },
+    { username: 'seller1', password: 'seller123', route: '#/seller/profile', landing: '#/seller/sell', label: '售票员' },
     { username: 'passenger1', password: '123456', route: '#/profile', landing: '#/', label: '乘客' }
 ]) {
     console.log(`\n[${item.label}个人中心]`)

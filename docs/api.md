@@ -452,8 +452,8 @@ axios.defaults.xsrfHeaderName = 'X-XSRF-TOKEN';
 
 | 角色 | 跳转路径 | 说明 |
 |------|----------|------|
-| `ADMIN` | `/admin` | 管理后台首页 |
-| `SELLER` | `/seller` | 售票员工作台 |
+| `ADMIN` | `/admin/users` | 用户管理（`/admin` 重定向到此） |
+| `SELLER` | `/seller/sell` | 代售开票（`/seller` 重定向到此） |
 | `PASSENGER` | `/` | 乘客端首页 |
 
 未登录访问受保护路由时，重定向到 `/login?redirect=原路径`。
@@ -595,8 +595,10 @@ POST /api/orders/{id}/cancel
 #### 7.3.4 我的订单
 
 ```http
-GET /api/orders/mine
+GET /api/orders/mine?status=已支付&page=1&size=10
 ```
+
+分页接口。`status` 可选（`待支付`/`已支付`/`已检票`/`已完成`/`已取消`/`已退票`，不传为全部），`page` 从 1 开始，`size` 取 1–100。每单带一张嵌套的票表，前端一次只渲染一页，必须分页。
 
 **成功响应** (200)
 
@@ -604,7 +606,11 @@ GET /api/orders/mine
 {
   "success": true,
   "message": "操作成功",
-  "data": [
+  "data": {
+    "total": 312,
+    "page": 1,
+    "size": 10,
+    "items": [
     {
       "id": 501,
       "scheduleId": 10,
@@ -637,7 +643,8 @@ GET /api/orders/mine
         }
       ]
     }
-  ],
+    ]
+  },
   "code": null
 }
 ```
@@ -759,7 +766,7 @@ POST /api/seller/orders/tickets/{ticketId}/refund   代退，口径同 7.4.1
 POST /api/seller/orders/tickets/{ticketId}/rebook   代改签，口径同 7.4.2
 ```
 
-`GET /api/seller/orders` 支持六个可选 query 参数，同时传时按 AND 组合：
+`GET /api/seller/orders` 分页返回 `PageView`（`{ total, page, size, items }`，结构同 7.3.4），支持以下可选 query 参数，同时传时按 AND 组合：
 
 | 参数 | 格式 | 说明 |
 |---|---|---|
@@ -767,10 +774,13 @@ POST /api/seller/orders/tickets/{ticketId}/rebook   代改签，口径同 7.4.2
 | `dateTo` | `YYYY-MM-DD` | 下单日期上界（含） |
 | `scheduleId` | number | 只看某个班次（命中订单原始班次或任一张票的班次，改签过的单在目标班次下也查得到） |
 | `passengerName` | string | 按乘船人姓名模糊匹配 |
+| `status` | string | 订单状态，取值同 7.3.4 |
 | `orderId` | number | 精确订单号，**跨经手人查询**（不看 `seller_id`） |
 | `idCard` | string | 乘船人 18 位身份证号，**跨经手人查询**（按票的 `id_card` 匹配，一张单多位乘客也能命中） |
+| `page` | number | 页码，从 1 开始，默认 1 |
+| `size` | number | 每页条数，1–100，默认 10 |
 
-`dateFrom`/`dateTo`/`scheduleId`/`passengerName` 四个筛选目前只有管理端「全部订单」页接了表单；`orderId`/`idCard` 供售票端「代售订单」页的查询框使用——窗口代退/代改签要能定位乘客自己在线上买的票。只传 `orderId` 或 `idCard` 时不受 `seller_id` 限制；两者都不传才是「售票员只看自己经手的」。
+`dateFrom`/`dateTo`/`scheduleId`/`passengerName` 四个筛选目前只有管理端「全部订单」页接了表单；`orderId`/`idCard` 供售票端「代售订单」页的查询框使用——窗口代退/代改签要能定位乘客自己在线上买的票。只传 `orderId` 或 `idCard` 时不受 `seller_id` 限制；两者都不传才是「售票员只看自己经手的」。这两个参数查到的结果仍在内存里分页，其余组合直接由数据库分页。
 
 ### 7.6 前端页面与路由
 

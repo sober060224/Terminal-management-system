@@ -10,8 +10,8 @@ import { chromePath } from './chrome.mjs'
 const BASE = process.argv[2] || 'http://localhost:8089'
 
 const cases = [
-    { username: 'admin', password: 'admin123', expect: '#/admin', title: '管理后台', label: '管理员落 /admin' },
-    { username: 'seller1', password: 'seller123', expect: '#/seller', title: '售票工作台', label: '售票员落 /seller' },
+    { username: 'admin', password: 'admin123', expect: '#/admin/users', title: '用户管理', label: '管理员落 /admin/users' },
+    { username: 'seller1', password: 'seller123', expect: '#/seller/sell', title: '代售开票', label: '售票员落 /seller/sell' },
     { username: 'passenger1', password: '123456', expect: '#/', title: '查询班次', label: '乘客落 /' }
 ]
 
@@ -68,7 +68,7 @@ for (const c of cases) {
     await login(page, c)
     check('跳转到角色首页', await page.evaluate(() => window.location.hash), c.expect)
     // 首页正文里必须有该端自己的标题，body 非空不算证据
-    check('角色首页内容渲染', (await page.locator('.page-title').first().innerText()).trim(), c.title)
+    check('角色首页内容渲染', (await page.locator('.crumb').first().innerText()).trim(), c.title)
 
     check('浏览器无 JS 报错', errors, [])
 
@@ -83,14 +83,14 @@ console.log('\n[退出登录 → 换账号登录（CSRF 令牌必须重新获取
 
     await page.goto(`${BASE}/#/login`, { waitUntil: 'networkidle' })
     await login(page, cases[0]) // admin
-    check('先以管理员登录', await page.evaluate(() => window.location.hash), '#/admin')
+    check('先以管理员登录', await page.evaluate(() => window.location.hash), '#/admin/users')
 
     await logout(page)
     check('退出后回到登录页', await page.evaluate(() => window.location.hash), '#/login')
 
     // 后端登出会 deleteCookies(XSRF-TOKEN)；前端必须重新取一次令牌，否则这里 403
     await login(page, cases[1]) // seller1
-    check('同一个 SPA 里换账号登录成功', await page.evaluate(() => window.location.hash), '#/seller')
+    check('同一个 SPA 里换账号登录成功', await page.evaluate(() => window.location.hash), '#/seller/sell')
     check('第二次登录没有 403', errors.filter((e) => e.includes('403')), [])
 
     await context.close()
@@ -108,15 +108,15 @@ console.log('\n[未登录访问受保护页面]')
     await context.close()
 }
 
-console.log('\n[current 网络故障不误判未登录]')
+console.log('\n[接口网络故障不误判未登录]')
 {
     const context = await browser.newContext()
     const page = await context.newPage()
-    await page.route('**/api/auth/current', (route) => route.abort('failed'))
+    await page.route('**/api/**', (route) => route.abort('failed'))
     await page.goto(`${BASE}/#/admin`, { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(1500)
     check('保留受保护路由', (await page.evaluate(() => window.location.hash)).startsWith('#/admin'), true)
-    check('页面仍能渲染管理后台', (await page.locator('.page-title').first().innerText()).trim(), '管理后台')
+    check('页面仍能渲染用户管理', (await page.locator('.crumb').first().innerText()).trim(), '用户管理')
     await context.close()
 }
 

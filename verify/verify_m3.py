@@ -159,7 +159,8 @@ def free_seats(client, schedule_id, count):
 def order_count(client):
     status, body = client.get_json("/api/orders/mine")
     assert status == 200, (status, body)
-    return len(body["data"] or [])
+    # 列表接口已分页，订单总数看 PageView.total
+    return int(body["data"]["total"])
 
 
 def create_and_pay(client, list_path, schedule_id, name, id_card, create_path="/api/orders",
@@ -181,10 +182,11 @@ def create_and_pay(client, list_path, schedule_id, name, id_card, create_path="/
 def find_order(client, list_path, order_id):
     status, body = client.get_json(list_path)
     assert status == 200, (status, body)
-    for order in body["data"]:
+    # 分页接口：新下的单在第 1 页最前面，只查第 1 页足够
+    for order in body["data"]["items"]:
         if order["id"] == order_id:
             return order
-    raise AssertionError(f"订单 {order_id} 不在 {list_path}")
+    raise AssertionError(f"订单 {order_id} 不在 {list_path} 第 1 页")
 
 
 def pick_schedules(schedules):
@@ -367,7 +369,7 @@ close("代退全额 100", body["data"]["refundAmount"], 100)
 print("\n[9] 管理员查看全部并代退")
 status, body = admin.get_json("/api/seller/orders")
 check("管理员订单列表 200", status, 200)
-check("管理员能看到订单", isinstance(body.get("data"), list) and len(body["data"]) > 0, True)
+check("管理员能看到订单", isinstance(body["data"]["items"], list) and len(body["data"]["items"]) > 0, True)
 
 # --- 10. 管理员代退乘客的票 ---
 print("\n[10] 管理员代乘客退票")

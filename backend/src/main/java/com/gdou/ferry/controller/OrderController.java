@@ -6,6 +6,8 @@ import com.gdou.ferry.dto.OrderDetailView;
 import com.gdou.ferry.dto.OrderForms;
 import com.gdou.ferry.dto.OrderRowView;
 import com.gdou.ferry.dto.OrderView;
+import com.gdou.ferry.dto.PageQuery;
+import com.gdou.ferry.dto.PageView;
 import com.gdou.ferry.service.OrderQueryService;
 import com.gdou.ferry.service.OrderService;
 import jakarta.validation.Valid;
@@ -15,10 +17,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
-import java.util.Map;
 
 /**
  * 乘客侧订单：我的订单、自购下单、支付、取消。
@@ -35,9 +35,14 @@ public class OrderController {
         this.orderQueryService = orderQueryService;
     }
 
+    /** 我的订单：一单一个嵌套表格，必须分页，否则 300 单前端要渲染几十秒。 */
     @GetMapping("/mine")
-    public Result<List<OrderRowView>> mine(@AuthenticationPrincipal LoginUser loginUser) {
-        return Result.ok(orderQueryService.myOrders(loginUser.getId()));
+    public Result<PageView<OrderRowView>> mine(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.ok(orderQueryService.myOrders(loginUser.getId(), status, new PageQuery(page, size)));
     }
 
     /** 订单详情，三端共用；乘客只能看自己的，售票员/管理员可看任意订单。 */

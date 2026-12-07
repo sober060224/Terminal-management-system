@@ -155,18 +155,13 @@ def main():
             cands = [e for e in examples if e.get("success") is True and isinstance(e.get("data"), dict) and "id" in e["data"] and keyset(e["data"]) == keyset(actual["data"])]
             hit = bool(cands)
         elif name == "管理员用户列表":
-            cands = [e for e in examples if e.get("success") is True and isinstance(e.get("data"), dict)
-                     and set(e["data"].keys()) == {"total", "page", "size", "items"}]
-            # 文档里有多处分页示例（§8.1 模块二分页结构、§9.1 公共分页、§9.2 用户列表），
-            # 不能固定取 cands[0]：§8.1 那种「结构示意」示例的 items 可能是空的或别的资源。
-            # 这里按「items 元素字段集合与实测一致」挑，挑不到才算不一致。
+            # 分页示例不止一份（我的订单也是 PageView），挑 items 形状对得上的那份
             actual_items = actual.get("data", {}).get("items") or []
-            hit = False
-            for cand in cands:
-                doc_items = cand["data"].get("items") or []
-                if actual_items and doc_items and keyset(actual_items[0]) == keyset(doc_items[0]):
-                    hit = True
-                    break
+            cands = [e for e in examples if e.get("success") is True and isinstance(e.get("data"), dict)
+                     and set(e["data"].keys()) == {"total", "page", "size", "items"}
+                     and e["data"].get("items") and actual_items
+                     and keyset(e["data"]["items"][0]) == keyset(actual_items[0])]
+            hit = bool(cands)
         elif name == "本人改密":
             cands = [e for e in examples if e.get("success") is True and e.get("data") is None
                      and e.get("message") == "密码修改成功"]
