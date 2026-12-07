@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -286,7 +287,7 @@ class AdminScheduleServiceTest {
         ticket.setSeatId(900L);
         ticket.setPrice(new BigDecimal("150.00"));
         ticket.setStatus("已支付");
-        when(ticketRepository.findByScheduleIdAndStatusOrderByIdAsc(10L, "已支付"))
+        when(ticketRepository.findByScheduleIdAndStatusInOrderByIdAsc(10L, List.of("已支付", "已检票")))
                 .thenReturn(List.of(ticket));
 
         Orders order = new Orders();
@@ -294,7 +295,7 @@ class AdminScheduleServiceTest {
         order.setStatus("已支付");
         order.setTotalAmount(new BigDecimal("150.00"));
         when(ordersRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(order));
-        when(ticketRepository.markRefunded(eq(100L), eq(new BigDecimal("150.00")),
+        when(ticketRepository.markRefundedByCancel(eq(100L), eq(new BigDecimal("150.00")),
                 eq("班次取消"), any())).thenReturn(1);
         when(ticketRepository.countByOrderIdAndStatusIn(eq(50L), any())).thenReturn(0L);
         when(ticketRepository.findByScheduleIdAndStatusOrderByIdAsc(10L, "待支付")).thenReturn(List.of());
@@ -317,7 +318,8 @@ class AdminScheduleServiceTest {
     void 取消班次时待支付订单被取消() {
         Schedule schedule = schedule("售票中");
         when(scheduleLock.lock(10L)).thenReturn(schedule);
-        when(ticketRepository.findByScheduleIdAndStatusOrderByIdAsc(10L, "已支付")).thenReturn(List.of());
+        when(ticketRepository.findByScheduleIdAndStatusInOrderByIdAsc(10L, List.of("已支付", "已检票")))
+                .thenReturn(List.of());
 
         Ticket pending = new Ticket();
         pending.setId(101L);
@@ -435,34 +437,135 @@ class AdminScheduleServiceTest {
     }
 
     @Test
-    void 未改动发船时间时可以修改已过期班次的票价() {
-        // 已过发船时间的班次只改票价不该被「不能早于当前时间」挡下（与前端 ignorePast 同口径）
+    void 实际已到发船时间时即使只改票价也不能修改() {
+        // 状态字段由定时任务推进，任务延迟时会出现「仍是售票中但已经开船」的窗口。
+        // 这段时间里任何编辑都拒绝（PR #11 审阅 P2-1：不能只看状态字段）。
         Schedule schedule = schedule("售票中", NOW.minusHours(2));
         when(scheduleRepository.findById(10L)).thenReturn(Optional.of(schedule));
         when(scheduleLock.lock(10L)).thenReturn(schedule);
-        when(scheduleRepository.existsOverlapping(eq(1L), any(), any(), eq(10L))).thenReturn(false);
-        lenient().when(scheduleRepository.save(any(Schedule.class))).thenAnswer(inv -> inv.getArgument(0));
 
         AdminForms.ScheduleUpdateForm form = new AdminForms.ScheduleUpdateForm(null, null,
                 new BigDecimal("199.00"));
-        service.update(10L, form);
-
-        assertEquals(new BigDecimal("199.00"), schedule.getPrice());
+        BizException e = assertThrows(BizException.class, () -> service.update(10L, form));
+        assertEquals("班次已到发船时间，不能修改", e.getMessage());
+        assertEquals(new BigDecimal("150.00"), schedule.getPrice());
     }
 
     @Test
-    void 改动发船时间时仍然拒绝过去时间() {
-        Schedule schedule = schedule("待发布", NOW.minusHours(2));
+    void 改到过去时间仍然拒绝() {
+        // 班次本身还没到发船时间，但本次改后的发船时间在过去 → 与新增班次同一条规则
+        Schedule schedule = schedule("待发布");
         when(scheduleRepository.findById(10L)).thenReturn(Optional.of(schedule));
         when(scheduleLock.lock(10L)).thenReturn(schedule);
         when(ticketRepository.existsActiveTicketBySchedule(10L)).thenReturn(false);
-        when(routeRepository.findById(1L)).thenReturn(Optional.of(route()));
-        when(shipRepository.findById(1L)).thenReturn(Optional.of(ship()));
 
         AdminForms.ScheduleUpdateForm form = new AdminForms.ScheduleUpdateForm(null,
                 NOW.minusHours(1), null);
         BizException e = assertThrows(BizException.class, () -> service.update(10L, form));
         assertEquals("发船时间不能早于当前时间", e.getMessage());
+    }
+
+    // ------------------------------------------------- 本轮评审（#11）新增的回归
+
+    @Test
+    void 只改票价不会把并发的换船回滚() {
+        // 管理员 A 刚把班次从船 1 换成船 2；管理员 B 的快照仍读到船 1，且只改票价（不传 shipId）。
+        // B 不能把 shipId 写回 1，否则 A 的换船被静默回滚（PR #11 审阅 P2-1）。
+        Schedule snapshot = schedule("待发布");   // 无锁快照：shipId = 1
+        Schedule locked = schedule("待发布");     // 锁内重读：已被换成船 2
+        locked.setShipId(2L);
+        when(scheduleRepository.findById(10L)).thenReturn(Optional.of(snapshot));
+        when(scheduleLock.lock(10L)).thenReturn(locked);
+        // 只改票价时锁的是快照里的旧船（1），因此不会去锁船 2，也不会重建座位
+        when(scheduleRepository.existsOverlapping(eq(2L), any(), any(), eq(10L))).thenReturn(false);
+        lenient().when(scheduleRepository.save(any(Schedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.update(10L, new AdminForms.ScheduleUpdateForm(null, null, new BigDecimal("199.00")));
+
+        assertEquals(Long.valueOf(2L), locked.getShipId());
+        assertEquals(new BigDecimal("199.00"), locked.getPrice());
+        verify(seatGenerator, never()).rebuild(anyLong(), anyInt());
+    }
+
+    @Test
+    void 取消班次时已检票的票同样全额退票() {
+        // 提前检票（07:40 检票、08:00 开船）与「发船前可取消」时间重叠，
+        // 只退「已支付」会漏掉这些票（PR #11 审阅 P1-1）。
+        Schedule schedule = schedule("售票中");
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+
+        Ticket checked = new Ticket();
+        checked.setId(102L);
+        checked.setOrderId(52L);
+        checked.setSeatId(902L);
+        checked.setPrice(new BigDecimal("150.00"));
+        checked.setStatus("已检票");
+        when(ticketRepository.findByScheduleIdAndStatusInOrderByIdAsc(10L, List.of("已支付", "已检票")))
+                .thenReturn(List.of(checked));
+
+        Orders order = new Orders();
+        order.setId(52L);
+        order.setStatus("已支付");
+        order.setTotalAmount(new BigDecimal("150.00"));
+        when(ordersRepository.findByIdForUpdate(52L)).thenReturn(Optional.of(order));
+        when(ticketRepository.markRefundedByCancel(eq(102L), eq(new BigDecimal("150.00")),
+                eq("班次取消"), any())).thenReturn(1);
+        when(ticketRepository.countByOrderIdAndStatusIn(eq(52L), any())).thenReturn(0L);
+        when(ticketRepository.findByScheduleIdAndStatusOrderByIdAsc(10L, "待支付")).thenReturn(List.of());
+        lenient().when(ordersRepository.save(any(Orders.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(scheduleRepository.save(any(Schedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var result = service.cancel(10L);
+
+        assertEquals(1, result.refundedTickets());
+        assertEquals(new BigDecimal("150.00"), result.refundedAmount());
+        assertEquals("已退票", order.getStatus());
+        verify(seatRepository).releaseByOrder(902L, 52L);
+    }
+
+    @Test
+    void 待发布且无未完成订单的班次是逻辑删除() {
+        Schedule schedule = schedule("待发布");
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+        when(ticketRepository.countUnfinishedByScheduleId(10L)).thenReturn(0L);
+        lenient().when(scheduleRepository.save(any(Schedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.delete(10L);
+
+        // 需求 2.2 功能3：逻辑删除，记录仍在库里（PR #11 审阅 P1-2）
+        assertEquals(Long.valueOf(10L), schedule.getDeleted());
+        verify(scheduleRepository).save(schedule);
+    }
+
+    @Test
+    void 有未完成订单的班次不能删除() {
+        Schedule schedule = schedule("待发布");
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+        when(ticketRepository.countUnfinishedByScheduleId(10L)).thenReturn(2L);
+
+        BizException e = assertThrows(BizException.class, () -> service.delete(10L));
+        assertEquals("该班次还有未完成订单，请先取消班次", e.getMessage());
+        assertEquals(Long.valueOf(0L), schedule.getDeleted());
+        verify(scheduleRepository, never()).save(any(Schedule.class));
+    }
+
+    @Test
+    void 售票中的班次不能直接删除() {
+        Schedule schedule = schedule("售票中");
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+
+        BizException e = assertThrows(BizException.class, () -> service.delete(10L));
+        assertEquals("售票中的班次不能删除，请先取消班次", e.getMessage());
+    }
+
+    @Test
+    void 已发船的班次不能删除() {
+        Schedule schedule = schedule("已发船");
+        when(scheduleLock.lock(10L)).thenReturn(schedule);
+
+        BizException e = assertThrows(BizException.class, () -> service.delete(10L));
+        assertEquals("已发船或已完成的班次不能删除", e.getMessage());
+        verify(scheduleRepository, never()).save(any(Schedule.class));
     }
 
     // ------------------------------------------------------------------ 工具

@@ -112,7 +112,12 @@ public class RouteService {
     }
 
     /**
-     * 删除航线：先校验前置条件。
+     * 删除航线：先校验前置条件，再做**逻辑删除**。
+     *
+     * <p>需求 2.2 功能1 要求「不允许直接物理删除」，所以这里不调用 {@code delete()}，
+     * 而是把 {@code deleted} 写成该行 id：记录仍然留在库里（历史班次、审计可追溯），
+     * 但 {@code @SQLRestriction("deleted = 0")} 会让列表、详情、以及按航线的班次查询
+     * 全部看不到它（PR #11 审阅 P1-1）。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(Long id) {
@@ -123,7 +128,8 @@ public class RouteService {
         if (scheduleRepository.existsByRouteId(id)) {
             throw new BizException("该航线已有历史班次，请改为停运", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
-        routeRepository.delete(route);
+        route.setDeleted(route.getId());
+        routeRepository.save(route);
     }
 
     private Route load(Long id) {

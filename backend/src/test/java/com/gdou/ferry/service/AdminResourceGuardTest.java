@@ -21,6 +21,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -92,13 +93,20 @@ class AdminResourceGuardTest {
     }
 
     @Test
-    void 航线没有任何班次时可以删除() {
-        when(routeRepository.findById(1L)).thenReturn(Optional.of(route()));
+    void 航线没有任何班次时是逻辑删除而不是物理删除() {
+        Route route = route();
+        when(routeRepository.findById(1L)).thenReturn(Optional.of(route));
         when(scheduleRepository.countByRouteIdAndStatusIn(1L, List.of("待发布", "售票中"))).thenReturn(0L);
         when(scheduleRepository.existsByRouteId(1L)).thenReturn(false);
+        when(routeRepository.save(any(Route.class))).thenAnswer(inv -> inv.getArgument(0));
 
         routeService.delete(1L);
-        verify(routeRepository).delete(any(Route.class));
+
+        // 需求 2.2 功能1：不允许物理删除，只把 deleted 写成行 id（PR #11 审阅 P1-1）
+        assertEquals(1L, route.getDeleted());
+        assertTrue(route.isDeleted());
+        verify(routeRepository).save(route);
+        verify(routeRepository, never()).delete(any(Route.class));
     }
 
     @Test
@@ -166,13 +174,20 @@ class AdminResourceGuardTest {
     }
 
     @Test
-    void 船舶没有任何班次时可以删除() {
-        when(shipRepository.findById(1L)).thenReturn(Optional.of(ship()));
+    void 船舶没有任何班次时是逻辑删除而不是物理删除() {
+        Ship ship = ship();
+        when(shipRepository.findById(1L)).thenReturn(Optional.of(ship));
         when(scheduleRepository.countByShipIdAndStatusIn(1L, List.of("待发布", "售票中"))).thenReturn(0L);
         when(scheduleRepository.existsByShipId(1L)).thenReturn(false);
+        when(shipRepository.save(any(Ship.class))).thenAnswer(inv -> inv.getArgument(0));
 
         shipService.delete(1L);
-        verify(shipRepository).delete(any(Ship.class));
+
+        // 需求 2.2 功能2：同样走逻辑删除（PR #11 审阅 P1-1）
+        assertEquals(1L, ship.getDeleted());
+        assertTrue(ship.isDeleted());
+        verify(shipRepository).save(ship);
+        verify(shipRepository, never()).delete(any(Ship.class));
     }
 
     @Test

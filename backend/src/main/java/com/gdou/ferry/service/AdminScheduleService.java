@@ -54,6 +54,18 @@ public class AdminScheduleService {
     /** 可被取消的班次状态：已发船之后不能取消。 */
     static final List<String> CANCELLABLE_STATUSES = List.of("待发布", "售票中");
 
+    /**
+     * 取消班次时可退票的票状态。
+     *
+     * <p>比普通退票宽一档：普通退票只认「已支付」，但取消班次是运营方原因，
+     * 提前检票（07:40 检票、08:00 开船）与「发船前可取消」在时间上重叠，
+     * 只退「已支付」会漏掉已检票的票（PR #11 审阅 P1-1）。
+     */
+    static final List<String> REFUNDABLE_STATUSES = List.of("已支付", "已检票");
+
+    /** 可被删除的班次状态：已发船之后、以及正在售票的班次都不允许直接删除。 */
+    static final List<String> DELETABLE_STATUSES = List.of("待发布", "已取消");
+
     /** 取消班次时写进 ticket.refund_reason 的原因（不进普通退票原因白名单）。 */
     static final String CANCEL_REFUND_REASON = "班次取消";
 
@@ -216,10 +228,15 @@ public class AdminScheduleService {
      * <p>守卫顺序（先说最致命的）：
      * <ol>
      *   <li>已发船 / 已完成 / 已取消 → 只能查看（需求 2.3-2）；</li>
+     *   <li>实际已到发船时间（状态字段还没被定时任务推进）→ 一律不能改（PR #11 审阅 P2-1）；</li>
      *   <li>有有效票时不能改发船时间与船舶（乘客已经按旧时间买票了）；</li>
      *   <li>有任何售票记录时不能换船（座位表与船不匹配，历史票没法交代）；</li>
      *   <li>改后的时段不能与同船其他班次重叠。</li>
      * </ol>
+     *
+     * <p>「只改票价」不能碰船舶（PR #11 审阅 P2-1）：表单没传 {@code shipId} 时，
+     * 即使快照里读到的船已经被别的管理员换掉，也不回写 {@code shipId}、不重建座位，
+     * 否则会把一次并发的换船静默回滚成旧船。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdminViews.AdminScheduleRowView update(Long id, AdminForms.ScheduleUpdateForm form) {
@@ -227,7 +244,8 @@ public class AdminScheduleService {
         // 之后按全局锁顺序 route → ship → schedule 依次加锁（PR #8 审阅 P2-2 / P2-3）。
         Schedule snapshot = load(id);
         Long routeId = snapshot.getRouteId();
-        Long targetShipId = form.shipId() != null ? form.shipId() : snapshot.getShipId();
+        boolean shipRequested = form.shipId() != null;
+        Long targetShipId = shipRequested ? form.shipId() : snapshot.getShipId();
         Route route = configLock.lockRoute(routeId);
         Ship ship = configLock.lockShip(targetShipId);
         Schedule schedule = scheduleLock.lock(id);
@@ -235,8 +253,16 @@ public class AdminScheduleService {
         if (!"待发布".equals(schedule.getStatus()) && !"售票中".equals(schedule.getStatus())) {
             throw new BizException("班次已发船或已关闭，不能修改", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
+        // PR #11 审阅 P2-1：状态是定时任务推进的，任务延迟或没跑时会滞后。
+        // 只要实际已到发船时间，本次编辑整体拒绝——不能拿「只改票价」绕过 2.3-2。
+        if (!schedule.getDepartTime().isAfter(LocalDateTime.now(clock))) {
+            throw new BizException("班次已到发船时间，不能修改", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+
         LocalDateTime depart = form.departTime() != null ? form.departTime() : schedule.getDepartTime();
-        boolean shipChanged = !ship.getId().equals(schedule.getShipId());
+        // 锁内重新读当前船舶：并发的换船可能已经提交，不能拿锁外快照做判断
+        Long currentShipId = schedule.getShipId();
+        boolean shipChanged = shipRequested && !ship.getId().equals(currentShipId);
         boolean timeChanged = form.departTime() != null && !form.departTime().equals(schedule.getDepartTime());
 
         if (shipChanged) {
@@ -250,26 +276,27 @@ public class AdminScheduleService {
             throw new BizException("班次已售票，不能修改发船时间或船舶", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
 
-        checkShipUsable(ship);
+        // 只有真的要换船时才校验目标船的状态；只改票价不该被「目标船在维修」挡下
+        if (shipChanged) {
+            checkShipUsable(ship);
+        }
 
         LocalDateTime newDepart = depart;
         LocalDateTime newArrive = arriveTime(depart, route.getDurationMin());
-        // PR #8 审阅 P3：只有发船时间实际变化时才校验「不能早于当前时间」。
-        // 否则「已存在的班次只改票价」会被一条与本次编辑无关的时间规则挡下，
-        // 与前端 ignorePast 的口径也不一致（docs/api.md §8.4.4）。
+        // 改到过去时间仍然拒绝（与新增同一条规则，docs/api.md §8.4.4）
         if (timeChanged && !newDepart.isAfter(LocalDateTime.now(clock))) {
             throw new BizException("发船时间不能早于当前时间", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
-        checkNoOverlap(ship.getId(), newDepart, newArrive, id);
+        checkNoOverlap(shipChanged ? ship.getId() : currentShipId, newDepart, newArrive, id);
 
         schedule.setDepartTime(newDepart);
         schedule.setArriveTime(newArrive);
-        schedule.setShipId(ship.getId());
         if (form.price() != null) {
             schedule.setPrice(form.price());
         }
         if (shipChanged) {
             // 换船：座位按新船的座位数重建（旧船座位数与新船对不上）
+            schedule.setShipId(ship.getId());
             schedule.setTotalSeats(ship.getTotalSeats());
             seatGenerator.rebuild(id, ship.getTotalSeats());
         }
@@ -305,11 +332,14 @@ public class AdminScheduleService {
      *
      * <p>锁顺序：schedule → orders → ticket → seat（ADR-0002）。
      * <ol>
-     *   <li>已支付的票 → 已退票，实退金额 = 票面全额，原因「班次取消」，座位释放；</li>
+     *   <li>已支付 / 已检票的票 → 已退票，实退金额 = 票面全额，原因「班次取消」，座位释放；</li>
      *   <li>对应订单总额递减实退额，没有有效票的订单转「已退票」；</li>
      *   <li>待支付的订单 → 已取消（座位释放）；</li>
      *   <li>班次 → 已取消。</li>
      * </ol>
+     *
+     * <p>「已检票」也要退（PR #11 审阅 P1-1）：提前检票与「发船前可取消」在时间上重叠，
+     * 只退「已支付」会让这些乘客既上不了船也拿不到钱。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AdminViews.CancelResultView cancel(Long id) {
@@ -329,13 +359,16 @@ public class AdminScheduleService {
 
         int refundedTickets = 0;
         BigDecimal refundedAmount = BigDecimal.ZERO;
-        for (Ticket ticket : ticketRepository.findByScheduleIdAndStatusOrderByIdAsc(id, "已支付")) {
+        for (Ticket ticket : ticketRepository.findByScheduleIdAndStatusInOrderByIdAsc(id, REFUNDABLE_STATUSES)) {
             Orders order = ordersRepository.findByIdForUpdate(ticket.getOrderId()).orElse(null);
             if (order == null) {
                 continue;
             }
-            // 全额退：取消班次不收手续费（与普通退票的三档手续费不同）
-            if (ticketRepository.markRefunded(ticket.getId(), ticket.getPrice(), CANCEL_REFUND_REASON, now) == 0) {
+            // 全额退：取消班次不收手续费（与普通退票的三档手续费不同）。
+            // 走 markRefundedByCancel：它的 WHERE 认「已支付 / 已检票」，
+            // 不把普通退票的「只退已支付」口径放宽。
+            if (ticketRepository.markRefundedByCancel(ticket.getId(), ticket.getPrice(),
+                    CANCEL_REFUND_REASON, now) == 0) {
                 continue;
             }
             refundedTickets++;
@@ -359,6 +392,39 @@ public class AdminScheduleService {
         schedule.setStatus("已取消");
         scheduleRepository.save(schedule);
         return new AdminViews.CancelResultView(id, refundedTickets, refundedAmount, cancelledOrders);
+    }
+
+    /**
+     * 删除班次（需求 2.2 功能3）：**逻辑删除**，不做物理删除。
+     *
+     * <p>守卫：
+     * <ul>
+     *   <li>已发船 / 已完成 → 409「已发船或已完成的班次不能删除」；</li>
+     *   <li>售票中 → 409「售票中的班次不能删除，请先取消班次」（先走取消退票，再删）；</li>
+     *   <li>还有待支付 / 已支付 / 已检票的票 → 409「该班次还有未完成订单，请先取消班次」；</li>
+     *   <li>其余（待发布 / 已取消且无未完成订单）→ 把 {@code deleted} 写成该行 id。</li>
+     * </ul>
+     *
+     * <p>删除后 {@code @SQLRestriction("deleted = 0")} 让列表、详情、区间重叠判定都看不到它；
+     * 唯一键 {@code uk_ship_depart (ship_id, depart_time, deleted)} 允许同一时刻重新排班。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void delete(Long id) {
+        Schedule schedule = scheduleLock.lock(id);
+        if ("已发船".equals(schedule.getStatus()) || "已完成".equals(schedule.getStatus())) {
+            throw new BizException("已发船或已完成的班次不能删除", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+        if ("售票中".equals(schedule.getStatus())) {
+            throw new BizException("售票中的班次不能删除，请先取消班次", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+        if (!DELETABLE_STATUSES.contains(schedule.getStatus())) {
+            throw new BizException("该状态的班次不能删除", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+        if (ticketRepository.countUnfinishedByScheduleId(id) > 0) {
+            throw new BizException("该班次还有未完成订单，请先取消班次", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+        schedule.setDeleted(schedule.getId());
+        scheduleRepository.save(schedule);
     }
 
     // ------------------------------------------------------------------ 内部

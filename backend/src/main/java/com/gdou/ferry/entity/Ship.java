@@ -3,12 +3,17 @@ package com.gdou.ferry.entity;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.SQLRestriction;
 
 /**
  * 船舶实体
+ *
+ * <p>逻辑删除口径与 {@link Route} 相同（需求 2.2 功能2）：{@code deleted = 0} 表示在用，
+ * 删除时写入本行 id，配合唯一键 {@code uk_ship_name (ship_name, deleted)} 允许「删掉后可重建同名船」。
  */
 @Entity
 @Table(name = "ship")
+@SQLRestriction("deleted = 0")
 @Getter
 @Setter
 public class Ship {
@@ -17,7 +22,7 @@ public class Ship {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "ship_name", nullable = false, unique = true, length = 50)
+    @Column(name = "ship_name", nullable = false, length = 50)
     private String shipName;
 
     @Column(name = "total_seats", nullable = false)
@@ -32,4 +37,12 @@ public class Ship {
 
     @Column(nullable = false, length = 10)
     private String status = "正常";
+
+    /** 逻辑删除标记：0 = 未删除；非 0 = 删除时写入的本行 id。 */
+    @Column(name = "deleted", nullable = false)
+    private Long deleted = 0L;
+
+    public boolean isDeleted() {
+        return deleted != null && deleted != 0L;
+    }
 }

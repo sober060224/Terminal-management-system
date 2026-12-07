@@ -86,6 +86,10 @@ public class ShipService {
         return shipRepository.save(ship);
     }
 
+    /**
+     * 删除船舶：先校验前置条件，再做**逻辑删除**（与 {@link RouteService#delete} 同口径，
+     * 需求 2.2 功能2，PR #11 审阅 P1-1）。
+     */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(Long id) {
         Ship ship = configLock.lockShip(id);
@@ -95,7 +99,8 @@ public class ShipService {
         if (scheduleRepository.existsByShipId(id)) {
             throw new BizException("该船舶已有历史班次，请将状态改为停用", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
-        shipRepository.delete(ship);
+        ship.setDeleted(ship.getId());
+        shipRepository.save(ship);
     }
 
     private Ship load(Long id) {

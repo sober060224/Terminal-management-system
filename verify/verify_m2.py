@@ -716,6 +716,134 @@ def main():
     released = [s for s in (detail.get("seats") or []) if s.get("seatNo") == seat["seatNo"]]
     check("取消后原座位回到可选", released[0].get("state") if released else None, "可选", detail)
 
+    # ---------- 7. 本轮评审（PR #11）修复项的验收 ----------
+    print("\n[7] 逻辑删除 / 票价下限 / 只改票价不换船")
+
+    # 7.1 票价必须大于 0（P2-2）
+    day_zero = today + timedelta(days=70)
+    st, body = create_schedule(admin, route_work, ship_id,
+                               datetime.combine(day_zero, dtime(7, 0)), 0)
+    check_status("新增班次票价 0 → 400", st, body, 400)
+    check_msg("票价 0 的提示含『票价』", body, "票价")
+
+    # 7.2 航线删除是逻辑删除（P1-1）：列表不再出现，且同名可以重建
+    route_del_name = "验收删除航线" + STAMP
+    payload_route = {
+        "routeName": route_del_name,
+        "startPort": "验收出发港",
+        "endPort": "验收到达港",
+        "durationMin": 45,
+        "description": "验证逻辑删除",
+        "status": "正常",
+    }
+    st, body = admin.post("/api/admin/routes", payload_route)
+    check_status("逻辑删除用航线创建 200", st, body, 200)
+    route_del = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    st, body = admin.delete(f"/api/admin/routes/{route_del}")
+    check_status("删除无班次航线 200", st, body, 200)
+
+    st, body = admin.get_json(
+        f"/api/admin/routes?name={urllib.parse.quote(route_del_name)}&page=1&size=10")
+    check_status("删除后按名称搜索 200", st, body, 200)
+    names = [r.get("routeName") for r in ((body.get("data") or {}).get("items") or [])]
+    check("逻辑删除后列表不再出现该航线", route_del_name in names, False, body)
+
+    st, body = admin.post("/api/admin/routes", payload_route)
+    check_status("逻辑删除后可重建同名航线 200", st, body, 200)
+    route_reborn = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    if isinstance(route_reborn, int):
+        st, body = admin.delete(f"/api/admin/routes/{route_reborn}")
+        check_status("清理重建的航线 200", st, body, 200)
+    else:
+        failures.append("重建同名航线没有返回 id")
+
+    # 7.3 船舶删除同样是逻辑删除（P1-1）
+    ship_del_name = "验收删除船" + STAMP
+    st, body = admin.post("/api/admin/ships", {
+        "shipName": ship_del_name, "totalSeats": 60, "shipType": "普通船",
+        "description": "验证逻辑删除", "status": "正常",
+    })
+    check_status("逻辑删除用船舶创建 200", st, body, 200)
+    ship_del = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    st, body = admin.delete(f"/api/admin/ships/{ship_del}")
+    check_status("删除无班次船舶 200", st, body, 200)
+
+    st, body = admin.get_json(f"/api/admin/ships/{ship_del}")
+    check_status("逻辑删除后船舶详情 404", st, body, 404)
+
+    st, body = admin.post("/api/admin/ships", {
+        "shipName": ship_del_name, "totalSeats": 60, "shipType": "普通船",
+        "description": "验证逻辑删除（重建）", "status": "正常",
+    })
+    check_status("逻辑删除后可重建同名船舶 200", st, body, 200)
+    ship_reborn = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    if isinstance(ship_reborn, int):
+        st, body = admin.delete(f"/api/admin/ships/{ship_reborn}")
+        check_status("清理重建的船舶 200", st, body, 200)
+    else:
+        failures.append("重建同名船舶没有返回 id")
+
+    # 7.4 班次删除（P1-2）：售票中不给删；取消退票后可逻辑删除；删掉后同一时刻能重排
+    day_del = today + timedelta(days=72)
+    depart_del = datetime.combine(day_del, dtime(9, 0))
+    st, body = create_schedule(admin, route_work, ship_id, depart_del, 120)
+    check_status("删除用例班次创建 200", st, body, 200)
+    s_del = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    if not isinstance(s_del, int):
+        raise SystemExit(f"[7] 删除用例班次没有返回 id: {_short(body)}")
+    st, body = admin.post(f"/api/admin/schedules/{s_del}/publish")
+    check_status("删除用例班次发布 200", st, body, 200)
+
+    seat = free_seat(passenger, s_del)
+    st, body = passenger.post("/api/orders", {
+        "scheduleId": s_del,
+        "seats": [{
+            "seatNo": seat["seatNo"],
+            "passengerName": "验收删班乘客",
+            "idCard": next_id_card(),
+            "phone": next_phone(),
+        }],
+    })
+    check_status("删除用例乘客下单 200", st, body, 200)
+    order_del = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    if isinstance(order_del, int):
+        st, body = passenger.post(f"/api/orders/{order_del}/pay")
+        check_status("删除用例乘客支付 200", st, body, 200)
+
+    st, body = admin.delete(f"/api/admin/schedules/{s_del}")
+    check_status("售票中的班次不能删除 409", st, body, 409)
+    check_msg("售票中删除提示", body, "售票中")
+
+    st, body = admin.post(f"/api/admin/schedules/{s_del}/cancel")
+    check_status("删除前取消班次（自动退票）200", st, body, 200)
+
+    st, body = admin.delete(f"/api/admin/schedules/{s_del}")
+    check_status("取消后逻辑删除班次 200", st, body, 200)
+    check_msg("删除班次提示", body, "删除班次成功")
+
+    st, body = admin.get_json(f"/api/admin/schedules/{s_del}")
+    check_status("逻辑删除后班次详情 404", st, body, 404)
+
+    st, body = admin.get_json(f"/api/admin/schedules?routeId={route_work}&page=1&size=100")
+    ids = [s.get("id") for s in ((body.get("data") or {}).get("items") or [])]
+    check("逻辑删除后班次列表不再出现该班次", s_del in ids, False, body)
+
+    st, body = create_schedule(admin, route_work, ship_id, depart_del, 120)
+    check_status("逻辑删除后同一时刻可重新排班 200", st, body, 200)
+    s_reborn = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+
+    # 7.5 只改票价（不传 shipId）不能碰船舶（P2-1）
+    if isinstance(s_reborn, int):
+        st, body = admin.put(f"/api/admin/schedules/{s_reborn}", {"price": 188})
+        check_status("只改票价 200", st, body, 200)
+        check("只改票价后 shipId 未变",
+              (body.get("data") or {}).get("shipId") if isinstance(body, dict) else None,
+              ship_id, body)
+        close("只改票价后 price 已更新",
+              (body.get("data") or {}).get("price") if isinstance(body, dict) else None, 188, body=body)
+    else:
+        failures.append("重新排班没有返回 id，跳过只改票价用例")
+
     return 0 if not failures else 1
 
 

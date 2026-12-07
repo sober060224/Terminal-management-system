@@ -156,4 +156,13 @@ public class AdminResourceController {
             @Valid @RequestBody AdminForms.BatchScheduleForm form) {
         return Result.ok("批量生成完成", adminScheduleService.batchGenerate(form));
     }
+
+    /**
+     * 删除班次（需求 2.2 功能3）：逻辑删除，有未完成订单时拒绝（PR #11 审阅 P1-2）。
+     */
+    @DeleteMapping("/schedules/{id}")
+    public Result<Void> deleteSchedule(@PathVariable Long id) {
+        adminScheduleService.delete(id);
+        return Result.ok("删除班次成功", null);
+    }
 }

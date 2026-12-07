@@ -87,7 +87,7 @@ public class AdminForms {
             LocalDateTime departTime,
 
             @NotNull(message = "票价不能为空")
-            @DecimalMin(value = "0.00", message = "票价不能为负")
+            @DecimalMin(value = "0.0", inclusive = false, message = "票价必须大于 0")
             @Digits(integer = 8, fraction = 2, message = "票价最多 8 位整数、2 位小数")
             BigDecimal price
     ) {}
@@ -100,7 +100,7 @@ public class AdminForms {
 
             LocalDateTime departTime,
 
-            @DecimalMin(value = "0.00", message = "票价不能为负")
+            @DecimalMin(value = "0.0", inclusive = false, message = "票价必须大于 0")
             @Digits(integer = 8, fraction = 2, message = "票价最多 8 位整数、2 位小数")
             BigDecimal price
     ) {}
@@ -125,7 +125,7 @@ public class AdminForms {
             LocalTime departTime,
 
             @NotNull(message = "票价不能为空")
-            @DecimalMin(value = "0.00", message = "票价不能为负")
+            @DecimalMin(value = "0.0", inclusive = false, message = "票价必须大于 0")
             @Digits(integer = 8, fraction = 2, message = "票价最多 8 位整数、2 位小数")
             BigDecimal price
     ) {}
