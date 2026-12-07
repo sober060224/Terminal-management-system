@@ -13,7 +13,14 @@ set "CODE=0"
 set NETFILE=%TEMP%\ferry_net.txt
 netstat -ano > "%NETFILE%"
 
-if defined DB_PORT goto :db_ready
+REM A DB_PORT in the environment is a hint, not a promise: only reuse it
+REM when something is really listening there. Otherwise start the local one.
+if defined DB_PORT (
+  findstr "0.0.0.0:%DB_PORT% " "%NETFILE%" | findstr "LISTENING" >nul
+  if not errorlevel 1 goto :db_ready
+  if "%DB_PORT%"=="3307" goto :start_local
+  goto :badport
+)
 findstr "0.0.0.0:3306 " "%NETFILE%" | findstr "LISTENING" >nul
 if not errorlevel 1 set DB_PORT=3306
 if defined DB_PORT goto :db_ready
@@ -21,6 +28,7 @@ findstr "0.0.0.0:3307 " "%NETFILE%" | findstr "LISTENING" >nul
 if not errorlevel 1 set DB_PORT=3307
 if defined DB_PORT goto :db_ready
 
+:start_local
 echo [1/2] starting repo-local MySQL on 3307 ...
 if not defined MYSQL_DATA_DIR set "MYSQL_DATA_DIR=%~dp0temporary\mysql-local\data"
 call :find_mysqld
@@ -83,6 +91,12 @@ set /a WAIT_LEFT=%WAIT_LEFT%-1
 if %WAIT_LEFT% leq 0 exit /b 1
 ping -n 2 127.0.0.1 >nul
 goto :wait_loop
+
+:badport
+echo [ERROR] DB_PORT=%DB_PORT% is set but nothing is listening on it.
+echo Start the matching MySQL first, or unset DB_PORT to let this script pick one.
+set "CODE=1"
+goto :end
 
 :nomysql
 echo [ERROR] mysqld not found. Add MySQL bin to PATH or set FERRY_MYSQL_HOME.

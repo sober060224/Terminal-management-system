@@ -14,3 +14,5 @@ temporary/*
 __pycache__/
 
 *.docx
+*.drawio
+*.png
