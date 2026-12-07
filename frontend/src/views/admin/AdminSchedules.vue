@@ -43,6 +43,7 @@ const filters = reactive({
 })
 
 // 新增 / 编辑班次
+// 票价默认留空：0 元票不再合法（任务书约束「票价大于 0」），让它必须由人填
 const dialogVisible = ref(false)
 const dialogMode = ref('create')
 const submitting = ref(false)
@@ -51,11 +52,8 @@ const form = reactive({
     routeId: null,
     shipId: null,
     departTime: '',
-    price: 0
+    price: null
 })
-
-// 编辑时记住原发船时间，用来判断「发船时间是否真的改了」
-const originalDepartTime = ref('')
 
 // 批量生成
 const batchVisible = ref(false)
@@ -66,7 +64,7 @@ const batchForm = reactive({
     shipId: null,
     dateRange: [],
     departTime: '08:00:00',
-    price: 0
+    price: null
 })
 
 // 发布/取消共用一个在途标志：连点不会重复发请求、不会弹两次报错
@@ -189,9 +187,8 @@ function openCreate() {
         routeId: null,
         shipId: null,
         departTime: '',
-        price: 0
+        price: null
     })
-    originalDepartTime.value = ''
     dialogVisible.value = true
 }
 
@@ -204,21 +201,16 @@ function openEdit(row) {
         departTime: row.departTime ? row.departTime.slice(0, 19) : '',
         price: row.price
     })
-    // 记住原发船时间：§8.4.4 只在「改发船时间」时拦过去时间，没改就不该被前端挡下
-    originalDepartTime.value = form.departTime
     dialogVisible.value = true
 }
 
 async function submit() {
-    const departChanged = dialogMode.value === 'create' ||
-        form.departTime !== originalDepartTime.value
+    // 不再传 ignorePast：实际已到发船时间的班次，前端也不能放行任何编辑
     const check = validateScheduleForm({
         routeId: form.routeId,
         shipId: form.shipId,
         departTime: form.departTime,
-        price: form.price,
-        // 编辑且没改发船时间时，跳过「不能早于当前」这条
-        ignorePast: !departChanged
+        price: form.price
     })
     if (!check.ok) {
         ElMessage.error(check.message)
@@ -258,7 +250,7 @@ function openBatch() {
         shipId: null,
         dateRange: [],
         departTime: '08:00:00',
-        price: 0
+        price: null
     })
     batchResult.value = null
     batchVisible.value = true
@@ -324,7 +316,7 @@ async function cancel(row) {
     try {
         await ElMessageBox.confirm(
             `确认取消班次「${row.routeName} ${row.departTime}」？` +
-            '取消后将对该班次全部已支付票全额退款，待支付订单将一并取消。',
+            '取消后将对该班次全部已支付与已检票的票全额退款，待支付订单将一并取消。',
             '取消班次',
             { type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '返回' }
         )
@@ -342,6 +334,31 @@ async function cancel(row) {
         load()
     } catch (e) {
         ElMessage.error(e.message || '取消班次失败')
+    } finally {
+        acting.value = false
+    }
+}
+
+// 逻辑删除（§8.4.9）：有未完成订单时后端返回 409，提示先取消班次
+async function removeSchedule(row) {
+    try {
+        await ElMessageBox.confirm(
+            `确认删除班次「${row.routeName} ${row.departTime}」？` +
+            '删除为逻辑删除：班次不再出现在列表与排班校验中，历史数据仍保留。',
+            '删除班次',
+            { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '返回' }
+        )
+    } catch {
+        return
+    }
+    if (acting.value) return
+    acting.value = true
+    try {
+        const res = await adminScheduleApi.remove(row.id)
+        ElMessage.success(res.message || '删除班次成功')
+        load()
+    } catch (e) {
+        ElMessage.error(e.message || '删除班次失败')
     } finally {
         acting.value = false
     }
@@ -463,7 +480,7 @@ onMounted(() => {
                         <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="操作" width="210" fixed="right">
+                <el-table-column label="操作" width="260" fixed="right">
                     <template #default="{ row }">
                         <el-button
                             v-if="row.status === '待发布'"
@@ -486,6 +503,13 @@ onMounted(() => {
                             link
                             @click="openEdit(row)"
                         >编辑</el-button>
+                        <el-button
+                            v-if="row.status === '待发布' || row.status === '已取消'"
+                            size="small"
+                            link
+                            type="danger"
+                            @click="removeSchedule(row)"
+                        >删除</el-button>
                     </template>
                 </el-table-column>
             </el-table>
@@ -558,7 +582,7 @@ onMounted(() => {
                     <span v-else class="muted">选择航线和发船时间后自动计算</span>
                 </el-form-item>
                 <el-form-item label="票价" required>
-                    <el-input-number v-model="form.price" :min="0" :precision="2" :step="10" placeholder="票价" />
+                    <el-input-number v-model="form.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" />
                     <span class="muted unit">元（不能为负）</span>
                 </el-form-item>
             </el-form>
@@ -620,7 +644,7 @@ onMounted(() => {
                     />
                 </el-form-item>
                 <el-form-item label="票价" required>
-                    <el-input-number v-model="batchForm.price" :min="0" :precision="2" :step="10" placeholder="票价" />
+                    <el-input-number v-model="batchForm.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" />
                     <span class="muted unit">元（不能为负）</span>
                 </el-form-item>
                 <el-form-item label="首日预览">

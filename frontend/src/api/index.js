@@ -65,7 +65,9 @@ export const adminScheduleApi = {
     // 批量生成是 POST /admin/schedules/batch，不是 /admin/schedules/{id} 下的动作
     batchCreate: (data) => request.post('/admin/schedules/batch', data),
     publish: (id) => request.post(`/admin/schedules/${id}/publish`),
-    cancel: (id) => request.post(`/admin/schedules/${id}/cancel`)
+    cancel: (id) => request.post(`/admin/schedules/${id}/cancel`),
+    // 逻辑删除：有未完成订单时后端返回 409，需先取消班次
+    remove: (id) => request.delete(`/admin/schedules/${id}`)
 }
 
 export const sellerOrderApi = {

@@ -209,10 +209,12 @@ describe('validateScheduleForm（§8.4.3 / §8.6）', () => {
         expect(r.message).toBe('发船时间不能早于当前时间')
     })
 
-    it('发船时间正好等于当前时间视为通过', () => {
+    it('发船时间正好等于当前时间也不通过', () => {
+        // 与后端一致：新增要求 departTime > now，等于当前时刻同样拒绝
         const r = validateScheduleForm(
             { ...base, departTime: '2026-11-25T12:00:00' }, NOW)
-        expect(r.ok).toBe(true)
+        expect(r.ok).toBe(false)
+        expect(r.message).toBe('发船时间不能早于当前时间')
     })
 
     it('未填票价不通过', () => {
@@ -224,11 +226,18 @@ describe('validateScheduleForm（§8.4.3 / §8.6）', () => {
     it('票价为负不通过', () => {
         const r = validateScheduleForm({ ...base, price: -1 }, NOW)
         expect(r.ok).toBe(false)
-        expect(r.message).toBe('票价不能为负')
+        expect(r.message).toBe('票价必须大于 0')
     })
 
-    it('票价为 0 通过', () => {
-        expect(validateScheduleForm({ ...base, price: 0 }, NOW).ok).toBe(true)
+    it('票价为 0 不通过', () => {
+        // 任务书完整性约束是「票价大于 0」，0 元票不能过（PR #11 审阅 P2-2）
+        const r = validateScheduleForm({ ...base, price: 0 }, NOW)
+        expect(r.ok).toBe(false)
+        expect(r.message).toBe('票价必须大于 0')
+    })
+
+    it('票价为 0.01 通过', () => {
+        expect(validateScheduleForm({ ...base, price: 0.01 }, NOW).ok).toBe(true)
     })
 
     it('票价格式不合法不通过', () => {
@@ -244,19 +253,11 @@ describe('validateScheduleForm（§8.4.3 / §8.6）', () => {
         expect(r.message).toContain('62')
     })
 
-    it('ignorePast 为 true 时（编辑但未改发船时间）不拦过去时间', () => {
-        const r = validateScheduleForm(
-            { ...base, departTime: '2026-11-20T08:00:00', ignorePast: true }, NOW)
-        expect(r.ok).toBe(true)
-    })
-
-    // 审阅 P3（配合后端 update 的 timeChanged 口径）：ignorePast 只是「本次没改
-    // 发船时间」的豁免；一旦编辑时改了时间，就必须按新时间严格校验，不能沿用豁免。
-    it('ignorePast 只豁免未改动的发船时间，默认（改了时间）仍严格拦截过去时间', () => {
+    // PR #11 审阅 P2-1：过去时间的班次一律不能编辑，
+    // 前端不再接受 ignorePast 这种「没改时间就放行」的豁免。
+    it('已到发船时间的班次即使只改票价也不通过', () => {
         const past = '2026-11-20T08:00:00'
-        expect(validateScheduleForm({ ...base, departTime: past, ignorePast: true }, NOW).ok)
-            .toBe(true)
-        expect(validateScheduleForm({ ...base, departTime: past }, NOW))
+        expect(validateScheduleForm({ ...base, departTime: past, price: 199 }, NOW))
             .toEqual({ ok: false, message: '发船时间不能早于当前时间' })
     })
 })
@@ -300,7 +301,13 @@ describe('validateBatchForm（§8.4.8）', () => {
     it('票价为负不通过', () => {
         const r = validateBatchForm({ ...base, price: -5 })
         expect(r.ok).toBe(false)
-        expect(r.message).toBe('票价不能为负')
+        expect(r.message).toBe('票价必须大于 0')
+    })
+
+    it('票价为 0 不通过', () => {
+        const r = validateBatchForm({ ...base, price: 0 })
+        expect(r.ok).toBe(false)
+        expect(r.message).toBe('票价必须大于 0')
     })
 
     it('未选航线不通过', () => {

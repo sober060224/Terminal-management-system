@@ -6,7 +6,7 @@
 // 批量生成一次最多跨的天数（含首尾），后端同样限制 62 天。
 export const MAX_BATCH_SPAN = 62
 
-// 票价下限，票价不能为负（§8.6 VALIDATION_ERROR：票价不能为负）。
+// 票价下限：必须严格大于 0（任务书完整性约束「票价大于 0」，PR #11 审阅 P2-2）。
 export const MIN_PRICE = 0
 
 const DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/
@@ -194,9 +194,10 @@ export function validateDateRange(dateFrom, dateTo) {
  * 班次表单校验（新增/编辑单个班次，以及批量生成对话框复用同一套字段校验）。
  * 入参：{ routeId, shipId, departTime, price }
  *  可选入参 dateFrom/dateTo —— 批量生成时带上，会额外校验日期区间。
- *  可选入参 ignorePast —— 编辑班次且发船时间没改动时为 true：
- *    §8.4.4 只在「改发船时间」时才拦截过去时间，原样提交不该被前端挡下。
  *  可选第二参 now —— 默认取当前时间，单测里可注入固定值。
+ *
+ *  不再有 ignorePast：§8.4.4 改成「实际发船时间已过就拒绝任何编辑」，
+ *  前端不能给「没改时间」的提交开口子（PR #11 审阅 P2-1）。
  * 返回 { ok, message }，message 为空字符串表示通过。
  */
 export function validateScheduleForm(form = {}, now = new Date()) {
@@ -215,7 +216,9 @@ export function validateScheduleForm(form = {}, now = new Date()) {
     if (!depart) {
         return { ok: false, message: '发船时间格式不正确' }
     }
-    if (!form.ignorePast && depart.getTime() < now.getTime()) {
+    // 与后端 §8.4.4 同口径：到期就是到期，不看状态字段也不看「这次有没有改时间」。
+    // 定时任务推进状态最多滞后一分钟，任务停摆时窗口会更大（PR #11 审阅 P2-1）。
+    if (depart.getTime() <= now.getTime()) {
         return { ok: false, message: '发船时间不能早于当前时间' }
     }
     if (price === null || price === undefined || price === '') {
@@ -225,8 +228,8 @@ export function validateScheduleForm(form = {}, now = new Date()) {
     if (!Number.isFinite(priceNum)) {
         return { ok: false, message: '票价格式不正确' }
     }
-    if (priceNum < MIN_PRICE) {
-        return { ok: false, message: '票价不能为负' }
+    if (priceNum <= MIN_PRICE) {
+        return { ok: false, message: '票价必须大于 0' }
     }
 
     // 批量生成时才需要日期区间
@@ -260,8 +263,8 @@ export function validateBatchForm(form = {}) {
     if (!Number.isFinite(priceNum)) {
         return { ok: false, message: '票价格式不正确' }
     }
-    if (priceNum < MIN_PRICE) {
-        return { ok: false, message: '票价不能为负' }
+    if (priceNum <= MIN_PRICE) {
+        return { ok: false, message: '票价必须大于 0' }
     }
     return { ok: true, message: '' }
 }
