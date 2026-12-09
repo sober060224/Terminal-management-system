@@ -2,12 +2,12 @@
  * M0 真实浏览器验收：干净浏览器上下文里完成「登录页 → 角色首页」，并覆盖
  * 「退出登录 → 换另一个账号登录」这条正常用户路径（CSRF 令牌必须重新获取）。
  *
- * 用法：node frontend/e2e/m0-browser.mjs [baseUrl]
+ * 用法：node frontend/e2e/m0-browser.mjs   （后端地址用环境变量 FERRY_BASE 覆盖）
  */
 import { chromium } from 'playwright'
 import { chromePath } from './chrome.mjs'
 
-const BASE = process.argv[2] || 'http://localhost:8089'
+const BASE = process.env.FERRY_BASE || 'http://localhost:8089'
 
 const cases = [
     { username: 'admin', password: 'admin123', expect: '#/admin/users', title: '用户管理', label: '管理员落 /admin/users' },

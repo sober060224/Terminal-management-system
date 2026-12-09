@@ -16,8 +16,7 @@ import time
 import urllib.error
 import urllib.request
 
-from m3_teardown import _mysql_bin, teardown
-
+from m3_teardown import _mysql_bin, db_port, db_user, mysql_env, teardown
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
@@ -25,9 +24,8 @@ except Exception:
 
 BASE = os.environ.get("FERRY_BASE", "http://localhost:8089")
 DB = os.environ.get("FERRY_DB", "ferry_system")
-PORT = os.environ.get("DB_PORT", "3307")
-USER = os.environ.get("DB_USER", "root")
-PWD = os.environ.get("DB_PASSWORD", "")
+PORT = db_port()
+USER = db_user()
 PRICE = 100.0
 CREATED_ORDERS = []
 MYSQL = _mysql_bin()
@@ -46,9 +44,9 @@ def check(label, actual, expected):
 def sql(statement):
     """跑一条 SQL，返回 stdout 文本（-N -s 去掉表头与边框）。"""
     cmd = [MYSQL, "--protocol=TCP", "-h", "127.0.0.1", "-P", PORT, "-u", USER,
-           "-p" + PWD, "--default-character-set=utf8mb4", "-N", "-s", "-e",
+           "--default-character-set=utf8mb4", "-N", "-s", "-e",
            f"USE {DB}; {statement}"]
-    done = subprocess.run(cmd, capture_output=True)
+    done = subprocess.run(cmd, capture_output=True, env=mysql_env())
     if done.returncode != 0:
         raise SystemExit("SQL 失败: " + statement + "\n" + done.stderr.decode("utf-8", "replace"))
     return done.stdout.decode("utf-8", "replace").strip()

@@ -3,8 +3,11 @@ REM M3 real-browser acceptance: build a fresh paid order via the fixture, then d
 REM Chrome: FERRY_CHROME override, else Playwright's bundled Chromium.
 REM Keep comments ASCII (cmd reads GBK).
 REM Usage: verify/verify-m3-browser.cmd
-REM Needs: backend on 8089, database.sql imported, npm install in frontend, python on PATH,
-REM        DB_PASSWORD set, and a mysql client (for cleaning up the fixture data).
+REM Needs: backend on FERRY_BASE (default http://localhost:8089), database.sql imported,
+REM        npm install in frontend, "npx playwright install chromium" once, python on PATH,
+REM        a mysql client for the fixture cleanup, and "npm run build" first: the script loads
+REM        the bundle the backend serves at FERRY_BASE, and without it the page is blank.
+REM        DB_PASSWORD may be empty.
 setlocal
 if not defined FERRY_ARTIFACTS set "FERRY_ARTIFACTS=%~dp0..\temporary\dbpractice-m3"
 set "DIR=%FERRY_ARTIFACTS%"
@@ -12,10 +15,11 @@ set "LOG=%FERRY_ARTIFACTS%\verify-m3-browser.log"
 set "FIXTURE=%DIR%\fixture.json"
 if not exist "%DIR%" mkdir "%DIR%"
 
-if not defined DB_PASSWORD (
-    echo [ERROR] DB_PASSWORD is not set. Set it as an environment variable and retry.
-    exit /b 1
-)
+if not defined FERRY_BASE set "FERRY_BASE=http://localhost:8089"
+if not defined DB_USERNAME set "DB_USERNAME=root"
+set "MYSQL_PWD=%DB_PASSWORD%"
+if not defined DB_PORT if exist "%~dp0..\temporary\ferry-db.port" for /f "usebackq delims=" %%i in ("%~dp0..\temporary\ferry-db.port") do set "DB_PORT=%%i"
+if not defined DB_PORT set "DB_PORT=3307"
 if defined FERRY_MYSQL_BIN goto :mysql_ready
 where mysql >nul 2>&1
 if not errorlevel 1 (
@@ -50,7 +54,6 @@ type "%LOG%"
 REM The browser script refunds one ticket and rebooks the other, so the database
 REM keeps one valid ticket plus two test accounts. Running the suite twice would
 REM make the leak counters grow, so clean up right after (P2-7).
-if not defined DB_PORT set "DB_PORT=3307"
 python "%~dp0m3_fixture.py" --cleanup "%FIXTURE%" >> "%LOG%" 2>&1
 if errorlevel 1 echo [WARN] fixture cleanup failed, see %LOG%
 exit /b %CODE%

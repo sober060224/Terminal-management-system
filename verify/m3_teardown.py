@@ -12,10 +12,39 @@ import tempfile
 
 # 常见安装位置：环境变量优先，其次按固定路径找。
 _CANDIDATE_BINS = [
-    "D:\\AAA_Software\\MySQL\\MySQL Server 8.0\\bin\\mysql.exe",
     "C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin\\mysql.exe",
     "C:\\xampp\\mysql\\bin\\mysql.exe",
 ]
+
+
+def db_port():
+    """MySQL 端口：DB_PORT > start.cmd 写下的 temporary/ferry-db.port > 3307。
+
+    start.cmd 在 setlocal 里挑 3306/3307，外面的进程看不到 DB_PORT，所以它把结果
+    写进 temporary/ferry-db.port（P1-08）。不读这个文件，清理脚本就会连到另一个库。
+    """
+    port = os.environ.get("DB_PORT")
+    if port:
+        return port
+    port_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "temporary", "ferry-db.port")
+    try:
+        with open(port_file, encoding="utf-8") as handle:
+            return handle.read().strip() or "3307"
+    except OSError:
+        return "3307"
+
+
+def db_user():
+    """与后端配置一致：DB_USERNAME > DB_USER > root（application.yml 的 DB_USERNAME 默认 root）。"""
+    return os.environ.get("DB_USERNAME") or os.environ.get("DB_USER") or "root"
+
+
+def mysql_env():
+    """密码走 MYSQL_PWD 而不是 -p：密码为空时裸 -p 会变成交互提示，
+    而 stdin 正被我们拿来喂 .sql 文件，mysql 会把 SQL 当成密码读走。"""
+    env = dict(os.environ)
+    env["MYSQL_PWD"] = os.environ.get("DB_PASSWORD", "")
+    return env
 
 
 def _mysql_bin():
@@ -47,6 +76,12 @@ def teardown(order_ids, usernames=()):
         # 改签票自引用原票，先解开引用再删
         f"UPDATE ticket SET changed_from_ticket_id=NULL WHERE order_id IN ({listed});",
         f"DELETE FROM ticket WHERE order_id IN ({listed});",
+        # P3-07d: schedule.sold_seats 是冗余计数，退掉本轮的票后按剩余有效票重算受影响的班次，
+        # 否则计数器会随每次验收越跑越偏（demo-seed.sql 也是这么维护它的）。
+        f"UPDATE schedule sch JOIN (SELECT DISTINCT schedule_id FROM orders WHERE id IN ({listed})) o"
+        f" ON o.schedule_id = sch.id"
+        f" SET sch.sold_seats = (SELECT COUNT(*) FROM ticket t WHERE t.schedule_id = sch.id"
+        f" AND t.status IN ('已支付', '已检票', '已完成'));",
         f"DELETE FROM orders WHERE id IN ({listed});",
     ]
     if names:
@@ -61,13 +96,12 @@ def teardown(order_ids, usernames=()):
         return 1
     cmd = [
         mysql, "--protocol=TCP", "-h", "127.0.0.1",
-        "-P", os.environ.get("DB_PORT", "3307"),
-        "-u", os.environ.get("DB_USER", "root"),
-        "-p" + os.environ.get("DB_PASSWORD", ""),
+        "-P", db_port(),
+        "-u", db_user(),
         "--default-character-set=utf8mb4",
     ]
     with open(path, "rb") as stdin:
-        done = subprocess.run(cmd, stdin=stdin, capture_output=True)
+        done = subprocess.run(cmd, stdin=stdin, capture_output=True, env=mysql_env())
     os.unlink(path)
     if done.returncode != 0:
         print("  清理失败：" + done.stderr.decode("utf-8", "replace").strip())
