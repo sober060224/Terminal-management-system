@@ -27,10 +27,19 @@ Windows 上先设置 `FERRY_REMEMBER_ME_KEY`（系统/用户环境变量，或�
 mysql -u root -p --default-character-set=utf8mb4 < database.sql
 ```
 必须带 `--default-character-set=utf8mb4`，否则 Windows 下客户端默认 GBK，中文枚举值会写坏。
+⚠️ `database.sql` 第 5 行是无条件的 `DROP DATABASE IF EXISTS ferry_system;`：导入会**先删掉同名库再重建**，库里已有的数据全部丢失。只想补数据或重跑部分脚本时，先确认目标库不是生产/演示要保留的那个，或先手动备份。
 
 ### 2. 起后端（端口 8089）
 
 `start.cmd` 会先探测 3306 / 3307 哪个 MySQL 在跑，必要时拉起工作区自建实例，再起后端。
+
+第一次跑时自建 MySQL 的数据目录还不存在，`start.cmd` 会直接报 `MySQL data dir missing or not initialized` 并退出，需要先初始化一次（`start.cmd` 的报错提示里也有这条命令）：
+
+```powershell
+& "<mysqld 完整路径>" --initialize-insecure --datadir="<仓库路径>\temporary\mysql-local\data" --console
+```
+
+初始化只做一次；之后 `start.cmd` 检测到数据目录已存在就正常拉起。
 
 ```powershell
 $env:FERRY_REMEMBER_ME_KEY = '<稳定随机值>'
@@ -49,7 +58,7 @@ Remember Me 使用 `FERRY_REMEMBER_ME_KEY` 作为签名密钥，必须设置稳�
 
 ```bash
 cd frontend
-npm install
+npm ci        # 依赖版本以已跟踪的 package-lock.json 为准，不要用 npm install
 npm run dev
 ```
 
