@@ -14,3 +14,7 @@ temporary/*
 __pycache__/
 
 *.docx
+
+# 图表源文件与截图
+*.png
+*.drawio

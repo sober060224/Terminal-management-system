@@ -13,12 +13,14 @@ set "CODE=0"
 set NETFILE=%TEMP%\ferry_net.txt
 netstat -ano > "%NETFILE%"
 
+REM A stale DB_PORT (e.g. an inherited user env var) must not skip the MySQL
+REM start: trust it only when something is actually listening on that port.
+if defined DB_PORT call :port_up %DB_PORT%
 if defined DB_PORT goto :db_ready
-findstr "0.0.0.0:3306 " "%NETFILE%" | findstr "LISTENING" >nul
-if not errorlevel 1 set DB_PORT=3306
+set "DB_PORT="
+call :port_up 3306
 if defined DB_PORT goto :db_ready
-findstr "0.0.0.0:3307 " "%NETFILE%" | findstr "LISTENING" >nul
-if not errorlevel 1 set DB_PORT=3307
+call :port_up 3307
 if defined DB_PORT goto :db_ready
 
 echo [1/2] starting repo-local MySQL on 3307 ...
@@ -71,6 +73,16 @@ for %%r in ("%ProgramFiles%\MySQL" "%ProgramFiles(x86)%\MySQL") do if exist "%%~
 if defined MYSQLD_BIN exit /b 0
 for /f "delims=" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0mysql-bin.ps1" server 2^>nul') do if not defined MYSQLD_BIN set "MYSQLD_BIN=%%i"
 exit /b 0
+
+:port_up
+netstat -ano > "%NETFILE%"
+findstr ":%1 " "%NETFILE%" | findstr "LISTENING" >nul
+if not errorlevel 1 (
+  set "DB_PORT=%1"
+  exit /b 0
+)
+set "DB_PORT="
+exit /b 1
 
 :wait_port
 set "WAIT_PORT=%~1"
