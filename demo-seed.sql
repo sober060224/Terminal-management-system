@@ -61,11 +61,14 @@ WHERE s.price IN (155.00, 225.00)
 
 -- 每个价格单独判，而且只数「临近」那条：远日期同价班次如果因为被订单引用而留下来，
 -- 不能拿它去挡住临近靶子的重插（否则 155 被引用时，225 靶子和两条改签靶子会一起消失）。
+-- 不能按 status='售票中' 过滤：旧靶子发船后会被定时任务改成「已发船」，若它又被订单引用
+-- 就删不掉（上面的 DELETE 跳过），只数「售票中」会误判成没有靶子而再插一条，于是同航线同船
+-- 出现两条靶子（演示库里 67/68 就是这么来的）。数「任意状态的非远日期同价班次」即可。
 SET @far_time = TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL 9 DAY), '09:00:00');
 SET @has155 = (SELECT COUNT(*) FROM schedule
-               WHERE price = 155.00 AND status = '售票中' AND depart_time <> @far_time);
+               WHERE price = 155.00 AND depart_time <> @far_time);
 SET @has225 = (SELECT COUNT(*) FROM schedule
-               WHERE price = 225.00 AND status = '售票中' AND depart_time <> @far_time);
+               WHERE price = 225.00 AND depart_time <> @far_time);
 
 -- 155 元 / +90 分钟：演示「距发船不足 2 小时，退票扣 20% 手续费」
 INSERT INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status)
@@ -121,7 +124,7 @@ WHERE st.schedule_id = @far AND st.seat_no = 'A1'
 
 INSERT INTO ticket (order_id, schedule_id, seat_id, passenger_name, id_card, phone, price, status)
 -- 家人票：证件号是家属的，联系电话写购票人 passenger1 的（两张票同属一单，联系同一个号）
-SELECT @o_far, @far, st.id, '王小明', '440100200505051234', u.phone, 150.00, '已支付'
+SELECT @o_far, @far, st.id, '王小明', '440100200505051238', u.phone, 150.00, '已支付'
 FROM seat st JOIN user u ON u.username = 'passenger1'
 WHERE st.schedule_id = @far AND st.seat_no = 'A2'
   AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.order_id = @o_far AND t.seat_id = st.id);
