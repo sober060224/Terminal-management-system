@@ -7,6 +7,9 @@ describe('navigation', () => {
     it('管理员菜单保持现有入口、标题和图标', () => {
         expect(withoutRoles(navigationFor('ADMIN'))).toEqual([
             { path: '/admin/users', title: '用户管理', icon: 'UserFilled' },
+            { path: '/admin/routes', title: '航线管理', icon: 'Guide' },
+            { path: '/admin/ships', title: '船舶管理', icon: 'Ship' },
+            { path: '/admin/schedules', title: '班次管理', icon: 'Calendar' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
             { path: '/', title: '查询班次', icon: 'Van' }

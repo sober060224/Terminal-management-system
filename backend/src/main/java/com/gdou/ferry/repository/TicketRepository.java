@@ -40,4 +40,43 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
             + "where t.id = :id and t.status = '已支付'")
     int markRefunded(@Param("id") Long id, @Param("refundAmount") BigDecimal refundAmount,
                      @Param("refundReason") String refundReason, @Param("refundTime") LocalDateTime refundTime);
+
+    /**
+     * 取消班次专用：可退的状态比普通退票宽一档。
+     *
+     * <p>普通退票只认「已支付」（已经检过的票不能再退），但班次取消是运营方原因：
+     * 提前检票（07:40 检票、08:00 开船）与「发船前可取消」正好有时间重叠，
+     * 只退「已支付」会漏掉这些「已检票」的票——旅客既坐不上船，也拿不到钱
+     * （PR #11 审阅 P1-1）。所以这里单独开一条「已支付 / 已检票」都能退的更新，
+     * 不去放宽 {@link #markRefunded} 的口径。
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Ticket t set t.status = '已退票', t.refundAmount = :refundAmount, "
+            + "t.refundReason = :refundReason, t.refundTime = :refundTime "
+            + "where t.id = :id and t.status in ('已支付', '已检票')")
+    int markRefundedByCancel(@Param("id") Long id, @Param("refundAmount") BigDecimal refundAmount,
+                             @Param("refundReason") String refundReason,
+                             @Param("refundTime") LocalDateTime refundTime);
+
+    /** 取消班次用：该班次某状态的票（按 id 升序，锁顺序稳定）。状态传「已支付」或「待支付」。 */
+    List<Ticket> findByScheduleIdAndStatusOrderByIdAsc(Long scheduleId, String status);
+
+    /** 取消班次用：一次取回该班次所有可退状态的票（已支付 / 已检票），仍然按 id 升序。 */
+    List<Ticket> findByScheduleIdAndStatusInOrderByIdAsc(Long scheduleId, Collection<String> statuses);
+
+    /**
+     * 删除班次的前置守卫：该班次是否还有未完成订单对应的票（待支付 / 已支付 / 已检票）。
+     * 已退票、已取消、已完成的票不算未完成。
+     */
+    @Query("select count(t) from Ticket t where t.scheduleId = :scheduleId "
+            + "and t.status in ('待支付', '已支付', '已检票')")
+    long countUnfinishedByScheduleId(@Param("scheduleId") Long scheduleId);
+
+    /** 班次是否有任何售票记录（含已退票/已取消）：换船守卫。 */
+    boolean existsByScheduleId(Long scheduleId);
+
+    /** 班次是否有有效票（已支付/已检票/已完成）：改发船时间与船舶的守卫。 */
+    @Query("select count(t) > 0 from Ticket t where t.scheduleId = :scheduleId "
+            + "and t.status in ('已支付', '已检票', '已完成')")
+    boolean existsActiveTicketBySchedule(@Param("scheduleId") Long scheduleId);
 }

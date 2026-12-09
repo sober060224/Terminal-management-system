@@ -13,6 +13,8 @@ const store = useUserStore()
 const route = useRoute()
 const router = useRouter()
 
+// 菜单唯一来源是 navigation.js；模块二的航线/船舶/班次入口在那里追加，
+// 这里不恢复按角色写死的数组（PR #8 审阅 P2-7）。
 const menus = computed(() => navigationFor(props.role))
 
 const profilePath = computed(() => ({

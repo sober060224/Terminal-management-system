@@ -33,17 +33,23 @@ CREATE TABLE route (
     start_port VARCHAR(50) NOT NULL COMMENT '出发港',
     end_port VARCHAR(50) NOT NULL COMMENT '到达港',
     duration_min INT NOT NULL COMMENT '航程时长（分钟）',
+    description VARCHAR(200) NULL COMMENT '航线描述（需求2.2功能1）',
     status ENUM('正常', '停运') NOT NULL DEFAULT '正常',
+    deleted BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0=未删除，非0=删除时写入的行id',
+    UNIQUE KEY uk_route_name (route_name, deleted) COMMENT '航线名唯一：只对未删除记录生效，删掉后可重建同名航线',
     CHECK (duration_min > 0)
 ) ENGINE=InnoDB COMMENT='航线表';
 
 -- 船舶表
 CREATE TABLE ship (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
-    ship_name VARCHAR(50) NOT NULL UNIQUE,
+    ship_name VARCHAR(50) NOT NULL,
     total_seats INT NOT NULL COMMENT '总座位数',
     ship_type ENUM('普通船', '高速船', '豪华船') NOT NULL,
+    description VARCHAR(200) NULL COMMENT '船舶描述（需求2.2功能2）',
     status ENUM('正常', '维修', '停用') NOT NULL DEFAULT '正常',
+    deleted BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0=未删除，非0=删除时写入的行id',
+    UNIQUE KEY uk_ship_name (ship_name, deleted) COMMENT '船名唯一：只对未删除记录生效',
     CHECK (total_seats > 0 AND total_seats <= 500)
 ) ENGINE=InnoDB COMMENT='船舶表';
 
@@ -53,16 +59,17 @@ CREATE TABLE schedule (
     route_id BIGINT NOT NULL,
     ship_id BIGINT NOT NULL,
     depart_time DATETIME NOT NULL COMMENT '发船时间',
-    arrive_time DATETIME NOT NULL COMMENT '到达时间（可早于发船时间表示次日）',
+    arrive_time DATETIME NOT NULL COMMENT '到达时间（跨零点时服务端已加 1 天，存的是次日绝对时刻）',
     price DECIMAL(10,2) NOT NULL COMMENT '票价',
     total_seats INT NOT NULL COMMENT '冗余 ship.total_seats 快速查询',
     sold_seats INT NOT NULL DEFAULT 0 COMMENT '已售座位数（冗余列，后端不维护，真相在座位表）',
     status ENUM('待发布', '售票中', '已发船', '已完成', '已取消') NOT NULL DEFAULT '待发布',
+    deleted BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0=未删除，非0=删除时写入的行id',
     FOREIGN KEY (route_id) REFERENCES route(id),
     FOREIGN KEY (ship_id) REFERENCES ship(id),
-    UNIQUE KEY uk_ship_depart (ship_id, depart_time) COMMENT 'ADR-0002: 同船同时刻唯一',
+    UNIQUE KEY uk_ship_depart (ship_id, depart_time, deleted) COMMENT 'ADR-0002: 同船同时刻唯一（只对未删除记录生效）',
     INDEX idx_schedule_depart (depart_time, status) COMMENT '报表查询加速',
-    CHECK (price >= 0),
+    CHECK (price > 0),
     CHECK (total_seats > 0),
     CHECK (sold_seats >= 0 AND sold_seats <= total_seats)
 ) ENGINE=InnoDB COMMENT='班次表';
@@ -181,6 +188,7 @@ SELECT
                                        THEN 1 ELSE 0 END), 0) AS remaining_seats
 FROM schedule sch
 LEFT JOIN seat st ON sch.id = st.schedule_id
+WHERE sch.deleted = 0
 GROUP BY sch.id, sch.total_seats;
 
 -- 视图3: 售票员业绩
@@ -315,16 +323,16 @@ INSERT INTO user (username, password, role, name, phone, id_card, status) VALUES
 ('passenger2', '$2a$10$NF24UCxyi1QMVBGU/JdAnuWLRh7UCCcmBww4YhwiEV1G.9BNgiwjW', 'PASSENGER', '赵乘客', '13800000005', '440100199005051005', 'ACTIVE');
 
 -- 航线
-INSERT INTO route (route_name, start_port, end_port, duration_min, status) VALUES
-('广州-香港', '广州港', '香港港', 120, '正常'),
-('广州-澳门', '广州港', '澳门港', 90, '正常'),
-('深圳-珠海', '深圳港', '珠海港', 150, '正常');
+INSERT INTO route (route_name, start_port, end_port, duration_min, description, status) VALUES
+('广州-香港', '广州港', '香港港', 120, '经珠江口南下，全程约 2 小时', '正常'),
+('广州-澳门', '广州港', '澳门港', 90, '西江口航线，班次较密', '正常'),
+('深圳-珠海', '深圳港', '珠海港', 150, '跨珠江口，含一段外海航程', '正常');
 
 -- 船舶
-INSERT INTO ship (ship_name, total_seats, ship_type, status) VALUES
-('粤港01', 120, '高速船', '正常'),
-('粤港02', 100, '普通船', '正常'),
-('粤澳01', 80, '豪华船', '正常');
+INSERT INTO ship (ship_name, total_seats, ship_type, description, status) VALUES
+('粤港01', 120, '高速船', '双体高速客轮，航速 32 节', '正常'),
+('粤港02', 100, '普通船', '常规客轮，以经济舱为主', '正常'),
+('粤澳01', 80, '豪华船', '带观景甲板与商务舱', '正常');
 
 -- 班次（插入后触发器自动生成座位）
 -- 时刻用相对 NOW() 的日期，否则演示数据过一天就全部过期、列表为空
@@ -358,6 +366,30 @@ WHERE trigger_schema = 'ferry_system';
 SELECT '存储过程检查' AS 检查项, COUNT(*) AS 实际值, 1 AS 期望值
 FROM information_schema.routines
 WHERE routine_schema = 'ferry_system' AND routine_type = 'PROCEDURE';
+
+-- 模块二新增的描述列：route.description + ship.description = 2
+SELECT '描述列检查' AS 检查项,
+       (SELECT COUNT(*) FROM information_schema.columns
+         WHERE table_schema = 'ferry_system' AND table_name = 'route' AND column_name = 'description')
+     + (SELECT COUNT(*) FROM information_schema.columns
+         WHERE table_schema = 'ferry_system' AND table_name = 'ship' AND column_name = 'description') AS 实际值,
+       2 AS 期望值;
+
+-- 模块二新增的逻辑删除列：route / ship / schedule 各 1 个，共 3
+SELECT '逻辑删除列检查' AS 检查项,
+       (SELECT COUNT(*) FROM information_schema.columns
+         WHERE table_schema = 'ferry_system'
+           AND table_name IN ('route', 'ship', 'schedule')
+           AND column_name = 'deleted') AS 实际值,
+       3 AS 期望值;
+
+-- 三个唯一键都必须带上 deleted，否则「删掉后重建同名/同一时刻」会撞旧记录
+SELECT '唯一键含 deleted 检查' AS 检查项,
+       (SELECT COUNT(*) FROM information_schema.statistics
+         WHERE table_schema = 'ferry_system'
+           AND index_name IN ('uk_route_name', 'uk_ship_name', 'uk_ship_depart')
+           AND column_name = 'deleted') AS 实际值,
+       3 AS 期望值;
 
 -- 座位是否按班次座位数自动生成：实际座位行数 vs 期望座位数（应为 500 / 500）
 SELECT '座位自动生成检查' AS 检查项,
