@@ -11,12 +11,16 @@ $expected = @{ 8089 = 'java.exe'; 3307 = 'mysqld.exe' }
 function Stop-Mysqld($proc, [int]$port) {
     # taskkill without /F cannot stop mysqld (it has no window), so ask the server
     # to shut down; a forced kill is only the fallback, and it costs crash recovery
-    # on the next start. MYSQL_PWD is honoured if the root account has a password.
+    # on the next start. mysqladmin signs in with the same account the backend uses
+    # (DB_USERNAME, default root); the password goes through MYSQL_PWD, never -p, so
+    # it stays off the command line and an empty password is still sent correctly.
+    if ($env:DB_PASSWORD) { $env:MYSQL_PWD = $env:DB_PASSWORD }
+    $user = if ($env:DB_USERNAME) { $env:DB_USERNAME } else { 'root' }
     $admin = Join-Path (Split-Path $proc.ExecutablePath) 'mysqladmin.exe'
     $listening = Get-NetTCPConnection -State Listen -LocalPort $port
     if ($listening -and (Test-Path $admin)) {
         Write-Host "asking mysqld PID $($proc.ProcessId) on port $port to shut down ..."
-        & $admin -h 127.0.0.1 -P $port -u root --connect-timeout=5 shutdown 2>&1 | Out-Null
+        & $admin -h 127.0.0.1 -P $port -u $user --connect-timeout=5 shutdown 2>&1 | Out-Null
     } elseif (-not (Test-Path $admin)) {
         Write-Host "[WARN] mysqladmin.exe not found next to mysqld"
     }
