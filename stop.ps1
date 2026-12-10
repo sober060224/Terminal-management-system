@@ -8,16 +8,24 @@ $ErrorActionPreference = 'SilentlyContinue'
 # MySQL is mysqld.exe. Anything else on these ports belongs to someone else.
 $expected = @{ 8089 = 'java.exe'; 3307 = 'mysqld.exe' }
 
-function Stop-Graceful([int]$procId) {
-    # taskkill without /F sends WM_CLOSE, which mysqld turns into a clean shutdown
-    # (no crash recovery on the next start). Force only if it is still alive.
-    & taskkill.exe /PID $procId 2>&1 | Out-Null
+function Stop-Mysqld($proc, [int]$port) {
+    # taskkill without /F cannot stop mysqld (it has no window), so ask the server
+    # to shut down; a forced kill is only the fallback, and it costs crash recovery
+    # on the next start. MYSQL_PWD is honoured if the root account has a password.
+    $admin = Join-Path (Split-Path $proc.ExecutablePath) 'mysqladmin.exe'
+    $listening = Get-NetTCPConnection -State Listen -LocalPort $port
+    if ($listening -and (Test-Path $admin)) {
+        Write-Host "asking mysqld PID $($proc.ProcessId) on port $port to shut down ..."
+        & $admin -h 127.0.0.1 -P $port -u root --connect-timeout=5 shutdown 2>&1 | Out-Null
+    } elseif (-not (Test-Path $admin)) {
+        Write-Host "[WARN] mysqladmin.exe not found next to mysqld"
+    }
     for ($i = 0; $i -lt 10; $i++) {
-        if (-not (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { return }
+        if (-not (Get-Process -Id $proc.ProcessId -ErrorAction SilentlyContinue)) { return }
         Start-Sleep -Seconds 1
     }
-    Write-Host "[WARN] PID $procId ignored the shutdown request, forcing"
-    Stop-Process -Id $procId -Force
+    Write-Host "[WARN] PID $($proc.ProcessId) did not shut down within 10s, forcing"
+    Stop-Process -Id $proc.ProcessId -Force
 }
 
 function Stop-PortListener([int]$port) {
@@ -29,9 +37,13 @@ function Stop-PortListener([int]$port) {
             Write-Host "[WARN] port $port is held by PID $procId ($name), not $($expected[$port]); left alone"
             continue
         }
-        Write-Host "stopping port $port, PID $procId ($name) ..."
-        if ($expected[$port] -eq 'mysqld.exe') { Stop-Graceful $procId }
-        else { Stop-Process -Id $procId -Force }
+        if ($expected[$port] -eq 'mysqld.exe') {
+            $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$procId"
+            if ($proc) { Stop-Mysqld $proc $port }
+        } else {
+            Write-Host "stopping port $port, PID $procId ($name) ..."
+            Stop-Process -Id $procId -Force
+        }
     }
 }
 
@@ -46,13 +58,15 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
     }
 
 # Same fallback for the workspace mysqld, matched on its data dir so that the
-# system MySQL80 service (other data dir, port 3306) is never touched.
+# system MySQL80 service (other data dir, port 3306) is never touched. This also
+# catches the parent mysqld, which does not own the listening socket.
 $dataDir = if ($env:MYSQL_DATA_DIR) { $env:MYSQL_DATA_DIR } else { Join-Path $PSScriptRoot 'temporary\mysql-local\data' }
 Get-CimInstance Win32_Process -Filter "Name='mysqld.exe'" |
     Where-Object { $_.CommandLine -and $_.CommandLine -like "*$dataDir*" } |
     ForEach-Object {
+        $port = if ($_.CommandLine -match '--port=(\d+)') { [int]$Matches[1] } else { 3307 }
         Write-Host "stopping workspace mysqld PID $($_.ProcessId) ..."
-        Stop-Graceful $_.ProcessId
+        Stop-Mysqld $_ $port
     }
 
 Start-Sleep -Seconds 2
