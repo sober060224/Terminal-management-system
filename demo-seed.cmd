@@ -1,4 +1,8 @@
 @echo off
+REM Usage: demo-seed.cmd [YYYY-MM-DD [HH:MM]]   (demo date, optional demo time)
+REM   no args  = seed for today, now (old behaviour)
+REM   2026-12-17 09:00 = anchor the whole demo set to that date/time, so data seeded today stays usable then
+REM Near-departure targets are only "near" around the anchored date/time; re-run on the day to refresh them.
 REM Seed module-3 demo data into the database the backend actually uses.
 REM Run while MySQL is up (start.cmd starts it). Re-runnable: no duplicate rows.
 REM Port: DB_PORT, else the port start.cmd published in temporary\ferry-db.port, else 3307.
@@ -13,9 +17,9 @@ set "MYSQL_PWD=%DB_PASSWORD%"
 if not defined MYSQL_BIN for /f "delims=" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0mysql-bin.ps1" client 2^>nul') do set "MYSQL_BIN=%%i"
 if not defined MYSQL_BIN for /f "delims=" %%i in ('where mysql 2^>nul') do set "MYSQL_BIN=%%i"
 if not defined MYSQL_BIN goto :nomysql
-"%MYSQL_BIN%" --protocol=TCP -h127.0.0.1 -P%DB_PORT% -u%DB_USERNAME% --default-character-set=utf8mb4 < "%~dp0demo-seed.sql"
+"%MYSQL_BIN%" --protocol=TCP -h127.0.0.1 -P%DB_PORT% -u%DB_USERNAME% --default-character-set=utf8mb4 --init-command="SET @demo_day=IF('%~1'='',NULL,'%~1'), @demo_time=IF('%~2'='',NULL,'%~2')" < "%~dp0demo-seed.sql"
 if errorlevel 1 goto :fail
-echo [OK] module-3 demo data seeded on port %DB_PORT%. Open http://localhost:8089/
+echo [OK] module-3 demo data seeded on port %DB_PORT% (demo date: %~1 %~2). Open http://localhost:8089/
 goto :end
 :nomysql
 echo [ERROR] mysql client not found. Set MYSQL_BIN or add MySQL bin to PATH.
