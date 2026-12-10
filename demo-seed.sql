@@ -3,23 +3,19 @@
 --
 -- 用法：先跑 start.cmd 把 MySQL 和后端(8089) 起来，再跑 demo-seed.cmd
 --       （demo-seed.cmd 会读 start.cmd 写下的 temporary\ferry-db.port，端口不用手填）。
--- 设计：所有时间都相对“今天”生成；常规班次靠 uk_ship_depart 去重（INSERT IGNORE）；
---       临近班次靠价格标记 155/225 先删后插，删不掉（已被订单引用）就不插；
---       两个靶子价格各再配一条远日期同价班次，改签验收才找得到同航线同价目标；
+-- 设计：所有时间都相对“今天”生成，靠 uk_ship_depart 去重（INSERT IGNORE），
 --       预置订单靠「同班次同购票人」去重。因此可重复执行，数据量不翻倍。
--- 答辩前再跑一次 demo-seed.cmd：两个“临近发船”的靶子班次只有在没被订单引用时才会被
---       刷新到当前时刻之后；已经在上面留了订单的话保持原样，不会再各多一条。
---       两条临近靶子各算各的（@has155 / @has225）：155 被订单引用时只保留 155 那条，
---       225 照样刷新；两条远日期同价班次永远重插，不受靶子是否被引用影响。
--- 注意：第 1 天 08:00 的班次 database.sql 里已有（船 1 同发船时刻），INSERT IGNORE 会跳过，
---       所以第 1 天只有 3 条常规班次，其余每天 4 条。
+-- 答辩窗口：脚本一次性铺够整个窗口的数据，答辩当天不需要再跑一遍——
+--       常规班次铺今天起 17 天，临近发船靶子按固定钟点铺网格（见第 2 节）。
+-- 注意：与 database.sql 里已有班次撞「船 + 发船时刻」时 INSERT IGNORE 跳过，
+--       所以实际条数比 17×4 略少。
 -- ============================================================
 USE ferry_system;
 
--- ---------- 1. 未来 9 天常规班次（触发器自动生成座位） ----------
+-- ---------- 1. 今天起 17 天常规班次（触发器自动生成座位） ----------
 DROP TEMPORARY TABLE IF EXISTS demo_day;
 CREATE TEMPORARY TABLE demo_day (d INT PRIMARY KEY);
-INSERT INTO demo_day VALUES (1),(2),(3),(4),(5),(6),(7),(8),(9);
+INSERT INTO demo_day VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12),(13),(14),(15),(16);
 
 -- 广州-香港（120 分钟）：ship 1 (120 seats) 08:00 150 yuan / ship 2 (100 seats) 16:00 130 yuan
 INSERT IGNORE INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status)
@@ -43,48 +39,39 @@ SELECT 3, 2, TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), '13:00:00'),
        TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), '15:30:00'), 120.00, 100, '售票中'
 FROM demo_day;
 
--- ---------- 2. 两个“临近发船”的靶子班次 ----------
--- 价格 155/225 是标记：先把上次种下的同价班次连座位一起删掉，再插新的，
--- 所以答辩前重跑能把它们刷新到“当前时刻之后”。
--- 删除不看 status：靶子班次发船后会被定时任务改成「已发船」，只看「售票中」的话
--- 这些旧靶子会一天留一对、越堆越多；只要没有订单引用，删掉就是安全的。
--- 已被订单或票引用时 FK 不让删（那两张票还要留着演示退票/改签），此时保留旧班次，
--- 并且**不再插新的**（该价格的 @hasXXX > 0 时跳过），否则每次重跑会各多一条。
-DELETE st FROM seat st JOIN schedule s ON s.id = st.schedule_id
-WHERE s.price IN (155.00, 225.00)
-  AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.schedule_id = s.id)
-  AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.schedule_id = s.id);
-DELETE FROM schedule s
-WHERE s.price IN (155.00, 225.00)
-  AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.schedule_id = s.id)
-  AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.schedule_id = s.id);
+-- ---------- 2. “临近发船”靶子班次：答辩窗口内每小时一条 ----------
+-- 「距发船不足 1 小时不能改签」「不足 2 小时退票扣 20%」都要一张当前时刻之后 60/120 分钟内
+-- 发船的票，而答辩可能落在窗口里任意一天、任意时刻。相对 NOW() 的两条靶子隔夜就失效，
+-- 答辩当天必须重跑脚本；这里改成按固定钟点铺网格：今天起 8 天、每天 08:00–21:00 每小时一条，
+-- 任意时刻都有一条 60 分钟内发船的班次可买，答辩当天不用再跑。
+-- 价格 155（广州-香港）/225（广州-澳门）继续当标记，但不再删任何班次：
+-- 全部 INSERT IGNORE，靠 uk_ship_depart 去重，演示中已经卖出去的票不会被脚本删掉。
+-- 与常规班次撞「船 + 发船时刻」时跳过（船 1 的 08:00、船 3 的 10:00 等），那条常规班次本身就能当靶子。
+DROP TEMPORARY TABLE IF EXISTS demo_target_day;
+CREATE TEMPORARY TABLE demo_target_day (d INT PRIMARY KEY);
+INSERT INTO demo_target_day VALUES (0),(1),(2),(3),(4),(5),(6),(7);
+DROP TEMPORARY TABLE IF EXISTS demo_hour;
+CREATE TEMPORARY TABLE demo_hour (h INT PRIMARY KEY);
+INSERT INTO demo_hour VALUES (8),(9),(10),(11),(12),(13),(14),(15),(16),(17),(18),(19),(20),(21);
 
--- 每个价格单独判，而且只数「临近」那条：远日期同价班次如果因为被订单引用而留下来，
--- 不能拿它去挡住临近靶子的重插（否则 155 被引用时，225 靶子和两条改签靶子会一起消失）。
--- 不能按 status='售票中' 过滤：旧靶子发船后会被定时任务改成「已发船」，若它又被订单引用
--- 就删不掉（上面的 DELETE 跳过），只数「售票中」会误判成没有靶子而再插一条，于是同航线同船
--- 出现两条靶子（演示库里 67/68 就是这么来的）。数「任意状态的非远日期同价班次」即可。
-SET @far_time = TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL 9 DAY), '09:00:00');
-SET @has155 = (SELECT COUNT(*) FROM schedule
-               WHERE price = 155.00 AND depart_time <> @far_time);
-SET @has225 = (SELECT COUNT(*) FROM schedule
-               WHERE price = 225.00 AND depart_time <> @far_time);
-
--- 155 元 / +90 分钟：演示「距发船不足 2 小时，退票扣 20% 手续费」
-INSERT INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status)
-SELECT 1, 1, NOW() + INTERVAL 90 MINUTE, NOW() + INTERVAL 90 MINUTE + INTERVAL 120 MINUTE,
+INSERT IGNORE INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status)
+SELECT 1, 1,
+       TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), MAKETIME(h, 0, 0)),
+       TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), MAKETIME(h, 0, 0)) + INTERVAL 120 MINUTE,
        155.00, 120, '售票中'
-FROM DUAL WHERE @has155 = 0;
--- 225 元 / +45 分钟：演示「距发船不足 1 小时，不能改签」
-INSERT INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status)
-SELECT 2, 3, NOW() + INTERVAL 45 MINUTE, NOW() + INTERVAL 45 MINUTE + INTERVAL 90 MINUTE,
-       225.00, 80, '售票中'
-FROM DUAL WHERE @has225 = 0;
+FROM demo_target_day CROSS JOIN demo_hour
+WHERE TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), MAKETIME(h, 0, 0)) > NOW();
 
--- 同价“改签靶子”：验收脚本改签要求目标班次与原票同航线、同票价，
--- 而 155/225 只有上面两条靶子班次，没有同价班次可选，改签目标就找不到。
--- 所以每个靶子价格再补一条远日期的同价班次，和靶子一起按价格标记、一起刷新。
--- 这两条不受 @has155 / @has225 限制：靶子被订单引用时它们仍要存在，否则改签找不到同价目标；
+INSERT IGNORE INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status)
+SELECT 2, 3,
+       TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), MAKETIME(h, 0, 0)),
+       TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), MAKETIME(h, 0, 0)) + INTERVAL 90 MINUTE,
+       225.00, 80, '售票中'
+FROM demo_target_day CROSS JOIN demo_hour
+WHERE TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), MAKETIME(h, 0, 0)) > NOW();
+
+-- 同价“改签靶子”：改签要求目标班次与原票同航线，验收脚本还要求同票价，
+-- 所以每个靶子价格再补一条远日期（第 9 天 09:00）的同价班次，窗口内每天都还在未来。
 -- 重复执行靠 uk_ship_depart（船+发船时刻）去重，不会堆数据。
 INSERT IGNORE INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status)
 SELECT 1, 1, TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL 9 DAY), '09:00:00'),
@@ -174,7 +161,18 @@ SET sold_seats = (SELECT COUNT(*) FROM ticket t
                     AND t.status IN ('已支付', '已检票', '已完成'))
 WHERE sch.id = @sold;
 DROP TEMPORARY TABLE IF EXISTS demo_day;
+DROP TEMPORARY TABLE IF EXISTS demo_target_day;
+DROP TEMPORARY TABLE IF EXISTS demo_hour;
 
 -- ---------- 4. 结果自检 ----------
 SELECT '未来售票中班次' AS 检查项, COUNT(*) AS 数量
 FROM schedule WHERE status = '售票中' AND depart_time > NOW();
+-- 两条靶子规则要求「当前时刻之后 60 分钟内有班次可买」，跑完脚本应当各 ≥ 1。
+SELECT '未来60分钟内发船班次(航线1)' AS 检查项, COUNT(*) AS 数量
+FROM schedule
+WHERE status = '售票中' AND route_id = 1
+  AND depart_time > NOW() AND depart_time <= NOW() + INTERVAL 60 MINUTE;
+SELECT '未来60分钟内发船班次(航线2)' AS 检查项, COUNT(*) AS 数量
+FROM schedule
+WHERE status = '售票中' AND route_id = 2
+  AND depart_time > NOW() AND depart_time <= NOW() + INTERVAL 60 MINUTE;
