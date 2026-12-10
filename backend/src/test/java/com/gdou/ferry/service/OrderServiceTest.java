@@ -328,6 +328,32 @@ class OrderServiceTest {
     }
 
     @Test
+    void 状态任务已把班次推进为已发船时下单仍报已发船() {
+        Schedule departed = schedule(FIXED_NOW.minusHours(1));
+        departed.setStatus("已发船");
+        when(scheduleLock.lock(1L)).thenReturn(departed);
+
+        BizException ex = assertThrows(BizException.class, () -> service.createOrder(1L, 99L, null,
+                java.util.List.of(new com.gdou.ferry.dto.OrderForms.SeatRequest(
+                        "A1", "王乘客", "440100199004041004", "13800000001"))));
+
+        assertEquals("班次已发船，无法下单", ex.getMessage());
+    }
+
+    @Test
+    void 已取消且已过发船时间的班次下单报不在售票中() {
+        Schedule cancelled = schedule(FIXED_NOW.minusHours(1));
+        cancelled.setStatus("已取消");
+        when(scheduleLock.lock(1L)).thenReturn(cancelled);
+
+        BizException ex = assertThrows(BizException.class, () -> service.createOrder(1L, 99L, null,
+                java.util.List.of(new com.gdou.ferry.dto.OrderForms.SeatRequest(
+                        "A1", "王乘客", "440100199004041004", "13800000001"))));
+
+        assertEquals("班次不在售票中，无法下单", ex.getMessage());
+    }
+
+    @Test
     void 退票原因按预设透传() {
         Orders order = order(1L, 99L, new BigDecimal("100.00"));
         Ticket ticket = ticket(10L, 1L, new BigDecimal("100.00"));

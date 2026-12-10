@@ -86,7 +86,9 @@ public class OrderService {
                               List<OrderForms.SeatRequest> seats) {
         Schedule schedule = scheduleLock.lock(scheduleId);
         if (!"售票中".equals(schedule.getStatus())) {
-            throw new BizException("班次不在售票中，无法下单", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+            // 状态任务每分钟把发船班次推进成「已发船」，文案不能跟着任务相位变：
+            // 验收脚本与现场演示都按「班次已发船」认这个拒绝原因
+            throw departedOrNotSelling(schedule, "下单");
         }
         // 已发船的班次不允许再下单（班次状态流转属模块四，这里只做读侧校验）
         if (!schedule.getDepartTime().isAfter(LocalDateTime.now(clock))) {
@@ -169,7 +171,7 @@ public class OrderService {
         // 锁内重新读取班次：不能信任支付前读到的快照
         Schedule schedule = scheduleLock.lock(order.getScheduleId());
         if (!"售票中".equals(schedule.getStatus())) {
-            throw new BizException("班次不在售票中，无法支付", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+            throw departedOrNotSelling(schedule, "支付");
         }
         if (!schedule.getDepartTime().isAfter(now)) {
             throw new BizException("班次已发船，无法支付", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
@@ -393,6 +395,21 @@ public class OrderService {
         if ("锁定".equals(state)) {
             throw new BizException("座位已被他人锁定，请稍后重试", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
+    }
+
+    /**
+     * 班次不在售票中时的拒绝原因：状态已是「已发船 / 已完成」就报「班次已发船」，
+     * 其余（已取消、待发布）报「不在售票中」。状态任务每分钟推进一次，
+     * 同一个已发船班次不能因为任务跑没跑而给出两种文案。
+     */
+    private static BizException departedOrNotSelling(Schedule schedule, String action) {
+        String status = schedule.getStatus();
+        if ("已发船".equals(status) || "已完成".equals(status)) {
+            return new BizException("班次已发船，无法" + action,
+                    HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
+        return new BizException("班次不在售票中，无法" + action,
+                HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
     }
 
     /**

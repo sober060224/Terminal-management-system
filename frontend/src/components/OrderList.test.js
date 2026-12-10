@@ -139,6 +139,35 @@ describe('OrderList', () => {
         expect(wrapper.findComponent(RebookDialog).props('modelValue')).toBe(false)
     })
 
+    it('发船不足 1 小时的票仍可退票：后端只限制改签', async () => {
+        const orders = [{
+            ...ORDERS[0],
+            tickets: [{ id: 15, passengerName: '张三', idCard: '440100199001010011', price: '100.00', status: '已支付',
+                departTime: new Date(Date.now() + 30 * 60 * 1000).toISOString() }]
+        }]
+        const { wrapper, api } = mountList({ list: vi.fn(async () => pageOf(orders)) })
+        await flushPromises()
+
+        const refund = buttonWithText(wrapper, '退票')
+        expect(refund.attributes('disabled')).toBeUndefined()
+
+        await refundWith(wrapper, '行程变更')
+        expect(api.refund).toHaveBeenCalledWith(15, '行程变更')
+    })
+
+    it('已发船的票不再显示退票与改签按钮', async () => {
+        const orders = [{
+            ...ORDERS[0],
+            tickets: [{ id: 16, passengerName: '张三', idCard: '440100199001010011', price: '100.00', status: '已支付',
+                departTime: new Date(Date.now() - 60 * 1000).toISOString() }]
+        }]
+        const { wrapper } = mountList({ list: vi.fn(async () => pageOf(orders)) })
+        await flushPromises()
+
+        expect(buttonWithText(wrapper, '退票')).toBeUndefined()
+        expect(buttonWithText(wrapper, '改签')).toBeUndefined()
+    })
+
     it('改签候选只给发船 1 小时以上的同航线班次', async () => {
         const soon = new Date(Date.now() + 30 * 60 * 1000).toISOString()
         const { scheduleApi } = await import('../api')

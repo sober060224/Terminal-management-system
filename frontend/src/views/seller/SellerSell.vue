@@ -14,6 +14,9 @@ const phonePattern = /^1[3-9]\d{9}$/
 const schedules = ref([])
 const target = ref(null)
 const seats = ref([])
+const seatsLoading = ref(false)
+// 座位请求序号：只有最后一次选班次的响应才允许落地
+let seatRequestSeq = 0
 // 每位乘客一行，座位与乘客信息绑在同一行：删行即取消该座位。
 const passengers = ref([])
 const submitting = ref(false)
@@ -34,10 +37,27 @@ async function loadSchedules() {
 }
 
 async function onPickSchedule(s) {
+    const seq = ++seatRequestSeq
     target.value = s
     passengers.value = []
-    const res = await scheduleApi.seats(s.id)
-    seats.value = (res.data && res.data.seats) || []
+    // 先清空旧座位：请求返回前不能显示上一班次的座位图，也不能让「暂无座位」先闪一下
+    seats.value = []
+    seatsLoading.value = true
+    try {
+        const res = await scheduleApi.seats(s.id)
+        // 连切两个班次时，慢的那次响应不能覆盖后选的那个
+        if (seq === seatRequestSeq) {
+            seats.value = (res.data && res.data.seats) || []
+        }
+    } catch (e) {
+        if (seq === seatRequestSeq) {
+            ElMessage.error(e.message || '加载座位失败')
+        }
+    } finally {
+        if (seq === seatRequestSeq) {
+            seatsLoading.value = false
+        }
+    }
 }
 
 function onSelect(seat) {
@@ -151,7 +171,8 @@ onMounted(loadSchedules)
 
         <div class="field">
             <span class="label">选择座位（最多 5 个）</span>
-            <SeatMap v-if="target" :seats="seats" :selected="selectedSeats" @select="onSelect" />
+            <SeatMap v-if="target && !seatsLoading" :seats="seats" :selected="selectedSeats" @select="onSelect" />
+            <el-empty v-else-if="seatsLoading" description="座位加载中" />
             <el-empty v-else description="请先选择班次" />
         </div>
 
