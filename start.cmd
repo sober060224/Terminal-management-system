@@ -21,10 +21,13 @@ if defined DB_PORT goto :db_ready
 
 echo [1/2] starting repo-local MySQL on 3307 ...
 if not defined MYSQL_DATA_DIR set "MYSQL_DATA_DIR=%~dp0temporary\mysql-local\data"
+REM --console sends the error log to that window only (@@log_error=stderr), so a
+REM death leaves no trace; write it to a file in the data dir instead.
+set "MYSQL_ERR_LOG=%MYSQL_DATA_DIR%\mysqld-3307.err"
 call :find_mysqld
 if not defined MYSQLD_BIN goto :nomysql
 if not exist "%MYSQL_DATA_DIR%\ibdata1" goto :nodata
-start "ferry-mysql" /min "%MYSQLD_BIN%" --datadir="%MYSQL_DATA_DIR%" --port=3307 --mysqlx=OFF --console
+start "ferry-mysql" /min "%MYSQLD_BIN%" --datadir="%MYSQL_DATA_DIR%" --port=3307 --mysqlx=OFF --log-error="%MYSQL_ERR_LOG%"
 call :wait_port 3307 30
 if errorlevel 1 goto :nowait
 set "DB_PORT=3307"
@@ -115,7 +118,8 @@ goto :end
 
 :nowait
 echo [ERROR] MySQL on port 3307 did not start listening within 30s.
-echo Check the MySQL console window for the error and the data dir above.
+echo Check the error log (%MYSQL_ERR_LOG%) and the data dir above:
+powershell -NoProfile -Command "Get-Content -LiteralPath '%MYSQL_ERR_LOG%' -Tail 15" 2>nul
 set "CODE=1"
 goto :end
 
