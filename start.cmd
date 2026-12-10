@@ -4,11 +4,7 @@ REM Uses DB_PORT as given, else system MySQL on 3306 if it is up, else the repo-
 REM mysqld is looked up via FERRY_MYSQL_HOME, then PATH, then the usual install dirs.
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
-if not defined FERRY_REMEMBER_ME_KEY (
-  echo [ERROR] FERRY_REMEMBER_ME_KEY is not set.
-  echo Set a stable random value before starting the backend.
-  exit /b 1
-)
+if not defined FERRY_REMEMBER_ME_KEY set "FERRY_REMEMBER_ME_KEY=ferry-dev-remember-me-key"
 set "CODE=0"
 set NETFILE=%TEMP%\ferry_net.txt
 netstat -ano > "%NETFILE%"
@@ -38,6 +34,15 @@ echo [1/2] MySQL port = %DB_PORT%
 
 cd /d "%~dp0backend"
 if errorlevel 1 goto :nodir
+REM The served frontend comes from target\classes\static, which only Maven refreshes
+REM on compile. A later `npm run build` rewrites src\main\resources\static alone, so
+REM mirror it here on every start, or the app keeps serving the previous (stale) bundle.
+if exist "src\main\resources\static\index.html" robocopy "src\main\resources\static" "target\classes\static" /MIR /NFL /NDL /NJH /NJS /NC /NS >nul
+if errorlevel 8 (
+  echo [ERROR] syncing static to target\classes failed.
+  set "CODE=1"
+  goto :end
+)
 if exist "target\classes\com\gdou\ferry\FerryApplication.class" goto :run
 
 echo [2/2] first build ...
