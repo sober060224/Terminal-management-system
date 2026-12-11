@@ -4,7 +4,23 @@ REM Uses DB_PORT as given, else system MySQL on 3306 if it is up, else the repo-
 REM mysqld is looked up via FERRY_MYSQL_HOME, then PATH, then the usual install dirs.
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
-if not defined FERRY_REMEMBER_ME_KEY set "FERRY_REMEMBER_ME_KEY=ferry-dev-remember-me-key"
+REM FERRY_REMEMBER_ME_KEY is required (README: no default, backend refuses to start
+REM without it). It signs the Remember-Me cookie, so a value baked into this file
+REM would be public to anyone with the repo. The only escape hatch is an explicit
+REM FERRY_ALLOW_EPHEMERAL_KEY=1, which generates a random key for this run: tokens
+REM then stop working after a restart, and the WARN below says so.
+if not defined FERRY_REMEMBER_ME_KEY (
+  if not defined FERRY_ALLOW_EPHEMERAL_KEY (
+    echo [ERROR] FERRY_REMEMBER_ME_KEY is not set.
+    echo Set a stable random value before starting the backend, e.g.
+    echo   setx FERRY_REMEMBER_ME_KEY "a-long-random-string"
+    echo Or set FERRY_ALLOW_EPHEMERAL_KEY=1 to use a throwaway key for this run only.
+    exit /b 1
+  )
+  for /f "delims=" %%i in ('powershell -NoProfile -Command "[guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')"') do set "FERRY_REMEMBER_ME_KEY=%%i"
+  echo [WARN] FERRY_REMEMBER_ME_KEY was not set: using a random key for this run only.
+  echo [WARN] Remember-Me tokens will be invalidated when the backend restarts.
+)
 set "CODE=0"
 set NETFILE=%TEMP%\ferry_net.txt
 netstat -ano > "%NETFILE%"
