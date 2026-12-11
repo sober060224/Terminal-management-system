@@ -9,14 +9,29 @@ const emit = defineEmits(['fill'])
 const presets = ref([])
 const selected = ref('')
 
-onMounted(() => {
+// 每次展开下拉框都重读一次：管理页在另一个标签页改过列表后，这里不会还停在旧数据上
+function reload() {
     presets.value = loadPresets().map(p => ({ ...p }))
-})
+    // 选中的那条已被删掉：回到占位符，别留一个指向不存在条目的值
+    if (selected.value && !presets.value.some(p => p.id === selected.value)) selected.value = ''
+}
+
+onMounted(reload)
+
+function onVisibleChange(open) {
+    if (open) reload()
+}
 
 function onChange(id) {
     const preset = presets.value.find(p => p.id === id)
-    selected.value = ''
-    if (preset) emit('fill', preset)
+    if (!preset) {
+        selected.value = ''
+        return
+    }
+    // 父组件填成功就保留选中项；被拒绝（没有空行 / 身份证已在其他行）时父组件回调 done(false)，回到占位符
+    emit('fill', preset, ok => {
+        if (!ok) selected.value = ''
+    })
 }
 </script>
 
@@ -27,6 +42,7 @@ function onChange(id) {
         size="small"
         style="width: 200px"
         @change="onChange"
+        @visible-change="onVisibleChange"
     >
         <el-option
             v-for="p in presets"

@@ -36,23 +36,73 @@ describe('presetPassengers store', () => {
         expect(list.every(p => isValidIdCard(p.idCard))).toBe(true)
     })
 
-    it('storage 内容损坏时回落到默认乘客且不抛错', () => {
+    it('storage 内容损坏时回落到默认乘客、不抛错，并把默认值写回去', () => {
         window.localStorage.setItem(STORAGE_KEY, '{ not json')
         expect(() => loadPresets()).not.toThrow()
         expect(loadPresets().length).toBe(8)
+        // 坏数据被修好：之后即使只读 storage 也是完整的 8 人
+        const repaired = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
+        expect(repaired.v).toBe(2)
+        expect(repaired.list.length).toBe(8)
+    })
+
+    it('结构不对（不是数组也不是带版本的对象）时回落默认并修好', () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ hello: 'world' }))
+        expect(loadPresets().length).toBe(8)
+        expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)).list.length).toBe(8)
+    })
+
+    it('版本号不对时回落默认并按新版本写回', () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 99, list: [{ id: 'x', name: '未来', idCard: VALID_ID, phone: VALID_PHONE }] }))
+        expect(loadPresets().length).toBe(8)
+        expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)).v).toBe(2)
+    })
+
+    it('c6298a3 起的旧结构（不带版本的纯数组）照常读出，不把本机已有乘客清掉', () => {
+        window.localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify([{ id: 'old-1', name: '旧乘客', idCard: VALID_ID, phone: VALID_PHONE }])
+        )
+        const list = loadPresets()
+        expect(list.length).toBe(1)
+        expect(list[0].name).toBe('旧乘客')
+        // 读旧结构不改写 storage：只有坏数据才修
+        expect(Array.isArray(JSON.parse(window.localStorage.getItem(STORAGE_KEY)))).toBe(true)
+    })
+
+    it('用户自己删光（空数组）时保持为空，不塞回默认', () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 2, list: [] }))
+        expect(loadPresets().length).toBe(0)
+    })
+
+    it('有数据但一条都不合法时按坏数据回落默认', () => {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 2, list: [{ nope: 1 }, 'junk'] }))
+        expect(loadPresets().length).toBe(8)
+        expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)).list.length).toBe(8)
+    })
+
+    it('合法记录里夹着坏条目时只丢掉坏的那条', () => {
+        window.localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({ v: 2, list: [{ id: 'keep', name: '留着', idCard: VALID_ID, phone: VALID_PHONE }, { id: 7 }] })
+        )
+        const list = loadPresets()
+        expect(list.length).toBe(1)
+        expect(list[0].id).toBe('keep')
     })
 
     it('新增后立即落盘，刷新页面仍在', () => {
         addPreset({ name: '测试甲', idCard: VALID_ID, phone: VALID_PHONE })
         const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
-        expect(stored.length).toBe(9)
+        expect(stored.v).toBe(2)
+        expect(stored.list.length).toBe(9)
         expect(loadPresets().some(p => p.name === '测试甲')).toBe(true)
     })
 
     it('编辑后立即落盘', () => {
         const added = addPreset({ name: '测试乙', idCard: VALID_ID, phone: VALID_PHONE })
         updatePreset(added.id, { name: '测试乙改', idCard: VALID_ID, phone: DEFAULT_PRESETS[1].phone })
-        const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
+        const { list: stored } = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
         const row = stored.find(p => p.id === added.id)
         expect(row.name).toBe('测试乙改')
         expect(row.phone).toBe(DEFAULT_PRESETS[1].phone)
@@ -61,7 +111,7 @@ describe('presetPassengers store', () => {
     it('删除后立即落盘', () => {
         const added = addPreset({ name: '测试丙', idCard: VALID_ID, phone: VALID_PHONE })
         deletePreset(added.id)
-        const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
+        const { list: stored } = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
         expect(stored.some(p => p.id === added.id)).toBe(false)
         expect(loadPresets().length).toBe(8)
     })
