@@ -11,17 +11,25 @@ set "CODE="
 if not defined FERRY_ARTIFACTS set "FERRY_ARTIFACTS=%~dp0..\temporary\dbpractice-demo-reset"
 set "DIR=%FERRY_ARTIFACTS%"
 if not exist "%DIR%" mkdir "%DIR%"
-set "LOG=%DIR%reset-demo-db.log"
+REM %DIR% has no trailing backslash by default, so the separator is spelled out here:
+REM without it the log lands next to the folder as dbpractice-demo-resetreset-demo-db.log.
+set "LOG=%DIR%\reset-demo-db.log"
 
-if defined DB_PASSWORD goto :port
-echo [ERROR] DB_PASSWORD is not set. Set it as an environment variable and retry.
-exit /b 1
+REM DB_PASSWORD may be empty on purpose: start.cmd can bring up a repo-local 3307
+REM instance with --initialize-insecure (root with no password). Refusing here would
+REM block exactly the setup this script is meant to reset.
+if not defined DB_PASSWORD echo [INFO] DB_PASSWORD is not set: connecting as %DB_USERNAME% with an empty password.
 
 :port
+if not defined DB_USERNAME set "DB_USERNAME=root"
+REM Same port source as demo-seed.cmd: what start.cmd published, else 3307.
+if defined DB_PORT goto :port_given
+if exist "%~dp0..\temporary\ferry-db.port" for /f "usebackq delims=" %%i in ("%~dp0..\temporary\ferry-db.port") do set "DB_PORT=%%i"
 if defined DB_PORT goto :port_given
 set "DB_PORT=3307"
 netstat -ano > "%TEMP%\ferry_net.txt"
-findstr "0.0.0.0:3306 " "%TEMP%\ferry_net.txt" | findstr "LISTENING" >nul
+REM Match any local address (0.0.0.0 / 127.0.0.1 / [::]), not just 0.0.0.0:3306.
+findstr /R /C:":3306 .*LISTENING" "%TEMP%\ferry_net.txt" >nul
 if errorlevel 1 goto :port_ready
 if not "%FERRY_ALLOW_3306%"=="1" goto :skip_3306
 if not "%FERRY_VERIFY_DB_OK%"=="1" goto :skip_3306
@@ -61,7 +69,7 @@ set "MYSQL_BIN=%FERRY_MYSQL_BIN%"
 REM The password goes through MYSQL_PWD, never -p: an empty password would turn a
 REM bare -p into a prompt that then reads the .sql file on stdin as the password.
 set "MYSQL_PWD=%DB_PASSWORD%"
-set "OPTS=--protocol=TCP -h 127.0.0.1 -P %DB_PORT% -u root --default-character-set=utf8mb4"
+set "OPTS=--protocol=TCP -h 127.0.0.1 -P %DB_PORT% -u %DB_USERNAME% --default-character-set=utf8mb4"
 
 echo using port %DB_PORT% > "%LOG%"
 "%MYSQL_BIN%" %OPTS% -N -e "SELECT CONCAT('port=', @@port, ' datadir=', @@datadir);" >> "%LOG%" 2>&1
@@ -80,7 +88,9 @@ if errorlevel 1 (
 )
 
 echo [2/3] applying module-3 demo seed ...
-"%MYSQL_BIN%" %OPTS% < "%~dp0demo-seed.sql" >> "%LOG%" 2>&1
+REM The seed lives once, at the repo root (demo-seed.cmd reads the same file). A copy
+REM under seed\ would drift from it and keep defects fixed downstream.
+"%MYSQL_BIN%" %OPTS% < "%~dp0..\demo-seed.sql" >> "%LOG%" 2>&1
 if errorlevel 1 (
     echo [ERROR] demo-seed.sql failed
     type "%LOG%"
@@ -90,6 +100,19 @@ if errorlevel 1 (
 echo [3/3] self-check ...
 "%MYSQL_BIN%" %OPTS% < "%~dp0self-check.sql" >> "%LOG%" 2>&1
 if errorlevel 1 set "CODE=1"
+
+REM self-check.sql only prints actual-vs-expected rows, so a wrong count would still
+REM exit 0. self-check-assert.sql returns the number of checks that disagree with
+REM their expected value; anything but 0 fails the script.
+set "MISMATCH="
+for /f "usebackq delims=" %%n in (`"%MYSQL_BIN%" %OPTS% -N -e "source %~dp0self-check-assert.sql" 2^>nul`) do set "MISMATCH=%%n"
+if not defined MISMATCH (
+    echo [ERROR] self-check assertion could not be evaluated
+    set "CODE=1"
+) else if not "%MISMATCH%"=="0" (
+    echo [ERROR] self-check found %MISMATCH% mismatched item^(s^): see the table above.
+    set "CODE=1"
+)
 
 type "%LOG%"
 if defined CODE exit /b 1
