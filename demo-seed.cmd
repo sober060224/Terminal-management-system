@@ -10,6 +10,9 @@ if not defined DB_PORT if exist "%~dp0temporary\ferry-db.port" for /f "usebackq 
 if not defined DB_PORT set "DB_PORT=3307"
 if not defined DB_USERNAME set "DB_USERNAME=root"
 set "MYSQL_PWD=%DB_PASSWORD%"
+REM Same variable name as README.md and the verify\*.cmd scripts: FERRY_MYSQL_BIN wins,
+REM MYSQL_BIN is only kept for backwards compatibility.
+if not defined MYSQL_BIN if defined FERRY_MYSQL_BIN set "MYSQL_BIN=%FERRY_MYSQL_BIN%"
 if not defined MYSQL_BIN for /f "delims=" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0mysql-bin.ps1" client 2^>nul') do set "MYSQL_BIN=%%i"
 if not defined MYSQL_BIN for /f "delims=" %%i in ('where mysql 2^>nul') do set "MYSQL_BIN=%%i"
 if not defined MYSQL_BIN goto :nomysql
@@ -18,7 +21,7 @@ if errorlevel 1 goto :fail
 echo [OK] module-3 demo data seeded on port %DB_PORT%. Open http://localhost:8089/
 goto :end
 :nomysql
-echo [ERROR] mysql client not found. Set MYSQL_BIN or add MySQL bin to PATH.
+echo [ERROR] mysql client not found. Set FERRY_MYSQL_BIN or add MySQL bin to PATH.
 exit /b 1
 :fail
 echo [ERROR] seeding failed. Is MySQL on port %DB_PORT% running? Run start.cmd first.

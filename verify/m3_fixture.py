@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 
-BASE = os.environ.get("FERRY_BASE", "http://localhost:8089")
+BASE = os.environ.get("FERRY_BASE", "http://localhost:8089").rstrip("/")
 STAMP = str(int(time.time() * 1000))[-8:]
 PASSWORD = "123456"
 ID_WEIGHTS = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)

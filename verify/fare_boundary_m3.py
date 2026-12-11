@@ -22,7 +22,7 @@ try:
 except Exception:
     pass
 
-BASE = os.environ.get("FERRY_BASE", "http://localhost:8089")
+BASE = os.environ.get("FERRY_BASE", "http://localhost:8089").rstrip("/")
 DB = os.environ.get("FERRY_DB", "ferry_system")
 PORT = db_port()
 USER = db_user()

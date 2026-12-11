@@ -75,13 +75,19 @@ def teardown(order_ids, usernames=()):
         f"UPDATE seat SET seat_status='可选', order_id=NULL, lock_until=NULL WHERE order_id IN ({listed});",
         # 改签票自引用原票，先解开引用再删
         f"UPDATE ticket SET changed_from_ticket_id=NULL WHERE order_id IN ({listed});",
-        f"DELETE FROM ticket WHERE order_id IN ({listed});",
         # P3-07d: schedule.sold_seats 是冗余计数，退掉本轮的票后按剩余有效票重算受影响的班次，
         # 否则计数器会随每次验收越跑越偏（demo-seed.sql 也是这么维护它的）。
-        f"UPDATE schedule sch JOIN (SELECT DISTINCT schedule_id FROM orders WHERE id IN ({listed})) o"
-        f" ON o.schedule_id = sch.id"
+        # 受影响班次必须在删票之前收集：改签会把票挪到别的班次，ticket.schedule_id 与
+        # orders.schedule_id 不同，只按 orders 回算会漏掉改签目标班次，删票后就找不回来了。
+        f"CREATE TEMPORARY TABLE teardown_sched (schedule_id BIGINT PRIMARY KEY);",
+        f"INSERT IGNORE INTO teardown_sched (schedule_id)"
+        f" SELECT schedule_id FROM orders WHERE id IN ({listed})"
+        f" UNION SELECT schedule_id FROM ticket WHERE order_id IN ({listed});",
+        f"DELETE FROM ticket WHERE order_id IN ({listed});",
+        f"UPDATE schedule sch JOIN teardown_sched ts ON ts.schedule_id = sch.id"
         f" SET sch.sold_seats = (SELECT COUNT(*) FROM ticket t WHERE t.schedule_id = sch.id"
         f" AND t.status IN ('已支付', '已检票', '已完成'));",
+        f"DROP TEMPORARY TABLE teardown_sched;",
         f"DELETE FROM orders WHERE id IN ({listed});",
     ]
     if names:

@@ -1,59 +1,158 @@
-# Stop the backend (8089) and the repo-local MySQL instance (3307).
+# Stop the backend (8089) and the workspace MySQL instance (3307).
 # The system MySQL80 service on 3306 is left alone.
-# Only what start.cmd started is touched: the backend is matched by its main class and MySQL
-# by the pid file mysqld writes into the repo-local data dir. Killing "whatever listens on
-# 3307" would also take down an unrelated service that happens to use that port.
 # ASCII-only output on purpose: Windows cmd uses the system ANSI code page.
 
 $ErrorActionPreference = 'SilentlyContinue'
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
+# Only processes we start are ever killed: the backend is java.exe, the workspace
+# MySQL is mysqld.exe. Anything else on these ports belongs to someone else.
+$expected = @{ 8089 = 'java.exe'; 3307 = 'mysqld.exe' }
+
+# Ownership check: a java.exe / mysqld.exe on our ports is only ours when its
+# command line points at this repo. Otherwise another instance on the same port
+# would be killed by mistake.
+# The repo this script belongs to. $PSScriptRoot can be reached through a junction,
+# so resolve it to a real path before comparing.
+$repoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+$dataDir = if ($env:MYSQL_DATA_DIR) { $env:MYSQL_DATA_DIR } else { Join-Path $PSScriptRoot 'temporary\mysql-local\data' }
+$dataDir = [IO.Path]::GetFullPath($dataDir)
+$backendDir = [IO.Path]::GetFullPath((Join-Path $repoRoot 'backend'))
+
+function Test-StartedHere([int]$processId) {
+    # start.cmd launches the backend as its own child, so walking up the parent
+    # chain until we meet this repo's start.cmd proves the process is ours. An
+    # unrelated java.exe that merely happens to use a run.args argfile has a
+    # different ancestry and is rejected.
+    $cur = $processId
+    for ($i = 0; $i -lt 8; $i++) {
+        $p = Get-CimInstance Win32_Process -Filter "ProcessId=$cur"
+        if (-not $p) { return $false }
+        if ($p.Name -eq 'cmd.exe' -and $p.CommandLine -and
+            $p.CommandLine.IndexOf('start.cmd', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+            (Test-Path -LiteralPath (Join-Path $repoRoot 'start.cmd'))) {
+            return $true
+        }
+        $next = $p.ParentProcessId
+        if (-not $next -or $next -eq $cur) { return $false }
+        $cur = $next
+    }
+    return $false
+}
+
+function Test-Owned($proc, [int]$port) {
+    $cmd = $proc.CommandLine
+    if (-not $cmd) { return $false }
+    if ($expected[$port] -eq 'java.exe') {
+        # run.cmd runs "java @target/run.args" with cwd = backend: the command line
+        # only shows the relative argfile, and Win32_Process exposes no working
+        # directory, so neither proves which repo the JVM belongs to. The parent
+        # chain does.
+        if ($cmd -notmatch 'run\.args' -and $cmd -notmatch 'FerryApplication') { return $false }
+        return Test-StartedHere $proc.ProcessId
+    }
+    return $cmd.IndexOf($dataDir, [StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
+function Stop-Mysqld($proc, [int]$port) {
+    # taskkill without /F cannot stop mysqld (it has no window), so ask the server
+    # to shut down; a forced kill is only the fallback, and it costs crash recovery
+    # on the next start. mysqladmin signs in with the same account the backend uses
+    # (DB_USERNAME, default root); the password goes through MYSQL_PWD, never -p, so
+    # it stays off the command line and an empty password is still sent correctly.
+    $user = if ($env:DB_USERNAME) { $env:DB_USERNAME } else { 'root' }
+    $exe = $proc.ExecutablePath
+    if (-not $exe) {
+        Write-Host "[WARN] cannot read the executable path of PID $($proc.ProcessId); not touching it"
+        return
+    }
+    $admin = Join-Path (Split-Path $exe) 'mysqladmin.exe'
+    if (-not (Test-Path $admin)) {
+        Write-Host "[WARN] mysqladmin.exe not found next to $exe; not touching PID $($proc.ProcessId)"
+        return
+    }
+    $listening = Get-NetTCPConnection -State Listen -LocalPort $port
+    if (-not $listening) { return }
+
+    # MYSQL_PWD must be set to exactly DB_PASSWORD, including when DB_PASSWORD is
+    # empty: a stale MYSQL_PWD left over from an earlier session would otherwise
+    # still be sent to mysqladmin. The caller's own value is restored afterwards so
+    # an interactive PowerShell session is not left modified.
+    $hadPwd = Test-Path Env:MYSQL_PWD
+    $prevPwd = $env:MYSQL_PWD
+    try {
+        $env:MYSQL_PWD = if ($null -eq $env:DB_PASSWORD) { '' } else { $env:DB_PASSWORD }
+        Write-Host "asking mysqld PID $($proc.ProcessId) on port $port to shut down ..."
+        & $admin -h 127.0.0.1 -P $port -u $user --connect-timeout=5 shutdown 2>&1 | Out-Null
+    } finally {
+        if ($hadPwd) { $env:MYSQL_PWD = $prevPwd } else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
+    }
+
+    for ($i = 0; $i -lt 10; $i++) {
+        if (-not (Get-Process -Id $proc.ProcessId -ErrorAction SilentlyContinue)) { return }
+        Start-Sleep -Seconds 1
+    }
+    Write-Host "[WARN] PID $($proc.ProcessId) did not shut down within 10s, forcing"
+    Stop-Process -Id $proc.ProcessId -Force
+}
+
+function Stop-PortListener([int]$port) {
+    $conns = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue
+    foreach ($procId in ($conns | Select-Object -ExpandProperty OwningProcess -Unique)) {
+        if (-not $procId -or $procId -eq 0 -or $procId -eq $PID) { continue }
+        $name = (Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName
+        if (-not $name) { continue }  # the process exited between the two lookups
+        if ("$name.exe" -ne $expected[$port]) {
+            Write-Host "[WARN] port $port is held by PID $procId ($name), not $($expected[$port]); left alone"
+            continue
+        }
+        $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$procId"
+        if (-not $proc) { continue }
+        if (-not (Test-Owned $proc $port)) {
+            Write-Host "[WARN] port $port is held by PID $procId ($name), but its command line does not point at this repo; left alone"
+            continue
+        }
+        if ($expected[$port] -eq 'mysqld.exe') {
+            Stop-Mysqld $proc $port
+        } else {
+            Write-Host "stopping port $port, PID $procId ($name) ..."
+            Stop-Process -Id $procId -Force
+        }
+    }
+}
+
+foreach ($port in 8089, 3307) { Stop-PortListener $port }
+
+# Fallback: processes may be alive without holding the port yet.
 Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
-    Where-Object { $_.CommandLine -like '*FerryApplication*' -or $_.CommandLine -like '*run.args*' } |
+    Where-Object { $_.CommandLine -and (Test-Owned $_ 8089) } |
     ForEach-Object {
         Write-Host "stopping backend process PID $($_.ProcessId) ..."
-        # No graceful-shutdown endpoint exists on the backend, so terminating it is all there is.
         Stop-Process -Id $_.ProcessId -Force
     }
 
-$dataDir = if ($env:MYSQL_DATA_DIR) { $env:MYSQL_DATA_DIR } else { Join-Path $root 'temporary\mysql-local\data' }
-$pidFile = Get-ChildItem -Path $dataDir -Filter '*.pid' | Select-Object -First 1
-if ($null -eq $pidFile) {
-    Write-Host "[WARN] no pid file under ${dataDir}: MySQL was not started by start.cmd, leaving it alone"
-} else {
-    $mysqlPid = (Get-Content -LiteralPath $pidFile.FullName -Raw).Trim()
-    # Match the pid against the command line start.cmd used (--datadir=...), so a reused pid that now
-    # belongs to the system MySQL80 service is never killed.
-    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$mysqlPid"
-    if ($null -eq $proc -or $proc.Name -ne 'mysqld.exe' -or $proc.CommandLine -notlike "*$dataDir*") {
-        Write-Host "[WARN] pid $mysqlPid in $($pidFile.Name) is not the repo-local mysqld: leaving MySQL alone"
-    } else {
-        # Clean shutdown first: mysqladmin lets mysqld flush and exit, a force kill can lose pages.
-        if (-not $env:DB_USERNAME) { $env:DB_USERNAME = 'root' }
-        $env:MYSQL_PWD = $env:DB_PASSWORD
-        $portMatch = [regex]::Match($proc.CommandLine, '--port=(\d+)')
-        $port = if ($portMatch.Success) { $portMatch.Groups[1].Value } else { '3307' }
-        $admin = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'mysql-bin.ps1') admin
-        $clean = $false
-        if ($admin) {
-            # Quoted: PowerShell does not expand $port after "-P", it would pass "-P$port" literally.
-            & $admin --protocol=TCP -h127.0.0.1 "-P$port" "-u$($env:DB_USERNAME)" shutdown | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                $clean = $true
-                Write-Host "mysqld (PID $mysqlPid) shut down cleanly on port $port"
-            }
-        }
-        if (-not $clean) {
-            Write-Host "mysqladmin shutdown unavailable or failed: force stopping mysqld PID $mysqlPid ..."
-            Stop-Process -Id $mysqlPid -Force
-        }
+# Same fallback for the workspace mysqld, matched on its data dir so that the
+# system MySQL80 service (other data dir, port 3306) is never touched. This also
+# catches the parent mysqld, which does not own the listening socket.
+Get-CimInstance Win32_Process -Filter "Name='mysqld.exe'" |
+    Where-Object { $_.CommandLine -and (Test-Owned $_ 3307) } |
+    ForEach-Object {
+        $port = if ($_.CommandLine -match '--port=(\d+)') { [int]$Matches[1] } else { 3307 }
+        Write-Host "stopping workspace mysqld PID $($_.ProcessId) ..."
+        Stop-Mysqld $_ $port
     }
-}
 
 Start-Sleep -Seconds 2
 
+$failed = $false
 foreach ($port in 8089, 3307) {
-    $still = Get-NetTCPConnection -State Listen -LocalPort $port
-    if ($still) { Write-Host "[WARN] port $port is still listening" }
-    else { Write-Host "port $port stopped" }
+    $still = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue
+    if ($still) {
+        Write-Host "[WARN] port $port is still listening"
+        $failed = $true
+    } else {
+        Write-Host "port $port stopped"
+    }
 }
+
+if ($failed) { exit 1 }
+exit 0
