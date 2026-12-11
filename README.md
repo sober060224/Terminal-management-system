@@ -1,6 +1,6 @@
 # 轮渡码头客运管理系统
 
-数据库实践课程项目。需求见 `数据库实践-需求.html`，实施计划见 `PLAN.md`，术语见 `GLOSSARY.md`。
+轮渡码头客运管理系统。需求见 `数据库实践-需求.html`，实施计划见 `PLAN.md`，术语见 `GLOSSARY.md`。
 
 技术栈：Spring Boot 4.2.0（Java 21）+ MySQL 8，前端 Vue 3 + Vite + Element Plus。
 
@@ -15,7 +15,7 @@
 | `frontend/` | Vue 3 前端 |
 | `PLAN.md` | 构建顺序与范围清单 |
 | `start.cmd` / `stop.cmd` | Windows 一键启停（后端 8089 + 自建 MySQL 3307） |
-| `demo-seed.cmd` / `demo-seed.sql` | 演示数据（9 天班次 + 临近发船班次 + 预置订单），可重复执行 |
+| `demo-seed.cmd` / `demo-seed.sql` | 演示数据（17 天常规班次 + 逐小时临近发船靶子 + 预置订单），可重复执行 |
 
 ## 跑起来
 
@@ -40,7 +40,8 @@ mysql -u root -p -P 3307 --default-character-set=utf8mb4 < database.sql
 demo-seed.cmd
 ```
 
-需要 MySQL 已在运行（端口取 `DB_PORT` → `temporary\ferry-db.port` → 3307）。从本机时间起，向后铺 9 天班次（每天 4 条，首日与 `database.sql` 已有的 08:00 班次重合，实际 3 条）、两条“90 分钟内发船”的班次，并预置一张已支付订单（passenger1，2 张票）和一张售票员代售订单（seller1 代售给 passenger2）。可反复执行：常规班次靠唯一键去重，订单靠“班次 + 乘客”判重；价格 155/225 的四条“靶子”班次（两条 90 分钟内发船、两条 9 天后同价）每次都会被整体替换成新的，只有已被订单或票引用时才保留（这时该价格不再插新的），所以反复跑不会一天堆一对。
+需要 MySQL 已在运行（端口取 `DB_PORT` → `temporary\ferry-db.port` → 3307）。从本机时间起向后铺 17 天常规班次（每天 4 条），并在 8 天窗口内按 08:00–21:00 逐小时铺“临近发船”靶子（只插还没发船的），另加两条 9 天后的同价改签靶子；同时预置一张已支付订单（passenger1，2 张票）和一张售票员代售订单（seller1 代售给 passenger2）。可反复执行：全部走 `INSERT IGNORE`，靠唯一键 `uk_ship_depart`（船 + 发船时刻）去重，不会删掉演示中已卖出的票。靶子与常规班次撞“船 + 发船时刻”时跳过，所以每天 14 个整点实际落地 13 条左右。答辩当天不必重跑。
+
 ### 2. 起后端（端口 8089）
 
 `start.cmd` 会先探测 3306 / 3307 哪个 MySQL 在跑，必要时拉起工作区自建实例，再起后端。
