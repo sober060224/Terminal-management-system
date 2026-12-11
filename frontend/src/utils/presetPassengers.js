@@ -83,6 +83,7 @@ function readStorage() {
 function writeStorage(list) {
     try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+        memory = null // 写成功了就以 storage 为准
         return true
     } catch {
         // 写不进去（配额满/隐私模式）：退回内存副本
@@ -93,11 +94,12 @@ function writeStorage(list) {
 
 /** 读取全部常用乘客；storage 为空、不可读或不可用时回落到 DEFAULT_PRESETS。永不抛错。 */
 export function loadPresets() {
+    // 上次写入失败时以内存副本为准：storage 里还是旧值，否则刚改的会“消失”。
+    if (memory) return memory.map(p => ({ ...p }))
     const stored = readStorage()
-    // key 不存在或读不动：回落到内存副本，再回落到默认 8 人。
+    // key 不存在或读不动：回落到默认 8 人。
     // key 存在但列表为空（用户自己删光了）：尊重这个结果，不再塞回默认数据。
     if (stored) return stored
-    if (memory) return memory.map(p => ({ ...p }))
     return DEFAULT_PRESETS.map(p => ({ ...p }))
 }
 

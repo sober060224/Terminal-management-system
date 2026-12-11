@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     addPreset,
     applyPresetFill,
@@ -146,5 +146,26 @@ describe('applyPresetFill 填充规则', () => {
         expect(result.ok).toBe(false)
         expect(result.message).toContain('已填入其他座位')
         expect(rows[1].passengerName).toBe('')
+    })
+})
+
+
+describe('storage 不可用', () => {
+    it('写不进 storage 时在内存里照常增删，读到的也是最新结果', () => {
+        const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+            throw new Error('quota exceeded')
+        })
+        try {
+            const added = addPreset({ name: '离线甲', idCard: VALID_ID, phone: VALID_PHONE })
+            expect(added.id).toBeTruthy()
+            expect(loadPresets().some(p => p.name === '离线甲')).toBe(true)
+            deletePreset(added.id)
+            expect(loadPresets().some(p => p.name === '离线甲')).toBe(false)
+        } finally {
+            spy.mockRestore()
+        }
+        // 清掉内存副本，恢复后续用例的基线
+        resetPresets()
+        expect(loadPresets().length).toBe(8)
     })
 })
