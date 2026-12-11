@@ -71,12 +71,12 @@ function removeRow(index) {
 }
 
 function fillPreset(preset) {
-    const row = passengers.value.find(p => !p.passengerName.trim())
+    const row = passengers.value.find(p => !p.passengerName && !p.idCard && !p.phone)
     if (!row) {
         ElMessage.warning('请先点击上方座位添加乘客行')
         return
     }
-    if (passengers.value.some(p => p !== row && p.idCard.trim().toUpperCase() === preset.idCard)) {
+    if (passengers.value.some(p => p !== row && p.idCard.trim().toUpperCase() === preset.idCard.toUpperCase())) {
         ElMessage.warning(`${preset.name} 已填入其他座位`)
         return
     }
