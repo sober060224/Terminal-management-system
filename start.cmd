@@ -1,21 +1,25 @@
 @echo off
 REM Start MySQL + backend (8089). Double-click this file.
-REM Uses DB_PORT as given, else system MySQL on 3306 if it is up, else the repo-local instance on 3307.
+REM Always uses the repo-local MySQL on 3307: it is the only instance that holds the
+REM demo data. A MySQL already listening on 3306 is reported, never used.
 REM mysqld is looked up via FERRY_MYSQL_HOME, then PATH, then the usual install dirs.
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
 if not defined FERRY_REMEMBER_ME_KEY set "FERRY_REMEMBER_ME_KEY=ferry-dev-remember-me-key"
 set "CODE=0"
+REM The frontend bundle is gitignored and start.cmd never runs npm (it may not be
+REM installed on this machine), so a fresh clone or another machine has none: fail
+REM loudly instead of serving a blank page or a stale build.
+if not exist "%~dp0backend\src\main\resources\static\index.html" goto :nobundle
 set NETFILE=%TEMP%\ferry_net.txt
 netstat -ano > "%NETFILE%"
 
-REM A stale DB_PORT (e.g. an inherited user env var) must not skip the MySQL
-REM start: trust it only when something is actually listening on that port.
-if defined DB_PORT call :port_up %DB_PORT%
-if defined DB_PORT goto :db_ready
-set "DB_PORT="
-call :port_up 3306
-if defined DB_PORT goto :db_ready
+REM The demo data (users, schedules, orders, tickets) lives ONLY in the repo-local
+REM instance on 3307 (datadir temporary\mysql-local\data), so 3307 always wins.
+REM A MySQL listening on 3306 belongs to somebody else and is empty: report it,
+REM never connect the backend to it.
+set "ORIG_DB_PORT=%DB_PORT%"
+call :foreign_mysql_warning
 call :port_up 3307
 if defined DB_PORT goto :db_ready
 
@@ -40,12 +44,14 @@ if errorlevel 1 goto :nodir
 REM The served frontend comes from target\classes\static, which only Maven refreshes
 REM on compile. A later `npm run build` rewrites src\main\resources\static alone, so
 REM mirror it here on every start, or the app keeps serving the previous (stale) bundle.
+call :stale_static_warn
 if exist "src\main\resources\static\index.html" robocopy "src\main\resources\static" "target\classes\static" /MIR /NFL /NDL /NJH /NJS /NC /NS >nul
 if errorlevel 8 (
   echo [ERROR] syncing static to target\classes failed.
   set "CODE=1"
   goto :end
 )
+if not exist "target\classes\static\index.html" goto :nomirror
 if exist "target\classes\com\gdou\ferry\FerryApplication.class" goto :run
 
 echo [2/2] first build ...
@@ -103,6 +109,61 @@ set /a WAIT_LEFT=%WAIT_LEFT%-1
 if %WAIT_LEFT% leq 0 exit /b 1
 ping -n 2 127.0.0.1 >nul
 goto :wait_loop
+
+:foreign_mysql_warning
+REM start.cmd no longer honours DB_PORT or 3306, so say so instead of silently
+REM pointing the backend at an instance that has no demo data.
+if defined ORIG_DB_PORT if not "%ORIG_DB_PORT%"=="3307" echo [INFO] ignoring DB_PORT=%ORIG_DB_PORT%: the demo instance is the repo-local 3307.
+netstat -ano > "%NETFILE%"
+findstr ":3306 " "%NETFILE%" | findstr "LISTENING" >nul
+if errorlevel 1 exit /b 0
+echo.
+echo ======================================================================
+echo [WARN] A MySQL is already listening on port 3306.
+echo [WARN] start.cmd does NOT use it. The demo data (users, schedules, orders,
+echo [WARN] tickets) exists only in the repo-local instance on port 3307.
+echo [WARN] Using 3306 would give an empty database: every login fails and the
+echo [WARN] schedule list is empty, which looks like a broken backend.
+echo [WARN] Check the next lines: they must print "MySQL port = 3307".
+echo [WARN] To silence this warning, stop the MySQL80 service on port 3306.
+echo ======================================================================
+echo.
+exit /b 0
+
+:stale_static_warn
+REM The served copy lives in target\classes\static; warn when it is older than the
+REM build in src\main\resources\static (the mirror below refreshes it).
+powershell -NoProfile -Command "$s=Get-Item -LiteralPath 'src\main\resources\static\index.html' -ErrorAction SilentlyContinue; $t=Get-Item -LiteralPath 'target\classes\static\index.html' -ErrorAction SilentlyContinue; if($s -and (-not $t -or $t.LastWriteTime -lt $s.LastWriteTime)){exit 1}else{exit 0}" >nul 2>&1
+if errorlevel 9009 exit /b 0
+if errorlevel 1 (
+  echo [WARN] target\classes\static is older than src\main\resources\static:
+  echo [WARN] the app would serve the previous bundle. Refreshing it now.
+)
+exit /b 0
+
+:nobundle
+echo.
+echo ======================================================================
+echo [ERROR] Frontend bundle missing:
+echo [ERROR]   backend\src\main\resources\static\index.html
+echo [ERROR] start.cmd does not build the frontend (npm may not be installed on
+echo [ERROR] this machine), so it cannot serve a page without that bundle.
+echo [ERROR] Build it once, then double-click start.cmd again:
+echo [ERROR]   cd frontend
+echo [ERROR]   npm install
+echo [ERROR]   npm run build
+echo [ERROR] The build writes backend\src\main\resources\static.
+echo ======================================================================
+set "CODE=1"
+goto :end
+
+:nomirror
+echo.
+echo [ERROR] backend\target\classes\static\index.html is missing after the mirror.
+echo [ERROR] The app would serve a blank page. Delete backend\target and rerun
+echo [ERROR] start.cmd, or run "mvnw.cmd -B -o compile" in backend once.
+set "CODE=1"
+goto :end
 
 :nomysql
 echo [ERROR] mysqld not found. Add MySQL bin to PATH or set FERRY_MYSQL_HOME.
