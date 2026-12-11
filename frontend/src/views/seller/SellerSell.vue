@@ -3,7 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { scheduleApi, sellerOrderApi } from '../../api'
-import PresetPassengerPicker from '../../components/PresetPassengerPicker.vue'
+import PresetPassengerSelect from '../../components/PresetPassengerSelect.vue'
+import { applyPresetFill } from '../../utils/presetPassengers'
 import SeatMap from '../../components/SeatMap.vue'
 
 const router = useRouter()
@@ -22,7 +23,6 @@ let seatRequestSeq = 0
 const passengers = ref([])
 const submitting = ref(false)
 const confirmVisible = ref(false)
-const presetVisible = ref(false)
 
 const selectedSeats = computed(() =>
     passengers.value.map(p => ({ seatId: p.seatId, seatNo: p.seatNo }))
@@ -85,22 +85,11 @@ function removeRow(index) {
     passengers.value.splice(index, 1)
 }
 
-function fillPreset(preset, done) {
-    const row = passengers.value.find(p => !p.passengerName && !p.idCard && !p.phone)
-    if (!row) {
-        ElMessage.warning('请先点击上方座位添加乘客行')
-        if (done) done(false)
-        return
+function fillPreset(preset) {
+    const result = applyPresetFill(passengers.value, preset)
+    if (!result.ok) {
+        ElMessage.warning(result.message)
     }
-    if (passengers.value.some(p => p !== row && p.idCard.trim().toUpperCase() === preset.idCard.toUpperCase())) {
-        ElMessage.warning(`${preset.name} 已填入其他座位`)
-        if (done) done(false)
-        return
-    }
-    row.passengerName = preset.name
-    row.idCard = preset.idCard
-    row.phone = preset.phone
-    if (done) done(true)
 }
 
 function validate() {
@@ -198,9 +187,8 @@ onMounted(loadSchedules)
 
         <div class="section-title">乘客信息</div>
         <div class="preset-bar">
-            <el-button size="small" plain @click="presetVisible = true">选择乘客</el-button>
+            <PresetPassengerSelect @fill="fillPreset" />
         </div>
-        <PresetPassengerPicker v-model="presetVisible" @fill="fillPreset" />
         <el-table :data="passengers" border size="small" empty-text="点击上方座位开始填写">
             <el-table-column prop="seatNo" label="座位号" width="90" />
             <el-table-column label="姓名">

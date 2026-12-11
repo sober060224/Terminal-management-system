@@ -11,6 +11,7 @@ describe('navigation', () => {
             { path: '/admin/ships', title: '船舶管理', icon: 'Ship' },
             { path: '/admin/schedules', title: '班次管理', icon: 'Calendar' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
+            { path: '/admin/presets', title: '常用乘客', icon: 'Avatar' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
             { path: '/', title: '查询班次', icon: 'Van' }
         ])
@@ -19,12 +20,14 @@ describe('navigation', () => {
     it('售票员只看到售票入口', () => {
         expect(withoutRoles(navigationFor('SELLER'))).toEqual([
             { path: '/seller/sell', title: '代售开票', icon: 'CirclePlus' },
+            { path: '/seller/presets', title: '常用乘客', icon: 'Avatar' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' }
         ])
     })
 
     it('乘客看到查询和我的船票', () => {
         expect(withoutRoles(navigationFor('PASSENGER'))).toEqual([
+            { path: '/presets', title: '常用乘客', icon: 'Avatar' },
             { path: '/', title: '查询班次', icon: 'Van' },
             { path: '/my-orders', title: '我的船票', icon: 'Document' }
         ])

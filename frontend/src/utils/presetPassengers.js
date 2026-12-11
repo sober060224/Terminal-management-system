@@ -62,9 +62,9 @@ let memory = null
 function readStorage() {
     try {
         const raw = window.localStorage.getItem(STORAGE_KEY)
-        if (!raw) return null
+        if (raw === null || raw === undefined) return undefined
         const list = JSON.parse(raw)
-        if (!Array.isArray(list)) return null
+        if (!Array.isArray(list)) return undefined
         // 存量数据缺字段或类型不对时丢掉该条，不让一条坏数据拖垮整个列表
         return list.filter(
             p =>
@@ -75,8 +75,8 @@ function readStorage() {
                 typeof p.phone === 'string'
         )
     } catch {
-        // 读不到（storage 不可用或内容不是合法 JSON）：返回 null
-        return null
+        // 读不到（storage 不可用或内容不是合法 JSON）：返回 undefined
+        return undefined
     }
 }
 
@@ -94,8 +94,10 @@ function writeStorage(list) {
 /** 读取全部常用乘客；storage 为空、不可读或不可用时回落到 DEFAULT_PRESETS。永不抛错。 */
 export function loadPresets() {
     const stored = readStorage()
-    if (stored && stored.length) return stored
-    if (memory && memory.length) return memory
+    // key 不存在或读不动：回落到内存副本，再回落到默认 8 人。
+    // key 存在但列表为空（用户自己删光了）：尊重这个结果，不再塞回默认数据。
+    if (stored) return stored
+    if (memory) return memory.map(p => ({ ...p }))
     return DEFAULT_PRESETS.map(p => ({ ...p }))
 }
 
@@ -134,4 +136,33 @@ export function resetPresets() {
     memory = null
     writeStorage(list)
     return list
+}
+
+/** 按姓名或身份证号过滤常用乘客（搜索框用；空关键字返回全部，不返回原数组引用）。 */
+export function filterPresets(keyword, list) {
+    const kw = (keyword || '').trim().toLowerCase()
+    if (!kw) return list.slice()
+    return list.filter(
+        p => p.name.toLowerCase().includes(kw) || p.idCard.toLowerCase().includes(kw)
+    )
+}
+
+/**
+ * 把常用乘客填进乘客行：只填第一条姓名、身份证号、手机号全空的行。
+ * 没有可填的行、或该身份证号已被其他行占用时返回 { ok: false, message }，不改动任何行。
+ */
+export function applyPresetFill(rows, preset) {
+    const row = rows.find(p => !p.passengerName && !p.idCard && !p.phone)
+    if (!row) return { ok: false, message: '请先点击上方座位添加乘客行' }
+    if (
+        rows.some(
+            p => p !== row && p.idCard.trim().toUpperCase() === preset.idCard.toUpperCase()
+        )
+    ) {
+        return { ok: false, message: `${preset.name} 已填入其他座位` }
+    }
+    row.passengerName = preset.name
+    row.idCard = preset.idCard
+    row.phone = preset.phone
+    return { ok: true }
 }
