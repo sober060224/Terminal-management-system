@@ -1,6 +1,137 @@
-// 答辩演示用的快捷填充乘客：身份证号已按 GB 11643 校验位核算，可直接通过后端 IdCards 校验。
-export const presetPassengers = [
-    { name: '王小明', idCard: '110101199003070011', phone: '13800138001' },
-    { name: '李思思', idCard: '310104199205120028', phone: '13900139002' },
-    { name: '张三丰', idCard: '440106198812250016', phone: '13700137003' }
+// 演示用常用乘客：落在本机 localStorage，刷新页面不丢。
+// 身份证校验位与后端 common/IdCards.java 同一套 GB 11643 算法，保存前在浏览器里先算一遍。
+
+export const STORAGE_KEY = 'ferry.presetPassengers.v1'
+
+const WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
+const CHECK_CODES = '10X98765432'
+const ID_CARD_PATTERN = /^[0-9]{17}[0-9Xx]$/
+
+/** 返回校验位字符（'0'~'9' 或 'X'）；前 17 位含非数字或长度不对时返回 null。 */
+export function checksumOf(body) {
+    if (typeof body !== 'string' || !/^[0-9]{17}$/.test(body)) return null
+    let sum = 0
+    for (let i = 0; i < 17; i++) sum += Number(body[i]) * WEIGHTS[i]
+    return CHECK_CODES[sum % 11]
+}
+
+/** GB 11643：前 17 位数字加权求和 mod 11 查表，与末位（x 视同 X）比对。 */
+export function isValidIdCard(idCard) {
+    if (typeof idCard !== 'string') return false
+    const id = idCard.trim()
+    if (!ID_CARD_PATTERN.test(id)) return false
+    return checksumOf(id.slice(0, 17)) === id[17].toUpperCase()
+}
+
+export const PHONE_PATTERN = /^1[3-9][0-9]{9}$/
+
+/** 校验并整理一条乘客信息；通过返回 { value } 可直接入库，否则返回 { error } 点名出错字段。 */
+export function validatePreset(p, existing = []) {
+    const name = (p.name || '').trim()
+    const idCard = (p.idCard || '').trim().toUpperCase()
+    const phone = (p.phone || '').trim()
+    if (!name) return { error: '姓名不能为空' }
+    if (!isValidIdCard(idCard)) return { error: '身份证号格式不正确，请核对后 17 位与校验位' }
+    if (existing.some(e => e.idCard.toUpperCase() === idCard)) return { error: '该身份证号已在常用乘客中' }
+    if (!PHONE_PATTERN.test(phone)) return { error: '手机号格式不正确，应为 11 位，1 开头且第二位为 3 至 9' }
+    return { value: { name, idCard, phone } }
+}
+
+// 身份证已按 GB 11643 校验位核算，可直接通过后端 IdCards 校验；顺序码奇数为男、偶数为女
+const SEED = [
+    ['陈伟生', '440100199001011018', '13800138001'],
+    ['王丽婷', '440300199502142033', '13900139002'],
+    ['李小龙', '440400199808093022', '13700137003'],
+    ['张建国', '350200198506156019', '13800138004'],
+    ['刘思敏', '330100199212183025', '13800138005'],
+    ['赵铁柱', '445100198711275018', '13800138006'],
+    ['孙丽华', '440600200001024022', '13800138007'],
+    ['周志强', '44020019790330801X', '13800138008'],
 ]
+
+export const DEFAULT_PRESETS = SEED.map(([name, idCard, phone], i) => ({
+    id: `default-${i + 1}`,
+    name,
+    idCard,
+    phone,
+}))
+
+// storage 不可用（隐私模式、被策略禁用）时的内存副本：演示照常能走，只是刷新后不保留
+let memory = null
+
+function readStorage() {
+    try {
+        const raw = window.localStorage.getItem(STORAGE_KEY)
+        if (!raw) return null
+        const list = JSON.parse(raw)
+        if (!Array.isArray(list)) return null
+        // 存量数据缺字段或类型不对时丢掉该条，不让一条坏数据拖垮整个列表
+        return list.filter(
+            p =>
+                p &&
+                typeof p.id === 'string' &&
+                typeof p.name === 'string' &&
+                typeof p.idCard === 'string' &&
+                typeof p.phone === 'string'
+        )
+    } catch {
+        // 读不到（storage 不可用或内容不是合法 JSON）：返回 null
+        return null
+    }
+}
+
+function writeStorage(list) {
+    try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+        return true
+    } catch {
+        // 写不进去（配额满/隐私模式）：退回内存副本
+        memory = list.map(p => ({ ...p }))
+        return false
+    }
+}
+
+/** 读取全部常用乘客；storage 为空、不可读或不可用时回落到 DEFAULT_PRESETS。永不抛错。 */
+export function loadPresets() {
+    const stored = readStorage()
+    if (stored && stored.length) return stored
+    if (memory && memory.length) return memory
+    return DEFAULT_PRESETS.map(p => ({ ...p }))
+}
+
+/** 新增一条，返回新对象（含生成的 id）。 */
+export function addPreset(p) {
+    const list = loadPresets().map(x => ({ ...x }))
+    const item = { id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, ...p }
+    list.push(item)
+    writeStorage(list)
+    return item
+}
+
+/** 按 id 覆盖更新，返回是否找到并更新。 */
+export function updatePreset(id, p) {
+    const list = loadPresets().map(x => ({ ...x }))
+    const index = list.findIndex(x => x.id === id)
+    if (index < 0) return false
+    list[index] = { ...list[index], ...p, id }
+    writeStorage(list)
+    return true
+}
+
+/** 按 id 删除，返回是否删到。 */
+export function deletePreset(id) {
+    const list = loadPresets().map(x => ({ ...x }))
+    const index = list.findIndex(x => x.id === id)
+    if (index < 0) return false
+    list.splice(index, 1)
+    writeStorage(list)
+    return true
+}
+
+/** 恢复为默认 8 人。 */
+export function resetPresets() {
+    const list = DEFAULT_PRESETS.map(p => ({ ...p }))
+    memory = null
+    writeStorage(list)
+    return list
+}
