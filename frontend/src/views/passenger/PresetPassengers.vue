@@ -15,6 +15,9 @@ import {
 const keyword = ref('')
 const presets = ref([])
 
+// 改动只落在内存副本时（storage 配额满/隐私模式），刷新页面就没了，必须让用户知道。
+const NOT_PERSISTED = '仅暂存在当前页面，刷新后会丢失'
+
 // 新增/编辑共用的表单对话框：打开时按模式装入数据，保存前统一走 validatePreset
 const formVisible = ref(false)
 const formMode = ref('add')
@@ -48,12 +51,19 @@ function saveForm() {
         ElMessage.warning(result.error)
         return
     }
-    if (formMode.value === 'edit') {
-        updatePreset(formId.value, result.value)
-        ElMessage.success('常用乘客已更新')
+    const saved = formMode.value === 'edit'
+        ? updatePreset(formId.value, result.value)
+        : addPreset(result.value)
+    if (!saved.ok) {
+        ElMessage.error('该常用乘客已不存在，请刷新后重试')
+        formVisible.value = false
+        reload()
+        return
+    }
+    if (saved.persisted) {
+        ElMessage.success(formMode.value === 'edit' ? '常用乘客已更新' : '常用乘客已添加')
     } else {
-        addPreset(result.value)
-        ElMessage.success('常用乘客已添加')
+        ElMessage.warning(`${formMode.value === 'edit' ? '常用乘客已更新' : '常用乘客已添加'}，但${NOT_PERSISTED}`)
     }
     formVisible.value = false
     reload()
@@ -69,9 +79,17 @@ async function removeRow(row) {
     } catch {
         return
     }
-    deletePreset(row.id)
+    const removed = deletePreset(row.id)
     reload()
-    ElMessage.success('常用乘客已删除')
+    if (!removed.ok) {
+        ElMessage.error('该常用乘客已不存在，请刷新后重试')
+        return
+    }
+    if (removed.persisted) {
+        ElMessage.success('常用乘客已删除')
+    } else {
+        ElMessage.warning(`常用乘客已删除，但${NOT_PERSISTED}`)
+    }
 }
 
 async function restoreDefaults() {
@@ -84,9 +102,13 @@ async function restoreDefaults() {
     } catch {
         return
     }
-    resetPresets()
+    const reset = resetPresets()
     reload()
-    ElMessage.success('已恢复默认常用乘客')
+    if (reset.persisted) {
+        ElMessage.success('已恢复默认常用乘客')
+    } else {
+        ElMessage.warning(`已恢复默认常用乘客，但${NOT_PERSISTED}`)
+    }
 }
 </script>
 

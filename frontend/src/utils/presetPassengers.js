@@ -31,13 +31,15 @@ export function validatePreset(p, existing = []) {
     const idCard = (p.idCard || '').trim().toUpperCase()
     const phone = (p.phone || '').trim()
     if (!name) return { error: '姓名不能为空' }
-    if (!isValidIdCard(idCard)) return { error: '身份证号格式不正确，请核对后 17 位与校验位' }
+    if (!isValidIdCard(idCard)) return { error: '身份证号格式不正确，请核对前 17 位与校验位' }
     if (existing.some(e => e.idCard.toUpperCase() === idCard)) return { error: '该身份证号已在常用乘客中' }
     if (!PHONE_PATTERN.test(phone)) return { error: '手机号格式不正确，应为 11 位，1 开头且第二位为 3 至 9' }
     return { value: { name, idCard, phone } }
 }
 
-// 身份证已按 GB 11643 校验位核算，可直接通过后端 IdCards 校验；顺序码奇数为男、偶数为女
+// 身份证已按 GB 11643 校验位核算，可直接通过后端 IdCards 校验。
+// 顺序码奇数为男、偶数为女，但演示数据里个别条目的顺序码与姓名性别习惯不一致，
+// 校验位仍然合法，不影响下单。
 const SEED = [
     ['陈伟生', '440100199001011018', '13800138001'],
     ['王丽婷', '440300199502142033', '13900139002'],
@@ -103,41 +105,41 @@ export function loadPresets() {
     return DEFAULT_PRESETS.map(p => ({ ...p }))
 }
 
-/** 新增一条，返回新对象（含生成的 id）。 */
+// 写不进 storage 时改动只留在内存副本里，刷新页面就没了。调用方需要知道这件事，
+// 所以四个写操作都把 persisted 一并返回，页面据此给 warning 而不是 success。
+// 找不到 id 时返回 { ok: false }，调用方不应再提示任何成功文案。
+
+/** 新增一条，返回 { ok, item, persisted }。 */
 export function addPreset(p) {
     const list = loadPresets().map(x => ({ ...x }))
     const item = { id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, ...p }
     list.push(item)
-    writeStorage(list)
-    return item
+    return { ok: true, item, persisted: writeStorage(list) }
 }
 
-/** 按 id 覆盖更新，返回是否找到并更新。 */
+/** 按 id 覆盖更新，返回 { ok, persisted }；ok 为 false 表示没找到该 id。 */
 export function updatePreset(id, p) {
     const list = loadPresets().map(x => ({ ...x }))
     const index = list.findIndex(x => x.id === id)
-    if (index < 0) return false
+    if (index < 0) return { ok: false, persisted: false }
     list[index] = { ...list[index], ...p, id }
-    writeStorage(list)
-    return true
+    return { ok: true, persisted: writeStorage(list) }
 }
 
-/** 按 id 删除，返回是否删到。 */
+/** 按 id 删除，返回 { ok, persisted }；ok 为 false 表示没找到该 id。 */
 export function deletePreset(id) {
     const list = loadPresets().map(x => ({ ...x }))
     const index = list.findIndex(x => x.id === id)
-    if (index < 0) return false
+    if (index < 0) return { ok: false, persisted: false }
     list.splice(index, 1)
-    writeStorage(list)
-    return true
+    return { ok: true, persisted: writeStorage(list) }
 }
 
-/** 恢复为默认 8 人。 */
+/** 恢复为默认 8 人，返回 { ok, list, persisted }。 */
 export function resetPresets() {
     const list = DEFAULT_PRESETS.map(p => ({ ...p }))
     memory = null
-    writeStorage(list)
-    return list
+    return { ok: true, list, persisted: writeStorage(list) }
 }
 
 /** 按姓名或身份证号过滤常用乘客（搜索框用；空关键字返回全部，不返回原数组引用）。 */
@@ -145,7 +147,7 @@ export function filterPresets(keyword, list) {
     const kw = (keyword || '').trim().toLowerCase()
     if (!kw) return list.slice()
     return list.filter(
-        p => p.name.toLowerCase().includes(kw) || p.idCard.toLowerCase().includes(kw)
+        p => (p.name || '').toLowerCase().includes(kw) || (p.idCard || '').toLowerCase().includes(kw)
     )
 }
 
@@ -154,13 +156,11 @@ export function filterPresets(keyword, list) {
  * 没有可填的行、或该身份证号已被其他行占用时返回 { ok: false, message }，不改动任何行。
  */
 export function applyPresetFill(rows, preset) {
-    const row = rows.find(p => !p.passengerName && !p.idCard && !p.phone)
+    const blank = v => !(v || '').trim()
+    const row = rows.find(p => blank(p.passengerName) && blank(p.idCard) && blank(p.phone))
     if (!row) return { ok: false, message: '请先点击上方座位添加乘客行' }
-    if (
-        rows.some(
-            p => p !== row && p.idCard.trim().toUpperCase() === preset.idCard.toUpperCase()
-        )
-    ) {
+    const wanted = (preset.idCard || '').trim().toUpperCase()
+    if (rows.some(p => p !== row && (p.idCard || '').trim().toUpperCase() === wanted)) {
         return { ok: false, message: `${preset.name} 已填入其他座位` }
     }
     row.passengerName = preset.name

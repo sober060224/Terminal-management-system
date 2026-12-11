@@ -14,6 +14,28 @@ import {
     validatePreset
 } from './presetPassengers'
 
+// jsdom 的 window.localStorage 是原型链上的 accessor，vi.spyOn(window.localStorage, 'setItem')
+// 打不上补丁（setItem 不在实例上），mockImplementation 不会生效。用整个替换 window.localStorage
+// 的方式才能真的让写入抛错。
+function withFailingStorage(fn) {
+    const original = Object.getOwnPropertyDescriptor(window, 'localStorage')
+    Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        writable: true,
+        value: {
+            getItem: () => null,
+            setItem: () => { throw new Error('quota exceeded') },
+            removeItem: () => {},
+            clear: () => {}
+        }
+    })
+    try {
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(window, 'localStorage', original)
+    }
+}
+
 // 用默认数据里的身份证号当合法样本，避免在测试里手写容易抄错的号码
 const VALID_ID = DEFAULT_PRESETS[0].idCard
 const OTHER_ID = DEFAULT_PRESETS[1].idCard
@@ -43,7 +65,7 @@ describe('presetPassengers store', () => {
     })
 
     it('新增后立即落盘，刷新页面仍在', () => {
-        addPreset({ name: '测试甲', idCard: VALID_ID, phone: VALID_PHONE })
+        expect(addPreset({ name: '测试甲', idCard: VALID_ID, phone: VALID_PHONE }).persisted).toBe(true)
         const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
         expect(stored.length).toBe(9)
         expect(loadPresets().some(p => p.name === '测试甲')).toBe(true)
@@ -51,18 +73,19 @@ describe('presetPassengers store', () => {
 
     it('编辑后立即落盘', () => {
         const added = addPreset({ name: '测试乙', idCard: VALID_ID, phone: VALID_PHONE })
-        updatePreset(added.id, { name: '测试乙改', idCard: VALID_ID, phone: DEFAULT_PRESETS[1].phone })
+        const updated = updatePreset(added.item.id, { name: '测试乙改', idCard: VALID_ID, phone: DEFAULT_PRESETS[1].phone })
+        expect(updated).toEqual({ ok: true, persisted: true })
         const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
-        const row = stored.find(p => p.id === added.id)
+        const row = stored.find(p => p.id === added.item.id)
         expect(row.name).toBe('测试乙改')
         expect(row.phone).toBe(DEFAULT_PRESETS[1].phone)
     })
 
     it('删除后立即落盘', () => {
         const added = addPreset({ name: '测试丙', idCard: VALID_ID, phone: VALID_PHONE })
-        deletePreset(added.id)
+        expect(deletePreset(added.item.id)).toEqual({ ok: true, persisted: true })
         const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY))
-        expect(stored.some(p => p.id === added.id)).toBe(false)
+        expect(stored.some(p => p.id === added.item.id)).toBe(false)
         expect(loadPresets().length).toBe(8)
     })
 
@@ -151,21 +174,68 @@ describe('applyPresetFill 填充规则', () => {
 
 
 describe('storage 不可用', () => {
+    beforeEach(() => {
+        window.localStorage.clear()
+        resetPresets() // 清掉上一条用例可能留下的内存副本
+    })
+
     it('写不进 storage 时在内存里照常增删，读到的也是最新结果', () => {
-        const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
-            throw new Error('quota exceeded')
-        })
-        try {
+        withFailingStorage(() => {
             const added = addPreset({ name: '离线甲', idCard: VALID_ID, phone: VALID_PHONE })
-            expect(added.id).toBeTruthy()
+            expect(added.item.id).toBeTruthy()
             expect(loadPresets().some(p => p.name === '离线甲')).toBe(true)
-            deletePreset(added.id)
+            deletePreset(added.item.id)
             expect(loadPresets().some(p => p.name === '离线甲')).toBe(false)
-        } finally {
-            spy.mockRestore()
-        }
-        // 清掉内存副本，恢复后续用例的基线
+        })
         resetPresets()
         expect(loadPresets().length).toBe(8)
+    })
+
+    it('写不进 storage 时四个写操作都报告 persisted=false，页面才能给 warning', () => {
+        withFailingStorage(() => {
+            expect(addPreset({ name: '离线乙', idCard: VALID_ID, phone: VALID_PHONE }).persisted).toBe(false)
+
+            const first = loadPresets()[0]
+            expect(updatePreset(first.id, { name: '离线丙', idCard: first.idCard, phone: first.phone }).persisted).toBe(false)
+            expect(deletePreset(first.id).persisted).toBe(false)
+            expect(resetPresets().persisted).toBe(false)
+        })
+        resetPresets()
+    })
+
+    it('storage 可用时四个写操作都报告 persisted=true', () => {
+        window.localStorage.clear()
+        const added = addPreset({ name: '在线甲', idCard: VALID_ID, phone: VALID_PHONE })
+        expect(added.persisted).toBe(true)
+        expect(updatePreset(added.item.id, { name: '在线甲改', idCard: VALID_ID, phone: VALID_PHONE }).persisted).toBe(true)
+        expect(deletePreset(added.item.id).persisted).toBe(true)
+        expect(resetPresets().persisted).toBe(true)
+    })
+
+    it('按不存在的 id 更新/删除返回 ok=false，不会误报成功', () => {
+        window.localStorage.clear()
+        expect(updatePreset('no-such-id', { name: 'x', idCard: VALID_ID, phone: VALID_PHONE }))
+            .toEqual({ ok: false, persisted: false })
+        expect(deletePreset('no-such-id')).toEqual({ ok: false, persisted: false })
+    })
+})
+
+describe('applyPresetFill 防御', () => {
+    it('idCard 缺失的行不会抛 TypeError', () => {
+        const preset = DEFAULT_PRESETS[0]
+        const rows = [
+            { passengerName: '别人' },           // 没有 idCard 字段
+            { passengerName: '', idCard: '', phone: '' }
+        ]
+        expect(() => applyPresetFill(rows, preset)).not.toThrow()
+        expect(rows[1].passengerName).toBe(preset.name)
+    })
+
+    it('只含空白的行也算空行', () => {
+        const preset = DEFAULT_PRESETS[0]
+        const rows = [{ passengerName: '   ', idCard: '  ', phone: ' ' }]
+        const result = applyPresetFill(rows, preset)
+        expect(result.ok).toBe(true)
+        expect(rows[0].passengerName).toBe(preset.name)
     })
 })

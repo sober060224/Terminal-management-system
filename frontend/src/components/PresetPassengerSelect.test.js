@@ -18,7 +18,7 @@ describe('PresetPassengerSelect 只读选择器', () => {
         const select = wrapper.findComponent(ElSelect)
         expect(select.props('placeholder')).toBe('选择常用乘客')
 
-// 选项渲染在 teleport 出来的下拉层里，按组件树取 ElOption 比按 DOM class 稳
+        // 选项渲染在 teleport 出来的下拉层里，按组件树取 ElOption 比按 DOM class 稳
         const options = wrapper.findAllComponents(ElOption)
         expect(options.length).toBe(DEFAULT_PRESETS.length)
         expect(options.map(o => o.props('label'))).toEqual(DEFAULT_PRESETS.map(p => p.name))
@@ -53,7 +53,7 @@ describe('PresetPassengerSelect 只读选择器', () => {
         })
         await flushPromises()
         const select = wrapper.findComponent(ElSelect)
-const options = wrapper.findAllComponents(ElOption)
+        const options = wrapper.findAllComponents(ElOption)
         expect(options.length).toBe(1)
         expect(options[0].props('label')).toBe('自存乘客')
     })
