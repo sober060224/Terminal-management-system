@@ -3,6 +3,7 @@
 
 export const STORAGE_KEY = 'ferry.presetPassengers.v1'
 
+const STORAGE_VERSION = 2
 const WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
 const CHECK_CODES = '10X98765432'
 const ID_CARD_PATTERN = /^[0-9]{17}[0-9Xx]$/
@@ -59,30 +60,42 @@ export const DEFAULT_PRESETS = SEED.map(([name, idCard, phone], i) => ({
 // storage 不可用（隐私模式、被策略禁用）时的内存副本：演示照常能走，只是刷新后不保留
 let memory = null
 
+// 读到的三种情况：空库（还没写过）/ 可用列表 / 坏数据（不是 JSON、不是数组、版本不对，或一条合法记录都没有）
 function readStorage() {
+    let raw
     try {
-        const raw = window.localStorage.getItem(STORAGE_KEY)
-        if (raw === null || raw === undefined) return undefined
-        const list = JSON.parse(raw)
-        if (!Array.isArray(list)) return undefined
-        // 存量数据缺字段或类型不对时丢掉该条，不让一条坏数据拖垮整个列表
-        return list.filter(
-            p =>
-                p &&
-                typeof p.id === 'string' &&
-                typeof p.name === 'string' &&
-                typeof p.idCard === 'string' &&
-                typeof p.phone === 'string'
-        )
+        raw = window.localStorage.getItem(STORAGE_KEY)
     } catch {
-        // 读不到（storage 不可用或内容不是合法 JSON）：返回 undefined
-        return undefined
+        // storage 读不了（隐私模式、被策略禁用）：按空库处理，走默认数据
+        return { state: 'empty' }
     }
+    if (raw === null || raw === undefined) return { state: 'empty' }
+    let data
+    try {
+        data = JSON.parse(raw)
+    } catch {
+        return { state: 'broken' }
+    }
+    // 没有版本标记的数组是 c6298a3 起的旧结构：照旧认下来，别把本机已有的乘客清掉；下一次写入就会带上版本号
+    const list = Array.isArray(data) ? data : data && data.v === STORAGE_VERSION ? data.list : null
+    if (!Array.isArray(list)) return { state: 'broken' }
+    // 存量数据缺字段或类型不对时丢掉该条，不让一条坏数据拖垮整个列表
+    const valid = list.filter(
+        p =>
+            p &&
+            typeof p.id === 'string' &&
+            typeof p.name === 'string' &&
+            typeof p.idCard === 'string' &&
+            typeof p.phone === 'string'
+    )
+    // 有数据但一条都不合法：这是坏数据，不是「用户自己删光了」，不能让页面显示空列表
+    if (list.length && !valid.length) return { state: 'broken' }
+    return { state: 'ok', list: valid }
 }
 
 function writeStorage(list) {
     try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: STORAGE_VERSION, list }))
         memory = null // 写成功了就以 storage 为准
         return true
     } catch {
@@ -92,15 +105,18 @@ function writeStorage(list) {
     }
 }
 
-/** 读取全部常用乘客；storage 为空、不可读或不可用时回落到 DEFAULT_PRESETS。永不抛错。 */
+/** 读取全部常用乘客；空库或坏数据时回落到 DEFAULT_PRESETS，坏数据顺手修回默认。永不抛错。 */
 export function loadPresets() {
     // 上次写入失败时以内存副本为准：storage 里还是旧值，否则刚改的会“消失”。
     if (memory) return memory.map(p => ({ ...p }))
-    const stored = readStorage()
+    const { state, list } = readStorage()
     // key 不存在或读不动：回落到默认 8 人。
     // key 存在但列表为空（用户自己删光了）：尊重这个结果，不再塞回默认数据。
-    if (stored) return stored
-    return DEFAULT_PRESETS.map(p => ({ ...p }))
+    if (state === 'ok') return list
+    const defaults = DEFAULT_PRESETS.map(p => ({ ...p }))
+    // 坏数据顺手写回默认，免得每次读都再判一次、页面一直空着
+    if (state === 'broken') writeStorage(defaults)
+    return defaults
 }
 
 /** 新增一条，返回新对象（含生成的 id）。 */

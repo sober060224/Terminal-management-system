@@ -71,11 +71,13 @@ function removeRow(index) {
     passengers.value.splice(index, 1)
 }
 
-function fillPreset(preset) {
+function fillPreset(preset, done) {
     const result = applyPresetFill(passengers.value, preset)
     if (!result.ok) {
         ElMessage.warning(result.message)
     }
+    // 告诉选择器填成功还是被拒绝：成功就保留选中项，被拒绝才回到占位符
+    done(result.ok)
 }
 
 function validate() {
@@ -121,6 +123,8 @@ async function submit() {
         router.push('/my-orders')
     } catch (e) {
         ElMessage.error(e.message || '下单失败')
+        // 失败多半是座位已被别人占走：重新拉一次座位图，别让页面继续提供已被占的座位
+        await load()
     } finally {
         submitting.value = false
     }

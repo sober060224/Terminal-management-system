@@ -39,14 +39,19 @@ async function loadSchedules() {
 }
 
 async function onPickSchedule(s) {
-    const seq = ++seatRequestSeq
     target.value = s
     passengers.value = []
+    await loadSeats()
+}
+
+// 只刷新座位图、不动已填的乘客行：下单失败后用它把已被占的座位标出来
+async function loadSeats() {
+    const seq = ++seatRequestSeq
     // 先清空旧座位：请求返回前不能显示上一班次的座位图，也不能让「暂无座位」先闪一下
     seats.value = []
     seatsLoading.value = true
     try {
-        const res = await scheduleApi.seats(s.id)
+        const res = await scheduleApi.seats(target.value.id)
         // 连切两个班次时，慢的那次响应不能覆盖后选的那个
         if (seq === seatRequestSeq) {
             seats.value = (res.data && res.data.seats) || []
@@ -85,11 +90,13 @@ function removeRow(index) {
     passengers.value.splice(index, 1)
 }
 
-function fillPreset(preset) {
+function fillPreset(preset, done) {
     const result = applyPresetFill(passengers.value, preset)
     if (!result.ok) {
         ElMessage.warning(result.message)
     }
+    // 告诉选择器填成功还是被拒绝：成功就保留选中项，被拒绝才回到占位符
+    done(result.ok)
 }
 
 function validate() {
@@ -154,6 +161,8 @@ async function submit() {
         }
     } catch (e) {
         ElMessage.error(e.message || '代售失败')
+        // 失败多半是座位已被别人占走：重新拉一次座位图，别让页面继续提供已被占的座位
+        await loadSeats()
     } finally {
         submitting.value = false
     }
