@@ -15,13 +15,16 @@ REM %DIR% has no trailing backslash by default, so the separator is spelled out 
 REM without it the log lands next to the folder as dbpractice-demo-resetreset-demo-db.log.
 set "LOG=%DIR%\reset-demo-db.log"
 
+REM DB_USERNAME must be resolved before anything prints it, otherwise the INFO line
+REM below shows an empty user name.
+if not defined DB_USERNAME set "DB_USERNAME=root"
 REM DB_PASSWORD may be empty on purpose: start.cmd can bring up a repo-local 3307
 REM instance with --initialize-insecure (root with no password). Refusing here would
 REM block exactly the setup this script is meant to reset.
 if not defined DB_PASSWORD echo [INFO] DB_PASSWORD is not set: connecting as %DB_USERNAME% with an empty password.
 
 :port
-if not defined DB_USERNAME set "DB_USERNAME=root"
+REM DB_USERNAME already defaulted above.
 REM Same port source as demo-seed.cmd: what start.cmd published, else 3307.
 if defined DB_PORT goto :port_given
 if exist "%~dp0..\temporary\ferry-db.port" for /f "usebackq delims=" %%i in ("%~dp0..\temporary\ferry-db.port") do set "DB_PORT=%%i"
@@ -101,11 +104,21 @@ echo [3/3] self-check ...
 "%MYSQL_BIN%" %OPTS% < "%~dp0self-check.sql" >> "%LOG%" 2>&1
 if errorlevel 1 set "CODE=1"
 
-REM self-check.sql only prints actual-vs-expected rows, so a wrong count would still
-REM exit 0. self-check-assert.sql returns the number of checks that disagree with
-REM their expected value; anything but 0 fails the script.
+REM self-check.sql only prints actual-vs-expected rows, so the client exit code stays 0
+REM even when a count is wrong. self-check-assert.sql returns the number of checks that
+REM disagree with their expected value; anything but 0 fails the script.
+REM
+REM The .sql is fed on stdin, never through -e "source ...": a Windows path carries
+REM backslashes (and may carry spaces), which the client would mangle or truncate. stderr
+REM goes to the log instead of being discarded, so a real failure is still diagnosable.
 set "MISMATCH="
-for /f "usebackq delims=" %%n in (`"%MYSQL_BIN%" %OPTS% -N -e "source %~dp0self-check-assert.sql" 2^>nul`) do set "MISMATCH=%%n"
+set "ASSERT_OUT=%TEMP%\ferry-self-check-assert.txt"
+"%MYSQL_BIN%" %OPTS% -N < "%~dp0self-check-assert.sql" > "%ASSERT_OUT%" 2>> "%LOG%"
+if errorlevel 1 (
+    echo [ERROR] self-check assertion failed to run, see %LOG%
+    set "CODE=1"
+    set "MISMATCH=run-failed"
+) else for /f "usebackq delims=" %%n in ("%ASSERT_OUT%") do set "MISMATCH=%%n"
 if not defined MISMATCH (
     echo [ERROR] self-check assertion could not be evaluated
     set "CODE=1"
