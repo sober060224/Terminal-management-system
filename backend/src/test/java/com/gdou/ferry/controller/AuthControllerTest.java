@@ -189,6 +189,7 @@ class AuthControllerTest {
                 .getAuthentication().getPrincipal();
         assertEquals("hashed-after-change", refreshed.getPassword());
         verify(securityContextRepository).saveContext(any(), eq(request), eq(response));
+        verify(rememberMeServices).loginFail(request, response);
     }
     @AfterEach
     void clearSecurityContext() {
