@@ -405,6 +405,28 @@ class OrderServiceTest {
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         verify(seatRepository, never()).save(any(Seat.class));
     }
+    @Test
+    void 支付时同一身份证在本班次已有有效票则整单拒绝() {
+        Orders order = order(1L, 99L, new BigDecimal("100.00"));
+        order.setExpireAt(FIXED_NOW.plusMinutes(10));
+        Ticket ticket = ticket(10L, 1L, new BigDecimal("100.00"));
+        ticket.setStatus("待支付");
+
+        when(ordersRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(scheduleLock.lock(1L)).thenReturn(schedule(FIXED_NOW.plusHours(5)));
+        when(ticketRepository.findByOrderIdOrderByIdAsc(1L)).thenReturn(java.util.List.of(ticket));
+        // 另一张待支付单已经先拿到班次锁并付掉了：复查必须看得到它的已支付票
+        when(ticketRepository.existsActiveTicket(ticket.getIdCard(), 1L, 0L)).thenReturn(true);
+
+        BizException ex = assertThrows(BizException.class, () -> service.payOrder(1L, passenger));
+
+        assertTrue(ex.getMessage().contains("一人一票"));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        // 必须整单回滚：订单不能置已支付，座位不能置售
+        verify(ordersRepository, never()).markPaid(anyLong(), any());
+        verify(seatRepository, never()).sellByOrder(anyLong(), anyLong());
+    }
+
 
     // ---- PR #8 审阅 P1-1：支付必须先拿班次行锁，并校验班次仍可售 ----
 
