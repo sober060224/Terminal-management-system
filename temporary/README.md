@@ -16,7 +16,12 @@
 REM 1. 起 MySQL(3307) + 后端(8089)；mysqld 依次从 FERRY_MYSQL_HOME / PATH / 常见安装目录找
 start.cmd
 
-REM 2. 另一个窗口：建表 + 造数
+REM 2. 另一个窗口：把 database.sql 导进后端连的那个库，建出 ferry_system（端口用 start.cmd
+REM    打印的 [1/2] MySQL port = 3306/3307；自建实例 root 空密码时去掉 -p）
+mysql -u root -p -P 3307 --default-character-set=utf8mb4 < database.sql
+
+REM 3. 造演示数据 + 跑验收（都读 temporary\ferry-db.port，端口不用手填）
+demo-seed.cmd
 verify\verify-db.cmd
 verify\verify-m3.cmd
 verify\verify-m3-browser.cmd

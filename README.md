@@ -15,6 +15,7 @@
 | `frontend/` | Vue 3 前端 |
 | `PLAN.md` | M0–M6 构建顺序与裁剪清单 |
 | `start.cmd` / `stop.cmd` | Windows 一键启停（后端 8089 + 自建 MySQL 3307） |
+| `demo-seed.cmd` / `demo-seed.sql` | 模块三演示数据（9 天班次 + 临近发船班次 + 预置订单），可重复执行 |
 
 ## 跑起来
 
@@ -23,12 +24,23 @@ Windows 上先设置 `FERRY_REMEMBER_ME_KEY`（系统/用户环境变量，或�
 
 ### 1. 建库
 
-```bash
-mysql -u root -p --default-character-set=utf8mb4 < database.sql
+```cmd
+REM -P 用 start.cmd 打印的 [1/2] MySQL port = 3306 / 3307（见第 2 步）；自建实例 root 无密码时去掉 -p
+mysql -u root -p -P 3307 --default-character-set=utf8mb4 < database.sql
 ```
 必须带 `--default-character-set=utf8mb4`，否则 Windows 下客户端默认 GBK，中文枚举值会写坏。
 ⚠️ `database.sql` 第 5 行是无条件的 `DROP DATABASE IF EXISTS ferry_system;`：导入会**先删掉同名库再重建**，库里已有的数据全部丢失。只想补数据或重跑部分脚本时，先确认目标库不是生产/演示要保留的那个，或先手动备份。
+端口必须和后端连的是同一个库：`start.cmd` 在 3306 已有 MySQL 时复用 3306，否则拉起自建实例 3307，
+并把选中的端口写进 `temporary\ferry-db.port`，`demo-seed.cmd` 和各验收脚本都按这个文件对齐。
+第一次跑 `start.cmd` 时库还没建，后端会启动失败，但 MySQL 会留在后台，导完再跑一次 `start.cmd` 即可。
 
+### 1.1 填充演示数据（模块三答辩用）
+
+```cmd
+demo-seed.cmd
+```
+
+需要 MySQL 已在运行（端口取 `DB_PORT` → `temporary\ferry-db.port` → 3307）。从本机时间起，向后铺 9 天班次（每天 4 条，首日与 `database.sql` 已有的 08:00 班次重合，实际 3 条）、两条“90 分钟内发船”的班次，并预置一张已支付订单（passenger1，2 张票）和一张售票员代售订单（seller1 代售给 passenger2）。可反复执行：常规班次靠唯一键去重，订单靠“班次 + 乘客”判重；价格 155/225 的四条“靶子”班次（两条 90 分钟内发船、两条 9 天后同价）每次都会被整体替换成新的，只有已被订单或票引用时才保留（这时该价格不再插新的），所以反复跑不会一天堆一对。
 ### 2. 起后端（端口 8089）
 
 `start.cmd` 会先探测 3306 / 3307 哪个 MySQL 在跑，必要时拉起工作区自建实例，再起后端。
@@ -44,13 +56,14 @@ mysql -u root -p --default-character-set=utf8mb4 < database.sql
 ```powershell
 $env:FERRY_REMEMBER_ME_KEY = '<稳定随机值>'
 cd backend
-mvnw.cmd -B -o compile
-mvnw.cmd -B -o dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+mvnw.cmd -B compile
+mvnw.cmd -B dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 run.cmd
 ```
 
-`run.cmd` 直接用 `java` 启动（classpath 走 argfile），因为本机 `~/.m2` 里缺 `spring-boot-maven-plugin` 的离线依赖。
-数据库连接读环境变量 `DB_USERNAME`（默认 root）、`DB_PASSWORD`；端口用 `DB_PORT`（默认 3306）。
+`run.cmd` 直接用 `java` 启动（classpath 走 argfile），不经过 `spring-boot-maven-plugin`。
+首次构建需要联网下载依赖（`start.cmd` 与下面的命令都不带 `-o`）；`~/.m2` 已预热后可以自己加回 `-o` 离线跑。
+数据库连接读环境变量 `DB_USERNAME`（默认 root）、`DB_PASSWORD`（自建实例默认空密码，可不设）；端口用 `DB_PORT`（默认 3306，`start.cmd` 探测后会改写并写进 `temporary\ferry-db.port`）。
 Remember Me 使用 `FERRY_REMEMBER_ME_KEY` 作为签名密钥，必须设置稳定值；未设置时后端拒绝启动。
 `stop.cmd` / `stop.ps1` 一键停后端（8089）和自建 MySQL 实例（3307），不碰系统 MySQL80 服务。
 
@@ -69,7 +82,7 @@ Vite 把 `/api` 代理到 `http://localhost:8089`，同源所以 Cookie 和 CSRF
 
 ```bash
 cd frontend && npm run test             # 前端用例，条数以命令输出为准
-cd backend  && mvnw.cmd -B -o test     # 后端用例，条数以命令输出为准（含退票手续费、改签窗口、订单结清判据）
+cd backend  && mvnw.cmd -B test           # 后端用例，条数以命令输出为准（含退票手续费、改签窗口、订单结清判据）
 verify\verify-db.cmd                   # 干净库导入 database.sql 并自检（8表/3视图/2触发器/1存储过程/500座位）
 verify\verify-m0.cmd                   # 端到端接口验收：CSRF/注册/登录/鉴权/登出，全 assert
 verify\verify-m1b.cmd                 # 模块一 B：用户管理、个人中心、改密、最后管理员与会话失效
@@ -84,9 +97,17 @@ python verify\concurrency_m3.py        # 模块三并发演示：50 线程抢同
 python verify\concurrency_cross_schedule_m3.py  # 跨班次并发：一单两票先改签一张，再同时退 A/B 两张，总额必须归零
 ```
 
-脚本要求后端已在 8089 运行、`database.sql` 已导入。浏览器脚本用本机
-Chrome / Edge，没设置 `FERRY_CHROME` 时用 Playwright 自带 Chromium。
+脚本要求后端已在 8089 运行、`database.sql` 已导入，且 `python`（3.8+）在 PATH 上。
+浏览器脚本打的是 8089 上后端托管的构建产物，所以要先 `cd frontend && npm run build`
+（`npm run dev` 只供开发用）；它们用本机 Chrome / Edge，没设置 `FERRY_CHROME` 时用
+Playwright 自带 Chromium，需要先装一次：`cd frontend && npx playwright install chromium`。
 
+两个真实库的集成测试默认不跑（需要 `FERRY_IT_DB=1`、与后端相同的 `DB_PORT` / `DB_PASSWORD` 和已设置的 `FERRY_REMEMBER_ME_KEY`）：
+
+```cmd
+set FERRY_IT_DB=1
+cd backend && mvnw.cmd -B test -Dtest=ConcurrentRefundIT,SeatOwnershipIT
+```
 本地 MySQL 数据目录和所有验收日志/截图都在仓库内的 `temporary/`（见
 `temporary/README.md`），不进版本库；`start.cmd` 与各验收脚本默认就写到这里，
 所以克隆下来跑一遍不会污染仓库外的任何目录。
@@ -98,8 +119,10 @@ Chrome / Edge，没设置 `FERRY_CHROME` 时用 Playwright 自带 Chromium。
 | `FERRY_MYSQL_BIN` | `mysql` 客户端完整路径 | PATH 里的 `mysql` |
 | `FERRY_REMEMBER_ME_KEY` | Remember Me 签名密钥 | 无（必填，部署时使用稳定随机值） |
 | `FERRY_CHROME` | 浏览器可执行文件完整路径 | Playwright 自带 Chromium |
-| `DB_PORT` | MySQL 端口 | 自动探测 3306 / 3307 |
-| `DB_PASSWORD` | MySQL root 密码 | 无（必填） |
+| `DB_PORT` | MySQL 端口 | `start.cmd` 自动探测 3306 / 3307 并写进 `temporary\ferry-db.port`，脚本按 `DB_PORT` → 该文件 → 3307 取值 |
+| `DB_PASSWORD` | MySQL root 密码 | 空（自建实例 `--initialize-insecure`，脚本走 `MYSQL_PWD`，不设也能跑） |
+| `DB_USERNAME` | MySQL 用户名 | `root` |
+| `FERRY_IT_DB` | 设为 `1` 才跑两个真实库集成测试 | 未设（不跑） |
 | `FERRY_BASE` | 后端地址 | `http://localhost:8089` |
 
 ## 演示账号

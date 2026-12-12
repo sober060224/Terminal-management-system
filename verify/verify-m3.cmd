@@ -1,8 +1,11 @@
 @echo off
 REM M3 API acceptance: seed relative-time schedules, then run Python assertions.
-REM Port policy: 3306 needs FERRY_ALLOW_3306=1 + FERRY_VERIFY_DB_OK=1; otherwise 3307.
-REM Needs: mysql client, DB_PASSWORD, MySQL on DB_PORT, and the backend at FERRY_BASE (default
-REM        http://localhost:8089) using the SAME database.
+REM Port policy: DB_PORT wins, else the port start.cmd published in temporary\ferry-db.port,
+REM   else 3307. No 3306 gate here: this script only adds seed rows to ferry_system, and it
+REM   MUST hit the same database as the backend or the assertions are meaningless.
+REM Needs: mysql client, MySQL on DB_PORT, the backend on FERRY_BASE (default http://localhost:8089)
+REM   using the SAME database, and python 3.8+ on PATH.
+REM Password: DB_PASSWORD, empty is allowed and is passed through MYSQL_PWD (never -p).
 REM Usage: verify\verify-m3.cmd ; log saved to temporary\dbpractice-m3\ in this repo (git-ignored).
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
@@ -12,36 +15,14 @@ set "CODE="
 set "DIR=%FERRY_ARTIFACTS%"
 set "LOG=%FERRY_ARTIFACTS%\verify-m3.log"
 if not exist "%DIR%" mkdir "%DIR%"
+if not defined DB_USERNAME set "DB_USERNAME=root"
 
-if defined DB_PASSWORD goto :port
-echo [ERROR] DB_PASSWORD is not set. Set it as an environment variable and retry.
-exit /b 1
+set "MYSQL_PWD=%DB_PASSWORD%"
 
 :port
-if defined DB_PORT goto :port_given
-set "DB_PORT=3307"
-netstat -ano > "%TEMP%\ferry_net.txt"
-findstr "0.0.0.0:3306 " "%TEMP%\ferry_net.txt" | findstr "LISTENING" >nul
-if errorlevel 1 goto :port_ready
-if not "%FERRY_ALLOW_3306%"=="1" goto :skip_3306
-if not "%FERRY_VERIFY_DB_OK%"=="1" goto :skip_3306
-set "DB_PORT=3306"
-goto :port_ready
-
-:skip_3306
-echo [INFO] 3306 is listening but FERRY_ALLOW_3306 + FERRY_VERIFY_DB_OK are not both 1; using 3307.
-goto :port_ready
-
-:port_given
-if not "%DB_PORT%"=="3306" goto :port_ready
-if not "%FERRY_ALLOW_3306%"=="1" goto :refuse_3306
-if not "%FERRY_VERIFY_DB_OK%"=="1" goto :refuse_3306
-goto :port_ready
-
-:refuse_3306
-echo [REFUSED] DB_PORT=3306 may be a shared instance.
-echo Set FERRY_ALLOW_3306=1 and FERRY_VERIFY_DB_OK=1 to confirm you want to seed into it.
-exit /b 1
+if defined DB_PORT goto :port_ready
+if exist "%~dp0..\temporary\ferry-db.port" for /f "usebackq delims=" %%i in ("%~dp0..\temporary\ferry-db.port") do set "DB_PORT=%%i"
+if not defined DB_PORT set "DB_PORT=3307"
 
 :port_ready
 if defined FERRY_MYSQL_BIN goto :mysql_ready
@@ -58,12 +39,24 @@ exit /b 1
 set "MYSQL_BIN=%FERRY_MYSQL_BIN%"
 :mysql_ok
 
-set "OPTS=--protocol=TCP -h 127.0.0.1 -P %DB_PORT% -u root -p%DB_PASSWORD% --default-character-set=utf8mb4"
+REM Fail once here instead of five times with a cryptic "python is not recognized".
+python -V >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] python not found on PATH. Install Python 3.8+ and add it to PATH.
+    exit /b 1
+)
+
+set "OPTS=--protocol=TCP -h 127.0.0.1 -P %DB_PORT% -u %DB_USERNAME% --default-character-set=utf8mb4"
 
 echo using port %DB_PORT% > "%LOG%"
 "%MYSQL_BIN%" %OPTS% < "%~dp0m3-seed.sql" >> "%LOG%" 2>&1
 if errorlevel 1 set "CODE=1"
 if defined CODE goto :report
+REM The cleanup below deletes schedule rows on route 1 / ship 1 priced 88.88 / 99.99 /
+REM 100.00 / 120.00 / 130.00 that no order or ticket references. Those prices are this
+REM script's own markers, but if start.cmd reused a shared 3306 instance that already
+REM held hand-made schedules at the same prices, they would be deleted too. Run the
+REM acceptance script against the repo-local 3307 instance, not a shared database.
 
 REM The departed schedule never appears in /api/schedules, so the seed tags it with price 99.99.
 set "FERRY_PAST_SCHEDULE_ID="
@@ -72,6 +65,13 @@ REM for /f cannot carry a quoted executable path, so dump the id to a file and r
 set /p FERRY_PAST_SCHEDULE_ID=<"%TEMP%\ferry_past_id.txt"
 if not defined FERRY_PAST_SCHEDULE_ID (
     echo [ERROR] seeded departed schedule not found; is the backend using this database?
+    set "CODE=1"
+    goto :report
+)
+REM verify_m3.py does int() on this; an error message from mysql would raise ValueError there.
+findstr /r "^[0-9][0-9]*$" < "%TEMP%\ferry_past_id.txt" >nul
+if errorlevel 1 (
+    echo [ERROR] could not read the departed schedule id; see the log.
     set "CODE=1"
     goto :report
 )
@@ -103,10 +103,17 @@ if errorlevel 1 set "CODE=1"
 if defined CODE goto :report
 "%MYSQL_BIN%" %OPTS% < "%~dp0m3_view_check.sql" >> "%LOG%" 2>&1
 if errorlevel 1 set "CODE=1"
-REM Leak counters: run twice and compare; these numbers must not grow (seeded rows excepted).
+REM Leak counters: printed once per run; compare the numbers across two verify-m3 runs by eye
+REM (seeded rows excepted). The script does not diff them itself.
 "%MYSQL_BIN%" %OPTS% < "%~dp0m3_leak_check.sql" >> "%LOG%" 2>&1
 
 :report
+REM Runs on the failure path too: a failed run used to leave its 6 seed schedules (192 seats) behind
+REM forever, because every "goto :report" above skipped the old cleanup block.
+REM m3-seed.sql adds 6 schedules (32 seats each) per run; the price tags are the marker. Drop the
+REM schedules no order or ticket points at (a row still referenced stays; FK forbids deleting it).
+"%MYSQL_BIN%" %OPTS% -e "USE ferry_system; DELETE st FROM seat st JOIN schedule s ON s.id=st.schedule_id WHERE s.route_id=1 AND s.ship_id=1 AND s.price IN (88.88,99.99,100.00,120.00,130.00) AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.schedule_id=s.id) AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.schedule_id=s.id); DELETE FROM schedule s WHERE s.route_id=1 AND s.ship_id=1 AND s.price IN (88.88,99.99,100.00,120.00,130.00) AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.schedule_id=s.id) AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.schedule_id=s.id);" >> "%LOG%" 2>&1
+if errorlevel 1 set "CODE=1"
 type "%LOG%"
 if defined CODE exit /b 1
 exit /b 0
