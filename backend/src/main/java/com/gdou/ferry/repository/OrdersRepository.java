@@ -88,4 +88,9 @@ public interface OrdersRepository extends JpaRepository<Orders, Long> {
     @Query("select distinct o from Orders o, Ticket t "
             + "where t.orderId = o.id and t.idCard = :idCard order by o.createTime desc, o.id desc")
     List<Orders> findByTicketIdCard(@Param("idCard") String idCard);
+
+    /** 检票联动：订单内已无「已支付」票且至少存在 1 张「已检票/已完成」票时调用。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Orders o set o.status = '已检票' where o.id = :id and o.status = '已支付'")
+    int markCheckedIn(@Param("id") Long id);
 }

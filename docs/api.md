@@ -1,6 +1,6 @@
 # 轮渡码头客运管理系统 API 文档
 
-**版本**: M3 + M1B + 模块二 (2026-11-30)<br>
+**版本**: M3 + M1B + 模块二 + 模块四检票 (2026-12-12)<br>
 **基础路径**: `/api`  
 **认证方式**: Session Cookie (Spring Security)
 
@@ -1399,7 +1399,7 @@ DELETE /api/admin/schedules/{id}
 
 | 模块 | 路径 | 权限 | 状态与说明 |
 |---|---|---|---|
-| 模块四 | `/api/seller/check-ins` | `SELLER` / `ADMIN` | 预留；检票执行与检票记录 |
+| 模块四 | `/api/seller/check-ins` | `SELLER` / `ADMIN` | 已实现；检票选班次、预查、执行、记录分页与统计，详见第 11 节 |
 | 模块四 | `/api/orders/mine` | 已登录 | 已有接口；复用订单 / 船票视图 |
 | 模块五 | `/api/seller/performance` | `SELLER` / `ADMIN` | 预留；仅返回登录人的个人业绩，不接收 `sellerId` |
 | 模块五 | `/api/admin/reports/**` | `ADMIN` | 预留；全站统计和售票员排名 |
@@ -1407,3 +1407,356 @@ DELETE /api/admin/schedules/{id}
 模块四、五的当前用户 ID 只能从登录上下文取得。检票记录以 `check_in.seller_id` 为人员事实，销售业绩以 `orders.seller_id` 为人员事实；通过 `UserReference` 解析姓名，但不根据当前 `user.role` 反推历史身份。`/api/seller/performance` 的 `ADMIN` 调用同样只看登录人本人；管理员查看全站售票员排名使用 `/api/admin/reports/**`。
 
 ---
+
+## 11. 检票乘船管理（模块四）
+
+模块四的 5 个接口统一位于 `/api/seller/check-ins`，权限固定为 `SELLER` / `ADMIN`。检票员身份只从登录态 `LoginUser.getId()` 获取，请求体不得传 `sellerId` 或 `userId`；`POST` 仍受 CSRF 防护。
+
+### 接口总览
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/seller/check-ins/schedules` | 检票可选班次 |
+| `GET` | `/api/seller/check-ins/preview` | 只读预查单票或整单 |
+| `POST` | `/api/seller/check-ins` | 执行单票或整单检票 |
+| `GET` | `/api/seller/check-ins` | 检票记录分页 |
+| `GET` | `/api/seller/check-ins/summary` | 班次检票统计 |
+
+### 检票可选班次
+
+`GET /api/seller/check-ins/schedules`
+
+| 参数 | 位置 | 必填 | 说明 |
+|---|---|---|---|
+| `dateFrom` | query | 否 | 发船日期起日，`yyyy-MM-dd`，含当日 |
+| `dateTo` | query | 否 | 发船日期止日，`yyyy-MM-dd`，含当日 |
+| `status` | query | 否 | `待发布` / `售票中` / `已发船` / `已完成` / `已取消` |
+
+- 日期按半开区间 `[dateFrom 00:00, dateTo 次日 00:00)` 查询；`dateFrom > dateTo` 返回 `400 VALIDATION_ERROR`。
+- 空白 `status` 按未传处理，非法状态返回 `400 VALIDATION_ERROR`。
+- 结果按 `departTime ASC, id ASC` 排序，逻辑删除班次不返回。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": [
+    {
+      "id": 18,
+      "routeId": 3,
+      "shipId": 5,
+      "departTime": "2026-12-12T14:30:00",
+      "arriveTime": "2026-12-12T15:20:00",
+      "price": 88.00,
+      "status": "售票中",
+      "routeName": "海安港-徐闻港",
+      "shipName": "海风号"
+    }
+  ],
+  "code": null
+}
+```
+
+### 只读预查
+
+`GET /api/seller/check-ins/preview`
+
+| 参数 | 位置 | 必填 | 说明 |
+|---|---|---|---|
+| `scheduleId` | query | 是 | 目标班次 ID，必须为正整数 |
+| `ticketId` | query | 二选一 | 单票模式票号，必须为正整数 |
+| `orderId` | query | 二选一 | 整单模式订单号，必须为正整数 |
+
+- `ticketId` 与 `orderId` 必须且只能传一个；同空、同传或非正整数均返回 `400 VALIDATION_ERROR`。
+- 预查只读，不写 `check_in`；班次、船票、订单不存在或订单下无票时返回 `404 NOT_FOUND`。
+- `mode`：单票为 `TICKET`，整单为 `ORDER`。
+- 核验顺序固定为：`已退票` → `未支付`（`待支付` / `已取消`）→ `已检票`（`已检票` / `已完成`）→ `非本次班` → `班次未开售` → `班次已取消` → `已过期` → 可检票。
+- `ticketStatus` 仍是数据库当前票状态；`checkable=true` 时 `failReason` 必为 `null`。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "mode": "ORDER",
+    "schedule": {
+      "id": 18,
+      "routeId": 3,
+      "shipId": 5,
+      "departTime": "2026-12-12T14:30:00",
+      "arriveTime": "2026-12-12T15:20:00",
+      "price": 88.00,
+      "status": "售票中",
+      "routeName": "海安港-徐闻港",
+      "shipName": "海风号"
+    },
+    "orderId": 2601,
+    "orderStatus": "已支付",
+    "totalCount": 2,
+    "checkableCount": 1,
+    "uncheckableCount": 1,
+    "items": [
+      {
+        "ticketId": 9101,
+        "orderId": 2601,
+        "scheduleId": 18,
+        "seatNo": "A1",
+        "passengerName": "张三",
+        "ticketStatus": "已支付",
+        "checkable": true,
+        "failReason": null
+      },
+      {
+        "ticketId": 9102,
+        "orderId": 2601,
+        "scheduleId": 18,
+        "seatNo": "A2",
+        "passengerName": "李四",
+        "ticketStatus": "已退票",
+        "checkable": false,
+        "failReason": "已退票"
+      }
+    ]
+  },
+  "code": null
+}
+```
+
+### 执行检票
+
+`POST /api/seller/check-ins`
+
+请求体：
+
+```json
+{
+  "scheduleId": 18,
+  "ticketId": 9101,
+  "orderId": null,
+  "sellerId": null,
+  "userId": null
+}
+```
+
+- `scheduleId` 必填且为正整数；`ticketId` 与 `orderId` 必须二选一且为正整数。
+- `sellerId`、`userId` 必须为 `null`，否则 Bean Validation 返回 `400 VALIDATION_ERROR`。
+- 写事务按 ADR-0002 使用 `schedule → orders → ticket → seat` 锁顺序；锁前读取只用于定位关联 ID，实际状态在取得锁后重新读取。
+- 单票成功时票状态改为 `已检票`，写入一条 `成功` 记录；真实核验失败返回 HTTP `200`，同时写入 `失败` 记录，不靠异常回滚失败流水。
+- 整单存在至少一张本班次可检票票时，本班次可检票票逐张处理，其余不可检票票返回 `SKIPPED` 且不写 `check_in`；整单零张可检票时，每张票各写一条 `失败` 记录。
+- 订单内已无 `已支付` 票且至少存在一张 `已检票 / 已完成` 票时，订单联动为 `已检票`。
+- `outcome`：`SUCCESS`（成功）、`FAILED`（失败已落库）、`SKIPPED`（整单中跳过且未落库）；`SKIPPED` 的 `checkInId` 与 `checkTime` 为 `null`。
+- 目标班次 `待发布` 或存在 `班次已取消` 核验结果时返回 `409 CONFLICT`，不写检票记录；数据库同票重复成功由 `trg_checkin_unique` 兜底并同样返回 `409 CONFLICT`。
+- 班次、票号、订单不存在或订单无票时返回 `404 NOT_FOUND`，不写 `check_in`。
+- 成功文案：全部成功为 `检票成功`；有成功且有失败/跳过为 `部分检票成功`；无成功为 `检票未通过`。
+
+```json
+{
+  "success": true,
+  "message": "检票成功",
+  "data": {
+    "mode": "TICKET",
+    "schedule": {
+      "id": 18,
+      "routeId": 3,
+      "shipId": 5,
+      "departTime": "2026-12-12T14:30:00",
+      "arriveTime": "2026-12-12T15:20:00",
+      "price": 88.00,
+      "status": "售票中",
+      "routeName": "海安港-徐闻港",
+      "shipName": "海风号"
+    },
+    "orderId": 2601,
+    "orderStatus": "已检票",
+    "successCount": 1,
+    "failedCount": 0,
+    "skippedCount": 0,
+    "seller": {
+      "id": 7,
+      "username": "seller01",
+      "name": "王检票",
+      "role": "SELLER",
+      "status": "ACTIVE"
+    },
+    "items": [
+      {
+        "checkInId": 501,
+        "ticketId": 9101,
+        "orderId": 2601,
+        "scheduleId": 18,
+        "seatNo": "A1",
+        "passengerName": "张三",
+        "ticketStatus": "已检票",
+        "outcome": "SUCCESS",
+        "failReason": null,
+        "checkTime": "2026-12-12T13:55:00"
+      }
+    ]
+  },
+  "code": null
+}
+```
+
+整单部分成功示例：
+
+```json
+{
+  "success": true,
+  "message": "部分检票成功",
+  "data": {
+    "mode": "ORDER",
+    "schedule": {
+      "id": 18,
+      "routeId": 3,
+      "shipId": 5,
+      "departTime": "2026-12-12T14:30:00",
+      "arriveTime": "2026-12-12T15:20:00",
+      "price": 88.00,
+      "status": "售票中",
+      "routeName": "海安港-徐闻港",
+      "shipName": "海风号"
+    },
+    "orderId": 2601,
+    "orderStatus": "已支付",
+    "successCount": 1,
+    "failedCount": 0,
+    "skippedCount": 1,
+    "seller": {
+      "id": 7,
+      "username": "seller01",
+      "name": "王检票",
+      "role": "SELLER",
+      "status": "ACTIVE"
+    },
+    "items": [
+      {
+        "checkInId": 502,
+        "ticketId": 9101,
+        "orderId": 2601,
+        "scheduleId": 18,
+        "seatNo": "A1",
+        "passengerName": "张三",
+        "ticketStatus": "已检票",
+        "outcome": "SUCCESS",
+        "failReason": null,
+        "checkTime": "2026-12-12T13:55:00"
+      },
+      {
+        "checkInId": null,
+        "ticketId": 9102,
+        "orderId": 2601,
+        "scheduleId": 19,
+        "seatNo": "B3",
+        "passengerName": "李四",
+        "ticketStatus": "已支付",
+        "outcome": "SKIPPED",
+        "failReason": "非本次班",
+        "checkTime": null
+      }
+    ]
+  },
+  "code": null
+}
+```
+
+### 检票记录分页
+
+`GET /api/seller/check-ins`
+
+| 参数 | 位置 | 必填 | 说明 |
+|---|---|---|---|
+| `scheduleId` | query | 是 | 目标班次 ID，必须为正整数 |
+| `status` | query | 否 | `成功` / `失败` |
+| `page` | query | 否 | 页码从 1 开始，默认 1 |
+| `size` | query | 否 | 每页 1–100 条，默认 10 |
+
+- 班次不存在返回 `404 NOT_FOUND`；非法状态、页码或页大小返回 `400 VALIDATION_ERROR`。
+- 班次过滤关联 `ticket.schedule_id`，分页与计数在数据库完成，固定按 `checkTime DESC, id DESC` 排序。
+- 受 `check_in` 表无 `schedule_id` 列限制，`非本次班` 失败记录归档在船票所属班次（`ticket.schedule_id`）的记录列表中，而非扫码当下选中的目标班次。
+- `seller` 来自只读用户目录，包含已禁用账号，只暴露 `id / username / name / role / status`。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "total": 1,
+    "page": 1,
+    "size": 10,
+    "items": [
+      {
+        "id": 501,
+        "ticketId": 9101,
+        "orderId": 2601,
+        "scheduleId": 18,
+        "seatNo": "A1",
+        "passengerName": "张三",
+        "status": "成功",
+        "failReason": null,
+        "checkTime": "2026-12-12T13:55:00",
+        "seller": {
+          "id": 7,
+          "username": "seller01",
+          "name": "王检票",
+          "role": "SELLER",
+          "status": "ACTIVE"
+        }
+      }
+    ]
+  },
+  "code": null
+}
+```
+
+### 班次检票统计
+
+`GET /api/seller/check-ins/summary?scheduleId=18`
+
+- 班次不存在返回 `404 NOT_FOUND`，班次 ID 非正整数返回 `400 VALIDATION_ERROR`。
+- `checkedInCount` 统计 `已检票 / 已完成` 票数；`uncheckedCount` 统计 `已支付` 票数。
+- `totalSold = checkedInCount + uncheckedCount`，三个数字在同一口径下自洽。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "schedule": {
+      "id": 18,
+      "routeId": 3,
+      "shipId": 5,
+      "departTime": "2026-12-12T14:30:00",
+      "arriveTime": "2026-12-12T15:20:00",
+      "price": 88.00,
+      "status": "售票中",
+      "routeName": "海安港-徐闻港",
+      "shipName": "海风号"
+    },
+    "totalSold": 120,
+    "checkedInCount": 86,
+    "uncheckedCount": 34
+  },
+  "code": null
+}
+```
+
+### 错误响应
+
+鉴权、参数、资源不存在和冲突统一使用第 1 节的 `Result` 结构：
+
+| HTTP | `code` | 典型场景 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 日期倒置、非法状态、标靶二选一不成立、分页越界、伪造 `sellerId` / `userId` |
+| `401` | `NOT_LOGGED_IN` | 未登录或会话失效 |
+| `403` | `FORBIDDEN` | 非 `SELLER` / `ADMIN`，或 POST 缺少 CSRF Token |
+| `404` | `NOT_FOUND` | 班次、船票、订单不存在，或订单下无船票 |
+| `409` | `CONFLICT` | 待发布班次、已取消班次中的可检票票、重复成功检票 |
+
+```json
+{
+  "success": false,
+  "message": "该票已成功检票，不能重复检票",
+  "data": null,
+  "code": "CONFLICT"
+}
+```
