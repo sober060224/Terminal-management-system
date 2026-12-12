@@ -26,6 +26,7 @@ import com.gdou.ferry.repository.ScheduleRepository;
 import com.gdou.ferry.repository.SeatRepository;
 import com.gdou.ferry.repository.ShipRepository;
 import com.gdou.ferry.repository.TicketRepository;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -34,6 +35,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -76,6 +79,7 @@ class CheckInServiceTest {
     private CheckInRepository checkInRepository;
     private ScheduleLock scheduleLock;
     private UserDirectoryService userDirectoryService;
+    private EntityManager entityManager;
     private CheckInService service;
 
     @BeforeEach
@@ -89,6 +93,7 @@ class CheckInServiceTest {
         checkInRepository = mock(CheckInRepository.class);
         scheduleLock = mock(ScheduleLock.class);
         userDirectoryService = mock(UserDirectoryService.class);
+        entityManager = mock(EntityManager.class);
         service = new CheckInService(
                 scheduleRepository,
                 routeRepository,
@@ -99,7 +104,8 @@ class CheckInServiceTest {
                 checkInRepository,
                 scheduleLock,
                 userDirectoryService,
-                CLOCK);
+                CLOCK,
+                entityManager);
         when(routeRepository.findAllById(any())).thenReturn(List.of());
         when(shipRepository.findAllById(any())).thenReturn(List.of());
         when(seatRepository.findAllById(any())).thenReturn(List.of());
@@ -201,11 +207,10 @@ class CheckInServiceTest {
         assertNotFound(() -> service.submit(ticketForm, seller));
 
         CheckInForms.SubmitRequest orderForm = new CheckInForms.SubmitRequest(1L, null, 20L, null, null);
-        when(ordersRepository.findById(20L)).thenReturn(Optional.empty());
+        when(ordersRepository.existsById(20L)).thenReturn(false);
         assertNotFound(() -> service.submit(orderForm, seller));
 
-        Orders order = order(20L, 1L, "已支付");
-        when(ordersRepository.findById(20L)).thenReturn(Optional.of(order));
+        when(ordersRepository.existsById(20L)).thenReturn(true);
         when(ticketRepository.findByOrderIdOrderByIdAsc(20L)).thenReturn(List.of());
         assertNotFound(() -> service.submit(orderForm, seller));
 
@@ -257,7 +262,8 @@ class CheckInServiceTest {
                 new CheckInForms.SubmitRequest(1L, 10L, null, null, null),
                 loginUser(900L, Role.SELLER));
 
-        InOrder orderOfCalls = inOrder(scheduleLock, ordersRepository);
+        InOrder orderOfCalls = inOrder(entityManager, scheduleLock, ordersRepository);
+        orderOfCalls.verify(entityManager).clear();
         orderOfCalls.verify(scheduleLock).lockAll(any(Long[].class));
         orderOfCalls.verify(ordersRepository).findByIdForUpdate(20L);
         ArgumentCaptor<CheckIn> captor = ArgumentCaptor.forClass(CheckIn.class);
@@ -355,8 +361,7 @@ class CheckInServiceTest {
         Ticket first = ticket(10L, 20L, 1L, "已支付");
         Ticket second = ticket(11L, 20L, 1L, "已支付");
         Orders order = order(20L, 1L, "已支付");
-        when(ordersRepository.findById(20L)).thenReturn(
-                Optional.of(order), Optional.of(order(20L, 1L, "已检票")));
+        when(ordersRepository.existsById(20L)).thenReturn(true);
         when(scheduleRepository.existsById(1L)).thenReturn(true);
         when(ticketRepository.findByOrderIdOrderByIdAsc(20L)).thenReturn(List.of(first, second));
         when(scheduleLock.lockAll(any(Long[].class))).thenReturn(Map.of(1L, target));
@@ -366,6 +371,7 @@ class CheckInServiceTest {
         when(ticketRepository.countByOrderIdAndStatusIn(20L, List.of("已支付"))).thenReturn(0L);
         when(ticketRepository.countByOrderIdAndStatusIn(20L, List.of("已检票", "已完成"))).thenReturn(2L);
         when(ordersRepository.markCheckedIn(20L)).thenReturn(1);
+        when(ordersRepository.findById(20L)).thenReturn(Optional.of(order(20L, 1L, "已检票")));
 
         CheckInViews.SubmitView view = service.submit(
                 new CheckInForms.SubmitRequest(1L, null, 20L, null, null),
@@ -390,7 +396,7 @@ class CheckInServiceTest {
         Ticket refunded = ticket(11L, 20L, 2L, "已退票");
         Ticket otherSchedule = ticket(12L, 20L, 3L, "已支付");
         Orders order = order(20L, 1L, "已支付");
-        when(ordersRepository.findById(20L)).thenReturn(Optional.of(order));
+        when(ordersRepository.existsById(20L)).thenReturn(true);
         when(scheduleRepository.existsById(1L)).thenReturn(true);
         when(scheduleRepository.existsById(2L)).thenReturn(true);
         when(scheduleRepository.existsById(3L)).thenReturn(true);
@@ -428,7 +434,7 @@ class CheckInServiceTest {
         Ticket refunded = ticket(10L, 20L, 1L, "已退票");
         Ticket otherSchedule = ticket(11L, 20L, 2L, "已支付");
         Orders order = order(20L, 1L, "已支付");
-        when(ordersRepository.findById(20L)).thenReturn(Optional.of(order));
+        when(ordersRepository.existsById(20L)).thenReturn(true);
         when(scheduleRepository.existsById(1L)).thenReturn(true);
         when(scheduleRepository.existsById(2L)).thenReturn(true);
         when(ticketRepository.findByOrderIdOrderByIdAsc(20L)).thenReturn(List.of(refunded, otherSchedule));
@@ -572,6 +578,39 @@ class CheckInServiceTest {
         assertTrue(preview.items().getFirst().checkable());
         assertEquals("已退票", preview.items().get(1).failReason());
         verify(checkInRepository, never()).saveAndFlush(any(CheckIn.class));
+    }
+
+    @Test
+    void 提交事务使用读已提交隔离级别() throws Exception {
+        var method = CheckInService.class.getMethod(
+                "submit", CheckInForms.SubmitRequest.class, LoginUser.class);
+        Transactional transactional = method.getAnnotation(Transactional.class);
+
+        assertTrue(transactional != null);
+        assertEquals(Isolation.READ_COMMITTED, transactional.isolation());
+    }
+
+    @Test
+    void 整单同属同一非目标班次只查询班次存在性一次() {
+        Schedule target = schedule(1L, "售票中", FIXED_NOW.plusHours(2));
+        Ticket first = ticket(10L, 20L, 99L, "已支付");
+        Ticket second = ticket(11L, 20L, 99L, "已支付");
+        Orders order = order(20L, 1L, "已支付");
+        when(scheduleRepository.existsById(1L)).thenReturn(true);
+        when(scheduleRepository.existsById(99L)).thenReturn(true);
+        when(ordersRepository.existsById(20L)).thenReturn(true);
+        when(ticketRepository.findByOrderIdOrderByIdAsc(20L)).thenReturn(List.of(first, second));
+        when(scheduleLock.lockAll(any(Long[].class))).thenReturn(Map.of(1L, target));
+        when(ordersRepository.findByIdForUpdate(20L)).thenReturn(Optional.of(order));
+        mockCheckInIds(760L);
+
+        CheckInViews.SubmitView view = service.submit(
+                new CheckInForms.SubmitRequest(1L, null, 20L, null, null),
+                loginUser(900L, Role.SELLER));
+
+        assertEquals(0, view.successCount());
+        assertEquals(2, view.failedCount());
+        verify(scheduleRepository, org.mockito.Mockito.times(1)).existsById(99L);
     }
 
     private void assertSingleFailure(String ticketStatus,

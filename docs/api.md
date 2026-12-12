@@ -1645,12 +1645,12 @@ DELETE /api/admin/schedules/{id}
         "checkInId": null,
         "ticketId": 9102,
         "orderId": 2601,
-        "scheduleId": 18,
-        "seatNo": "A2",
+        "scheduleId": 19,
+        "seatNo": "B3",
         "passengerName": "李四",
-        "ticketStatus": "已退票",
+        "ticketStatus": "已支付",
         "outcome": "SKIPPED",
-        "failReason": "已退票",
+        "failReason": "非本次班",
         "checkTime": null
       }
     ]
@@ -1672,6 +1672,7 @@ DELETE /api/admin/schedules/{id}
 
 - 班次不存在返回 `404 NOT_FOUND`；非法状态、页码或页大小返回 `400 VALIDATION_ERROR`。
 - 班次过滤关联 `ticket.schedule_id`，分页与计数在数据库完成，固定按 `checkTime DESC, id DESC` 排序。
+- 受 `check_in` 表无 `schedule_id` 列限制，`非本次班` 失败记录归档在船票所属班次（`ticket.schedule_id`）的记录列表中，而非扫码当下选中的目标班次。
 - `seller` 来自只读用户目录，包含已禁用账号，只暴露 `id / username / name / role / status`。
 
 ```json

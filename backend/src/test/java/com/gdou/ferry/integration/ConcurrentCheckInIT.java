@@ -53,6 +53,7 @@ class ConcurrentCheckInIT {
     private Long scheduleId;
     private Long orderId;
     private Long ticketId;
+    private String sellerUsername;
 
     @AfterEach
     void cleanup() {
@@ -76,6 +77,13 @@ class ConcurrentCheckInIT {
         if (userId != null) {
             jdbc.update("delete from user where id = ?", userId);
         }
+        ticketId = null;
+        orderId = null;
+        scheduleId = null;
+        routeId = null;
+        shipId = null;
+        userId = null;
+        sellerUsername = null;
     }
 
     @Test
@@ -107,7 +115,8 @@ class ConcurrentCheckInIT {
                     results.stream().filter(view -> view.failedCount() == 1).count());
             assertTrue(results.stream()
                     .filter(view -> view.failedCount() == 1)
-                    .allMatch(view -> "已检票".equals(view.items().getFirst().failReason())));
+                    .allMatch(view -> "已检票".equals(view.items().getFirst().failReason())
+                            && "已检票".equals(view.items().getFirst().ticketStatus())));
         } finally {
             executor.shutdownNow();
         }
@@ -143,8 +152,9 @@ class ConcurrentCheckInIT {
     }
 
     private void preparePaidTicket() {
-        String tag = String.valueOf(System.nanoTime());
-        String username = "it-checkin-" + tag;
+        String tag = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String username = "it-chk-" + tag;
+        sellerUsername = username;
         jdbc.update("insert into user (username, password, role, name, phone, id_card, status) "
                         + "values (?, 'x', 'SELLER', 'IT检票员', ?, ?, 'ACTIVE')",
                 username, phone(), idCard(1));
@@ -194,7 +204,7 @@ class ConcurrentCheckInIT {
     private LoginUser loginUser() {
         User user = new User();
         user.setId(userId);
-        user.setUsername("it-checkin-" + userId);
+        user.setUsername(sellerUsername == null ? "it-chk-" + userId : sellerUsername);
         user.setPassword("x");
         user.setRole(Role.SELLER);
         user.setStatus(UserStatus.ACTIVE);

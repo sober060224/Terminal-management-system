@@ -23,12 +23,14 @@ import com.gdou.ferry.repository.ScheduleRepository;
 import com.gdou.ferry.repository.SeatRepository;
 import com.gdou.ferry.repository.ShipRepository;
 import com.gdou.ferry.repository.TicketRepository;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
@@ -71,6 +73,7 @@ public class CheckInService {
     private final ScheduleLock scheduleLock;
     private final UserDirectoryService userDirectoryService;
     private final Clock clock;
+    private final EntityManager entityManager;
 
     public CheckInService(ScheduleRepository scheduleRepository,
                           RouteRepository routeRepository,
@@ -81,7 +84,8 @@ public class CheckInService {
                           CheckInRepository checkInRepository,
                           ScheduleLock scheduleLock,
                           UserDirectoryService userDirectoryService,
-                          Clock clock) {
+                          Clock clock,
+                          EntityManager entityManager) {
         this.scheduleRepository = scheduleRepository;
         this.routeRepository = routeRepository;
         this.shipRepository = shipRepository;
@@ -92,6 +96,7 @@ public class CheckInService {
         this.scheduleLock = scheduleLock;
         this.userDirectoryService = userDirectoryService;
         this.clock = clock;
+        this.entityManager = entityManager;
     }
 
     @Transactional(readOnly = true)
@@ -128,7 +133,7 @@ public class CheckInService {
         return buildPreview(MODE_ORDER, targetSchedule, order, tickets);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CheckInViews.SubmitView submit(CheckInForms.SubmitRequest form, LoginUser loginUser) {
         if (loginUser == null || loginUser.getId() == null) {
             throw new BizException("请先登录", HttpStatus.UNAUTHORIZED, ErrorCodes.NOT_LOGGED_IN);
@@ -151,8 +156,9 @@ public class CheckInService {
             resolvedOrderId = ticket.getOrderId();
             ticketsBeforeLock = List.of(ticket);
         } else {
-            ordersRepository.findById(orderId)
-                    .orElseThrow(() -> notFound("订单不存在"));
+            if (!ordersRepository.existsById(orderId)) {
+                throw notFound("订单不存在");
+            }
             ticketsBeforeLock = ticketRepository.findByOrderIdOrderByIdAsc(orderId);
             if (ticketsBeforeLock.isEmpty()) {
                 throw notFound("订单下无船票记录");
@@ -162,14 +168,22 @@ public class CheckInService {
 
         Set<Long> scheduleIdsToLock = new TreeSet<>();
         scheduleIdsToLock.add(scheduleId);
+        Set<Long> checkedOtherSchedules = new HashSet<>();
         for (Ticket ticket : ticketsBeforeLock) {
             Long ticketScheduleId = ticket.getScheduleId();
-            if (ticketScheduleId != null
-                    && (ticketScheduleId.equals(scheduleId) || scheduleRepository.existsById(ticketScheduleId))) {
+            if (ticketScheduleId == null) {
+                continue;
+            }
+            if (ticketScheduleId.equals(scheduleId)) {
+                scheduleIdsToLock.add(ticketScheduleId);
+            } else if (checkedOtherSchedules.add(ticketScheduleId)
+                    && scheduleRepository.existsById(ticketScheduleId)) {
                 scheduleIdsToLock.add(ticketScheduleId);
             }
         }
 
+        // 清空锁前 ID 定位阶段写入的 Hibernate 一级缓存，配合 READ_COMMITTED 确保锁后全部重读最新已提交行
+        entityManager.clear();
         Map<Long, Schedule> lockedSchedules =
                 scheduleLock.lockAll(scheduleIdsToLock.toArray(Long[]::new));
         Schedule targetSchedule = lockedSchedules.get(scheduleId);
@@ -231,7 +245,7 @@ public class CheckInService {
                     } else {
                         failedCount++;
                     }
-                } else if (MODE_ORDER.equals(modeOf(ticketId))) {
+                } else {
                     skippedCount++;
                     items.add(new CheckInViews.SubmitItemView(
                             null,
@@ -244,11 +258,6 @@ public class CheckInService {
                             "SKIPPED",
                             item.failReason(),
                             null));
-                } else {
-                    CheckInViews.SubmitItemView failure = storeFailure(
-                            snapshot, seatNo, snapshot.status(), item.failReason(), now, sellerId);
-                    items.add(failure);
-                    failedCount++;
                 }
             }
         } else {
