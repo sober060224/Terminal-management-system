@@ -71,7 +71,7 @@ WHERE TIMESTAMP(DATE_ADD(CURDATE(), INTERVAL d DAY), '13:00:00') > NOW()
 -- 任意时刻都有一条 60 分钟内发船的班次可买，答辩当天不用再跑。
 --
 -- 同船同时段不冲突（需求 2.3-1）：后端 AdminScheduleService 用
---   NOT (arrive <= depart AND depart >= arrive) 判定半开区间 [depart, arrive) 是否相交，
+--   NOT (arrive <= depart OR depart >= arrive) 判定半开区间 [depart, arrive) 是否相交，
 -- uk_ship_depart 只拦得住「完全同一时刻」。航线 1 航程 120 分钟，一艘船连发两班必然重叠，
 -- 所以同一钟点只插一班，船按轮转起点依次尝试，每条都带重叠守卫；一条 INSERT 内部的
 -- NOT EXISTS 看不到同批插入的其他行，所以这里用存储过程逐行插，守卫才真正生效。
@@ -127,16 +127,19 @@ BEGIN
                     END IF;
                     SET v_ship = v_ship + 1;
                     IF v_ship > 3 THEN SET v_ship = 1; END IF;
-                    IF v_ship = v_rot THEN
-                        -- 三艘船都试过一轮仍无空档：这一钟点留空（v_inserted 置 2 跳出）
+                    IF v_inserted = 0 AND v_ship = v_rot THEN
+                        -- 三艘船都试过一轮仍无空档：这一钟点留空（v_inserted 置 2 跳出）。
+                        -- 必须带 v_inserted = 0：轮转到第 3 艘船才插成功时 v_ship 已回绕到 v_rot，
+                        -- 不加这个条件会把「插成功」误判成「试完一轮」。
                         SET v_inserted = 2;
                     END IF;
                 END WHILE;
                 SET v_rot = v_rot + 1;
                 IF v_rot > 3 THEN SET v_rot = 1; END IF;
 
-                -- 广州-澳门（90 分钟）：只有船 3 还没被航线 1 占用时才补靶子，
-                -- 否则航线 1 会缺钟点（需求 2.3-1 的重叠约束下，三艘船不够两条航线都每小时发船）。
+                -- 广州-澳门（90 分钟）：只有三艘船都排不进航线 1（v_inserted = 2）、且船 3 在这个钟点
+                -- 前 90 分钟恰好空着时才补一条靶子；船 1 或船 2 接下航线 1 时（v_inserted = 1），即便船 3
+                -- 全空也不补。三艘船在重叠约束下不够两条航线都每小时发船，所以绝大多数整点只有航线 1。
                 IF v_inserted = 2 AND NOT EXISTS (SELECT 1 FROM schedule ex
                                WHERE ex.ship_id = 3
                                  AND NOT (ex.arrive_time <= v_dep
