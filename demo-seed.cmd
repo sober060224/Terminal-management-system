@@ -1,5 +1,5 @@
 @echo off
-REM Seed module-3 demo data into the database the backend actually uses.
+REM Seed demo data into the database the backend actually uses.
 REM Run while MySQL is up (start.cmd starts it). Re-runnable: no duplicate rows.
 REM Port: DB_PORT, else the port start.cmd published in temporary\ferry-db.port, else 3307.
 REM Password goes through MYSQL_PWD, never -p: an empty password would turn a bare -p into a
@@ -19,7 +19,7 @@ if not defined MYSQL_BIN for /f "delims=" %%i in ('where mysql 2^>nul') do set "
 if not defined MYSQL_BIN goto :nomysql
 "%MYSQL_BIN%" --protocol=TCP -h127.0.0.1 -P%DB_PORT% -u%DB_USERNAME% --default-character-set=utf8mb4 < "%~dp0demo-seed.sql"
 if errorlevel 1 goto :fail
-echo [OK] module-3 demo data seeded on port %DB_PORT%. Open http://localhost:8089/
+echo [OK] demo data seeded on port %DB_PORT%. Open http://localhost:8089/
 goto :end
 :nomysql
 echo [ERROR] mysql client not found. Set FERRY_MYSQL_BIN or add MySQL bin to PATH.
