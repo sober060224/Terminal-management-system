@@ -89,6 +89,7 @@ Vite 把 `/api` 代理到 `http://localhost:8089`，同源所以 Cookie 和 CSRF
 cd frontend && npm run test             # 前端用例，条数以命令输出为准
 cd backend  && mvnw.cmd -B test           # 后端用例，条数以命令输出为准（含退票手续费、改签窗口、订单结清判据）
 verify\verify-db.cmd                   # 干净库导入 database.sql 并自检（8表/3视图/2触发器/1存储过程/500座位）
+seed\reset-demo-db.cmd                 # 把演示库重置回「database.sql + 演示数据」的干净基线（演示前用）
 verify\verify-m0.cmd                   # 端到端接口验收：CSRF/注册/登录/鉴权/登出，全 assert
 verify\verify-m1b.cmd                 # 用户管理、个人中心、改密、最后管理员与会话失效
 verify\verify-m1b-browser.cmd         # 真实浏览器：管理员用户管理与三端个人中心
