@@ -55,5 +55,10 @@ REM The browser script refunds one ticket and rebooks the other, so the database
 REM keeps one valid ticket plus two test accounts. Running the suite twice would
 REM make the leak counters grow, so clean up right after (P2-7).
 python "%~dp0m3_fixture.py" --cleanup "%FIXTURE%" >> "%LOG%" 2>&1
-if errorlevel 1 echo [WARN] fixture cleanup failed, see %LOG%
+if errorlevel 1 goto :cleanup_failed
+exit /b %CODE%
+:cleanup_failed
+echo [ERROR] fixture cleanup failed, see %LOG%
+REM Leave an already non-zero CODE alone: the browser run failed for its own reason.
+if "%CODE%"=="0" set "CODE=1"
 exit /b %CODE%
