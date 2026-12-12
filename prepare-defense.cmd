@@ -377,7 +377,7 @@ REM ---------------------------------------------------------------- 第 7 步
 :step7
 echo.
 echo ---------- 第 7 步 / 共 8 步：检查演示数据播种脚本 ----------
-set "SEEDER=D:\AAA_Software\Code\Code\temporary\defense-seed\defense-seed.ps1"
+set "SEEDER=%~dp0seed\defense-seed.ps1"
 if exist "%SEEDER%" (
   echo   找到了播种脚本：%SEEDER%
   echo   提醒：它会写数据，而且需要你指定演示开始的时间，本脚本不会替你运行它。
