@@ -135,7 +135,9 @@ goto :end
 :nowait
 echo [ERROR] MySQL on port 3307 did not start listening within 30s.
 echo Check the error log (%MYSQL_ERR_LOG%) and the data dir above:
-powershell -NoProfile -Command "Get-Content -LiteralPath '%MYSQL_ERR_LOG%' -Tail 15" 2>nul
+REM Read the path from the environment, not from a quoted literal: a data dir containing a
+REM single quote would otherwise terminate the PowerShell string early.
+powershell -NoProfile -Command "Get-Content -LiteralPath $env:MYSQL_ERR_LOG -Tail 15" 2>nul
 set "CODE=1"
 goto :end
 
