@@ -79,4 +79,12 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
     @Query("select count(t) > 0 from Ticket t where t.scheduleId = :scheduleId "
             + "and t.status in ('已支付', '已检票', '已完成')")
     boolean existsActiveTicketBySchedule(@Param("scheduleId") Long scheduleId);
+
+    /** 检票落状态：只有仍是「已支付」的票能置为「已检票」，重复检票返回 0 行。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Ticket t set t.status = '已检票' where t.id = :id and t.status = '已支付'")
+    int markCheckedIn(@Param("id") Long id);
+
+    /** 检票统计用：统计某班次处于给定状态集合的票数。 */
+    long countByScheduleIdAndStatusIn(Long scheduleId, Collection<String> statuses);
 }
