@@ -175,12 +175,28 @@ public class OrderService {
             throw new BizException("班次已发船，无法支付", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
 
+        List<Ticket> tickets = ticketRepository.findByOrderIdOrderByIdAsc(orderId);
+        // 一人一票兜底：下单判重只看有效票（已支付/已检票/已完成），所以同一身份证可以在
+        // 同一班次并存两张待支付单；这里在**班次行锁内**复查，先拿到锁的那单把票翻成已支付后，
+        // 后拿到锁的那单必然查得到它、整单拒绝。READ_COMMITTED + 锁后查询读的是已提交数据，
+        // 不是事务开头的旧快照（见类注释），所以复查与并发支付之间是原子的。
+        // 本单自己的票此刻还是待支付，不在有效票口径里，不会自己拦自己。
+        for (Ticket ticket : tickets) {
+            if (!"待支付".equals(ticket.getStatus())) {
+                continue;
+            }
+            if (ticketRepository.existsActiveTicket(ticket.getIdCard(), ticket.getScheduleId(), 0L)) {
+                throw new BizException("乘船人已购买本班次船票（一人一票）",
+                        HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+            }
+        }
+
         // 不持订单行锁，靠条件更新判定状态：并发支付、取消、超时清理只有一方能改到行
         if (ordersRepository.markPaid(orderId, now) == 0) {
             throw new BizException("订单状态不允许支付", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }
 
-        for (Ticket ticket : ticketRepository.findByOrderIdOrderByIdAsc(orderId)) {
+        for (Ticket ticket : tickets) {
             if (!"待支付".equals(ticket.getStatus())) {
                 continue;
             }

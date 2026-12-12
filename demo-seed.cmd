@@ -10,9 +10,10 @@ if not defined DB_PORT if exist "%~dp0temporary\ferry-db.port" for /f "usebackq 
 if not defined DB_PORT set "DB_PORT=3307"
 if not defined DB_USERNAME set "DB_USERNAME=root"
 set "MYSQL_PWD=%DB_PASSWORD%"
-REM Same variable name as README.md and the verify\*.cmd scripts: FERRY_MYSQL_BIN wins,
-REM MYSQL_BIN is only kept for backwards compatibility.
-if not defined MYSQL_BIN if defined FERRY_MYSQL_BIN set "MYSQL_BIN=%FERRY_MYSQL_BIN%"
+REM Same variable name as README.md and the verify\*.cmd scripts: FERRY_MYSQL_BIN wins and
+REM overrides any MYSQL_BIN left over from an earlier session, which is only kept for
+REM backwards compatibility (an explicit MYSQL_BIN is still used when FERRY_MYSQL_BIN is unset).
+if defined FERRY_MYSQL_BIN set "MYSQL_BIN=%FERRY_MYSQL_BIN%"
 if not defined MYSQL_BIN for /f "delims=" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0mysql-bin.ps1" client 2^>nul') do set "MYSQL_BIN=%%i"
 if not defined MYSQL_BIN for /f "delims=" %%i in ('where mysql 2^>nul') do set "MYSQL_BIN=%%i"
 if not defined MYSQL_BIN goto :nomysql
