@@ -12,6 +12,8 @@ describe('navigation', () => {
             { path: '/admin/schedules', title: '班次管理', icon: 'Calendar' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
+            { path: '/seller/check-in', title: '检票核验', icon: 'CircleCheck' },
+            { path: '/seller/check-ins', title: '检票记录', icon: 'Tickets' },
             { path: '/', title: '查询班次', icon: 'Van' },
             { path: '/admin/presets', title: '常用乘客', icon: 'Avatar' }
         ])
@@ -21,6 +23,8 @@ describe('navigation', () => {
         expect(withoutRoles(navigationFor('SELLER'))).toEqual([
             { path: '/seller/sell', title: '代售开票', icon: 'CirclePlus' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
+            { path: '/seller/check-in', title: '检票核验', icon: 'CircleCheck' },
+            { path: '/seller/check-ins', title: '检票记录', icon: 'Tickets' },
             { path: '/seller/presets', title: '常用乘客', icon: 'Avatar' }
         ])
     })
