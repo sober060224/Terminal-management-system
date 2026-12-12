@@ -613,6 +613,103 @@ class CheckInServiceTest {
         verify(scheduleRepository, org.mockito.Mockito.times(1)).existsById(99L);
     }
 
+    @Test
+    void 待发布班次面对已退票或非本次班按预查原因落库失败() {
+        Schedule pending = schedule(1L, "待发布", FIXED_NOW.plusHours(2));
+        Ticket refunded = ticket(10L, 20L, 1L, "已退票");
+        Orders order1 = order(20L, 1L, "已支付");
+        Ticket otherSchedule = ticket(11L, 21L, 2L, "已支付");
+        Orders order2 = order(21L, 2L, "已支付");
+        when(scheduleRepository.findById(1L)).thenReturn(Optional.of(pending));
+        when(ordersRepository.findById(20L)).thenReturn(Optional.of(order1));
+        when(ordersRepository.findById(21L)).thenReturn(Optional.of(order2));
+        stubSingleLock(pending, refunded, order1);
+        stubSingleLock(pending, otherSchedule, order2);
+        mockCheckInIds(780L);
+
+        CheckInViews.PreviewView refundedPreview = service.preview(1L, 10L, null);
+        assertFalse(refundedPreview.items().getFirst().checkable());
+        assertEquals("已退票", refundedPreview.items().getFirst().failReason());
+
+        CheckInViews.SubmitView refundedSubmit = service.submit(
+                new CheckInForms.SubmitRequest(1L, 10L, null, null, null),
+                loginUser(900L, Role.SELLER));
+        assertEquals(0, refundedSubmit.successCount());
+        assertEquals(1, refundedSubmit.failedCount());
+        assertEquals("FAILED", refundedSubmit.items().getFirst().outcome());
+        assertEquals("已退票", refundedSubmit.items().getFirst().failReason());
+
+        CheckInViews.PreviewView otherPreview = service.preview(1L, 11L, null);
+        assertFalse(otherPreview.items().getFirst().checkable());
+        assertEquals("非本次班", otherPreview.items().getFirst().failReason());
+
+        CheckInViews.SubmitView otherSubmit = service.submit(
+                new CheckInForms.SubmitRequest(1L, 11L, null, null, null),
+                loginUser(900L, Role.SELLER));
+        assertEquals(0, otherSubmit.successCount());
+        assertEquals(1, otherSubmit.failedCount());
+        assertEquals("FAILED", otherSubmit.items().getFirst().outcome());
+        assertEquals("非本次班", otherSubmit.items().getFirst().failReason());
+
+        ArgumentCaptor<CheckIn> captor = ArgumentCaptor.forClass(CheckIn.class);
+        verify(checkInRepository, org.mockito.Mockito.times(2)).saveAndFlush(captor.capture());
+        assertEquals("失败", captor.getAllValues().get(0).getStatus());
+        assertEquals("已退票", captor.getAllValues().get(0).getFailReason());
+        assertEquals("失败", captor.getAllValues().get(1).getStatus());
+        assertEquals("非本次班", captor.getAllValues().get(1).getFailReason());
+    }
+
+    @Test
+    void 提交检票时间截断至整秒与数据库精度一致() {
+        LocalDateTime nowWithNanos = LocalDateTime.of(2026, 12, 12, 12, 0, 15, 789_000_000);
+        LocalDateTime expectedTruncated = LocalDateTime.of(2026, 12, 12, 12, 0, 15);
+        Clock nanoClock = Clock.fixed(nowWithNanos.atZone(ZONE).toInstant(), ZONE);
+        CheckInService nanoService = new CheckInService(
+                scheduleRepository,
+                routeRepository,
+                shipRepository,
+                seatRepository,
+                ordersRepository,
+                ticketRepository,
+                checkInRepository,
+                scheduleLock,
+                userDirectoryService,
+                nanoClock,
+                entityManager);
+
+        Schedule target = schedule(1L, "售票中", expectedTruncated.plusHours(2));
+        Ticket paid = ticket(10L, 20L, 1L, "已支付");
+        Orders order1 = order(20L, 1L, "已支付");
+        stubSingleLock(target, paid, order1);
+        when(ticketRepository.markCheckedIn(10L)).thenReturn(1);
+        mockCheckInIds(790L);
+        when(ticketRepository.countByOrderIdAndStatusIn(20L, List.of("已支付"))).thenReturn(0L);
+        when(ticketRepository.countByOrderIdAndStatusIn(20L, List.of("已检票", "已完成"))).thenReturn(1L);
+        when(ordersRepository.markCheckedIn(20L)).thenReturn(1);
+        when(ordersRepository.findById(20L)).thenReturn(Optional.of(order(20L, 1L, "已检票")));
+
+        CheckInViews.SubmitView successView = nanoService.submit(
+                new CheckInForms.SubmitRequest(1L, 10L, null, null, null),
+                loginUser(900L, Role.SELLER));
+        assertEquals(expectedTruncated, successView.items().getFirst().checkTime());
+        assertEquals(0, successView.items().getFirst().checkTime().getNano());
+
+        Ticket refunded = ticket(11L, 21L, 1L, "已退票");
+        Orders order2 = order(21L, 1L, "已退票");
+        stubSingleLock(target, refunded, order2);
+
+        CheckInViews.SubmitView failedView = nanoService.submit(
+                new CheckInForms.SubmitRequest(1L, 11L, null, null, null),
+                loginUser(900L, Role.SELLER));
+        assertEquals(expectedTruncated, failedView.items().getFirst().checkTime());
+        assertEquals(0, failedView.items().getFirst().checkTime().getNano());
+
+        ArgumentCaptor<CheckIn> captor = ArgumentCaptor.forClass(CheckIn.class);
+        verify(checkInRepository, org.mockito.Mockito.times(2)).saveAndFlush(captor.capture());
+        assertEquals(expectedTruncated, captor.getAllValues().get(0).getCheckTime());
+        assertEquals(expectedTruncated, captor.getAllValues().get(1).getCheckTime());
+    }
+
     private void assertSingleFailure(String ticketStatus,
                                      String expectedReason,
                                      Long ticketScheduleId,
