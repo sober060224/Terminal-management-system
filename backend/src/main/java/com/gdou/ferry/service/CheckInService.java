@@ -193,12 +193,8 @@ public class CheckInService {
 
         Orders lockedOrder = ordersRepository.findByIdForUpdate(resolvedOrderId)
                 .orElseThrow(() -> notFound("订单不存在"));
-        if ("待发布".equals(targetSchedule.getStatus())) {
-            throw new BizException("该班次尚未发布，暂不可检票",
-                    HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
-        }
 
-        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime now = LocalDateTime.now(clock).withNano(0);
         ScheduleReference scheduleReference = toScheduleReference(targetSchedule);
         String orderStatus = lockedOrder.getStatus();
 
@@ -221,6 +217,10 @@ public class CheckInService {
                         evaluateFailureReason(snapshot.status(), snapshot.scheduleId(), targetSchedule, now)))
                 .toList();
 
+        if (evaluated.stream().anyMatch(item -> "班次未开售".equals(item.failReason()))) {
+            throw new BizException("该班次尚未发布，暂不可检票",
+                    HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
         if (evaluated.stream().anyMatch(item -> "班次已取消".equals(item.failReason()))) {
             throw new BizException("该班次已取消，不可检票",
                     HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
@@ -407,7 +407,7 @@ public class CheckInService {
                                                   Schedule targetSchedule,
                                                   Orders order,
                                                   List<Ticket> tickets) {
-        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime now = LocalDateTime.now(clock).withNano(0);
         Map<Long, String> seatNos = loadSeatNos(tickets.stream().map(Ticket::getSeatId).toList());
         List<CheckInViews.PreviewItemView> items = tickets.stream()
                 .map(ticket -> {
