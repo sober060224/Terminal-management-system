@@ -6,6 +6,8 @@ const MENU_ITEMS = [
     { path: '/admin/orders', title: '全部订单', icon: 'List', roles: ['ADMIN'] },
     { path: '/seller/sell', title: '代售开票', icon: 'CirclePlus', roles: ['SELLER'] },
     { path: '/seller/orders', title: '代售订单', icon: 'Document', roles: ['ADMIN', 'SELLER'] },
+    { path: '/seller/check-in', title: '检票核验', icon: 'CircleCheck', roles: ['ADMIN', 'SELLER'] },
+    { path: '/seller/check-ins', title: '检票记录', icon: 'Tickets', roles: ['ADMIN', 'SELLER'] },
     { path: '/', title: '查询班次', icon: 'Van', roles: ['ADMIN', 'PASSENGER'] },
     { path: '/my-orders', title: '我的船票', icon: 'Document', roles: ['PASSENGER'] },
     // 常用乘客是辅助入口，排在各角色主业务入口之后

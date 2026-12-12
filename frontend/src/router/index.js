@@ -133,6 +133,18 @@ const routes = [
                 meta: { roles: ['SELLER', 'ADMIN'], title: '代售开票' }
             },
             {
+                path: 'check-in',
+                name: 'seller-check-in',
+                component: () => import('../views/seller/SellerCheckIn.vue'),
+                meta: { roles: ['SELLER', 'ADMIN'], title: '检票核验' }
+            },
+            {
+                path: 'check-ins',
+                name: 'seller-check-ins',
+                component: () => import('../views/seller/SellerCheckInRecords.vue'),
+                meta: { roles: ['SELLER', 'ADMIN'], title: '检票记录' }
+            },
+            {
                 path: 'profile',
                 name: 'seller-profile',
                 component: () => import('../views/ProfileView.vue'),
