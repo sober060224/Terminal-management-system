@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { checkAccess, LANDING } from './index'
+import router, { checkAccess, LANDING } from './index'
 
 // 直接测 router/index.js 里真正被 beforeEach 调用的那个纯函数，
 // 不用复制一份逻辑进来（复制品改起来会和真身漂移）。
@@ -47,5 +47,23 @@ describe('checkAccess', () => {
 
     it('乘客的落点是根路径 /', () => {
         expect(LANDING.PASSENGER).toBe('/')
+    })
+})
+describe('模块四检票路由', () => {
+    it('注册检票核验与检票记录，并限制 SELLER / ADMIN', () => {
+        for (const name of ['seller-check-in', 'seller-check-ins']) {
+            const route = router.getRoutes().find(item => item.name === name)
+            expect(route).toBeTruthy()
+            expect(route.meta.roles).toEqual(expect.arrayContaining(['SELLER', 'ADMIN']))
+            const blocked = checkAccess(to(route.path, route.meta), store('PASSENGER'))
+            expect(blocked.path).toBe(LANDING.PASSENGER)
+            const guest = checkAccess(to(route.path, route.meta), store(null))
+            expect(guest).toEqual({ path: '/login', query: { redirect: route.path } })
+        }
+    })
+
+    it('售票端根路径仍默认重定向至代售开票', () => {
+        const sellerRoot = router.getRoutes().find(item => item.path === '/seller' && item.redirect)
+        expect(sellerRoot?.redirect).toBe('/seller/sell')
     })
 })

@@ -78,3 +78,11 @@ export const sellerOrderApi = {
     refund: (ticketId, reason) => request.post(`/seller/orders/tickets/${ticketId}/refund`, { reason }),
     rebook: (ticketId, data) => request.post(`/seller/orders/tickets/${ticketId}/rebook`, data)
 }
+// 模块四：检票乘船管理（PR #38 冻结契约：/api/seller/check-ins/**）
+export const sellerCheckInApi = {
+    schedules: (params) => request.get('/seller/check-ins/schedules', { params }),
+    preview: (params) => request.get('/seller/check-ins/preview', { params }),
+    submit: (data) => request.post('/seller/check-ins', data),
+    records: (params) => request.get('/seller/check-ins', { params }),
+    summary: (scheduleId) => request.get('/seller/check-ins/summary', { params: { scheduleId } })
+}
