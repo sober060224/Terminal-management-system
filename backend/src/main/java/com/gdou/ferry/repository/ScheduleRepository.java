@@ -96,4 +96,14 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
 
     /** 定时任务用：已发船且到达时间已过的班次。 */
     List<Schedule> findByStatusAndArriveTimeLessThanEqual(String status, LocalDateTime time);
+
+    /** 检票选班次用：支持可选状态与发船时间半开区间 [dateFrom, dateToExclusive)，按发船时间与 id 升序。 */
+    @Query("select s from Schedule s where "
+            + "(:dateFrom is null or s.departTime >= :dateFrom) and "
+            + "(:dateToExclusive is null or s.departTime < :dateToExclusive) and "
+            + "(:status is null or s.status = :status) "
+            + "order by s.departTime asc, s.id asc")
+    List<Schedule> findForCheckIn(@Param("dateFrom") LocalDateTime dateFrom,
+                                  @Param("dateToExclusive") LocalDateTime dateToExclusive,
+                                  @Param("status") String status);
 }
