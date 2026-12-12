@@ -4,10 +4,22 @@ REM Uses DB_PORT as given, else system MySQL on 3306 if it is up, else the repo-
 REM mysqld is looked up via FERRY_MYSQL_HOME, then PATH, then the usual install dirs.
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
+REM FERRY_REMEMBER_ME_KEY is required (README: no default, backend refuses to start
+REM without it). It signs the Remember-Me cookie, so a value baked into this file
+REM would be public to anyone with the repo. The only escape hatch is an explicit
+REM FERRY_ALLOW_EPHEMERAL_KEY=1, which generates a random key for this run: tokens
+REM then stop working after a restart, and the WARN below says so.
 if not defined FERRY_REMEMBER_ME_KEY (
-  echo [ERROR] FERRY_REMEMBER_ME_KEY is not set.
-  echo Set a stable random value before starting the backend.
-  exit /b 1
+  if not "%FERRY_ALLOW_EPHEMERAL_KEY%"=="1" (
+    echo [ERROR] FERRY_REMEMBER_ME_KEY is not set.
+    echo Set a stable random value before starting the backend, e.g.
+    echo   setx FERRY_REMEMBER_ME_KEY "a-long-random-string"
+    echo Or set FERRY_ALLOW_EPHEMERAL_KEY=1 to use a throwaway key for this run only.
+    exit /b 1
+  )
+  for /f "delims=" %%i in ('powershell -NoProfile -Command "[guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')"') do set "FERRY_REMEMBER_ME_KEY=%%i"
+  echo [WARN] FERRY_REMEMBER_ME_KEY was not set: using a random key for this run only.
+  echo [WARN] Remember-Me tokens will be invalidated when the backend restarts.
 )
 set "CODE=0"
 set NETFILE=%TEMP%\ferry_net.txt
@@ -25,10 +37,13 @@ if defined DB_PORT goto :db_ready
 
 echo [1/2] starting repo-local MySQL on 3307 ...
 if not defined MYSQL_DATA_DIR set "MYSQL_DATA_DIR=%~dp0temporary\mysql-local\data"
+REM --console sends the error log to that window only (@@log_error=stderr), so a
+REM death leaves no trace; write it to a file in the data dir instead.
+set "MYSQL_ERR_LOG=%MYSQL_DATA_DIR%\mysqld-3307.err"
 call :find_mysqld
 if not defined MYSQLD_BIN goto :nomysql
 if not exist "%MYSQL_DATA_DIR%\ibdata1" goto :nodata
-start "ferry-mysql" /min "%MYSQLD_BIN%" --datadir="%MYSQL_DATA_DIR%" --port=3307 --mysqlx=OFF --console
+start "ferry-mysql" /min "%MYSQLD_BIN%" --datadir="%MYSQL_DATA_DIR%" --port=3307 --mysqlx=OFF --log-error="%MYSQL_ERR_LOG%"
 call :wait_port 3307 30
 if errorlevel 1 goto :nowait
 set "DB_PORT=3307"
@@ -38,6 +53,15 @@ echo [1/2] MySQL port = %DB_PORT%
 
 cd /d "%~dp0backend"
 if errorlevel 1 goto :nodir
+REM The served frontend comes from target\classes\static, which only Maven refreshes
+REM on compile. A later `npm run build` rewrites src\main\resources\static alone, so
+REM mirror it here on every start, or the app keeps serving the previous (stale) bundle.
+if exist "src\main\resources\static\index.html" robocopy "src\main\resources\static" "target\classes\static" /MIR /NFL /NDL /NJH /NJS /NC /NS >nul
+if errorlevel 8 (
+  echo [ERROR] syncing static to target\classes failed.
+  set "CODE=1"
+  goto :end
+)
 if exist "target\classes\com\gdou\ferry\FerryApplication.class" goto :run
 
 echo [2/2] first build ...
@@ -110,7 +134,10 @@ goto :end
 
 :nowait
 echo [ERROR] MySQL on port 3307 did not start listening within 30s.
-echo Check the MySQL console window for the error and the data dir above.
+echo Check the error log (%MYSQL_ERR_LOG%) and the data dir above:
+REM Read the path from the environment, not from a quoted literal: a data dir containing a
+REM single quote would otherwise terminate the PowerShell string early.
+powershell -NoProfile -Command "Get-Content -LiteralPath $env:MYSQL_ERR_LOG -Tail 15" 2>nul
 set "CODE=1"
 goto :end
 

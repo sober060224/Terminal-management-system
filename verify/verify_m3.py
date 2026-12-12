@@ -54,6 +54,8 @@ from m3_teardown import teardown as teardown_orders
 atexit.register(lambda: teardown_orders(CREATED_ORDERS))
 
 failures = []
+# 缺前置数据而没跑的断言：必须显式报出来，不能让「全部通过」掩盖未验证项
+unverified = []
 
 
 def check(label, actual, expected):
@@ -347,6 +349,9 @@ if cross_route:
                                   {"targetScheduleId": cross_route[0]["id"], "targetSeatId": 1})
     check("跨航线改签 409", status, 409)
     check("错误提示含 同航线", "同航线" in str(body.get("message", "")), True)
+else:
+    print("  SKIP 库里没有其它航线的可售班次，「改签限同航线」本轮未验证")
+    unverified.append("改签限同航线")
 
 # --- 7. 乘客不能退别人的票 ---
 print("\n[7] 乘客不能操作别人的订单")
@@ -471,4 +476,8 @@ if failures:
     for name in failures:
         print("  -", name)
     raise SystemExit(1)
-print("全部通过")
+if unverified:
+    print("未验证 %d 项（缺前置数据，不计入失败）:" % len(unverified))
+    for name in unverified:
+        print("  -", name)
+print("全部通过" if not unverified else "已跑断言全部通过")

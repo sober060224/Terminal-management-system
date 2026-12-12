@@ -154,7 +154,8 @@ def teardown(client, username, order_id):
             return
         for ticket in order.get("tickets") or []:
             if ticket.get("status") in ("已支付", "已检票"):
-                client.post(f"/api/tickets/{ticket["id"]}/refund", {"reason": "其他"})
+                ticket_id = ticket["id"]
+                client.post(f"/api/tickets/{ticket_id}/refund", {"reason": "其他"})
         status, body = client.get_json("/api/orders/mine")
         order = next((o for o in body["data"]["items"] or [] if o["id"] == order_id), None)
         if order and order.get("status") == "已退票":
