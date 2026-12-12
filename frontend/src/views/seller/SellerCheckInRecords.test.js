@@ -173,4 +173,24 @@ describe('SellerCheckInRecords 检票记录页', () => {
             query: { scheduleId: '1' }
         })
     })
+
+    it('班次请求挂起期间卸载不会补发汇总/记录或泄漏 keydown 监听', async () => {
+        let resolveSchedules
+        api.schedules.mockImplementationOnce(() => new Promise(resolve => { resolveSchedules = resolve }))
+        const wrapper = mountPage()
+        await flushPromises()
+        expect(resolveSchedules).toBeTypeOf('function')
+
+        wrapper.unmount()
+        wrappers = wrappers.filter(item => item !== wrapper)
+        resolveSchedules({ data: [S1, S2] })
+        await flushPromises()
+
+        expect(api.summary).not.toHaveBeenCalled()
+        expect(api.records).not.toHaveBeenCalled()
+        push.mockClear()
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2' }))
+        await flushPromises()
+        expect(push).not.toHaveBeenCalled()
+    })
 })

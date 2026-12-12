@@ -26,6 +26,7 @@ const summaryError = ref('')
 let scheduleSeq = 0
 let summarySeq = 0
 let initialized = false
+let unmounted = false
 
 const paging = usePaging(async ({ page, size, scheduleId, status: recordStatus }) => {
     const base = buildRecordQueryParams(scheduleId, recordStatus)
@@ -56,12 +57,12 @@ function currentExtra() {
 }
 
 async function loadSummary(scheduleId) {
+    const seq = ++summarySeq
     if (!scheduleId) {
         summary.value = null
         summaryError.value = ''
         return
     }
-    const seq = ++summarySeq
     summaryError.value = ''
     try {
         const res = await sellerCheckInApi.summary(scheduleId)
@@ -138,16 +139,18 @@ watch(status, () => {
 })
 
 onMounted(async () => {
+    window.addEventListener('keydown', handleShortcut)
     await loadSchedules()
+    if (unmounted) return
     initialized = true
     await Promise.all([
         loadSummary(selectedScheduleId.value),
         reload(currentExtra())
     ])
-    window.addEventListener('keydown', handleShortcut)
 })
 
 onBeforeUnmount(() => {
+    unmounted = true
     window.removeEventListener('keydown', handleShortcut)
     scheduleSeq += 1
     summarySeq += 1

@@ -237,8 +237,9 @@ describe('SellerCheckIn 检票核验台', () => {
         await flushPromises()
         await inputOf(wrapper).setValue('88')
         api.submit.mockResolvedValueOnce({
+            success: true,
+            message: '检票成功',
             data: {
-                message: '检票成功',
                 mode: 'TICKET',
                 schedule: S1,
                 orderId: 10,
@@ -285,19 +286,39 @@ describe('SellerCheckIn 检票核验台', () => {
         await flushPromises()
         expect(document.activeElement).toBe(input)
 
-        push.mockClear()
         const button = wrapper.find('.submit-button').element
+        const previewCalls = api.preview.mock.calls.length
+        const submitCalls = api.submit.mock.calls.length
+        push.mockClear()
+        button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        await flushPromises()
+        expect(api.preview).toHaveBeenCalledTimes(previewCalls)
+        expect(api.submit).toHaveBeenCalledTimes(submitCalls)
+
         button.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }))
         await flushPromises()
-        expect(push).not.toHaveBeenCalled()
+        expect(push).toHaveBeenCalledWith('/seller/sell')
+
+        push.mockClear()
+        input.blur()
+        button.dispatchEvent(new KeyboardEvent('keydown', { key: 'F3', bubbles: true }))
+        await flushPromises()
+        expect(document.activeElement).toBe(input)
 
         const overlay = document.createElement('div')
         overlay.className = 'el-overlay'
         overlay.innerHTML = '<div class="el-overlay-dialog"></div>'
         document.body.appendChild(overlay)
+        push.mockClear()
+        const overlayPreviewCalls = api.preview.mock.calls.length
+        const overlaySubmitCalls = api.submit.mock.calls.length
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2' }))
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F3' }))
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
         await flushPromises()
         expect(push).not.toHaveBeenCalled()
+        expect(api.preview).toHaveBeenCalledTimes(overlayPreviewCalls)
+        expect(api.submit).toHaveBeenCalledTimes(overlaySubmitCalls)
         overlay.remove()
     })
 
@@ -343,5 +364,49 @@ describe('SellerCheckIn 检票核验台', () => {
         expect(wrapper.text()).not.toContain('Z9')
         expect(wrapper.text()).not.toContain('待确认预览')
         expect(wrapper.text()).toContain('30')
+    })
+
+    it('班次请求挂起期间卸载会移除全局 keydown 监听', async () => {
+        let resolveSchedules
+        api.schedules.mockImplementationOnce(() => new Promise(resolve => { resolveSchedules = resolve }))
+        const wrapper = mountPage()
+        await flushPromises()
+        expect(resolveSchedules).toBeTypeOf('function')
+
+        wrapper.unmount()
+        wrappers = wrappers.filter(item => item !== wrapper)
+        resolveSchedules({ data: [S1, S2] })
+        await flushPromises()
+
+        push.mockClear()
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2' }))
+        await flushPromises()
+        expect(push).not.toHaveBeenCalled()
+    })
+
+    it('切班次后旧提交的晚响应不会覆盖新班次或锁定确认按钮', async () => {
+        let resolveSubmit
+        api.submit.mockImplementationOnce(() => new Promise(resolve => { resolveSubmit = resolve }))
+        const wrapper = mountPage()
+        await flushPromises()
+        await inputOf(wrapper).setValue('88')
+        await clickText(wrapper, '确认检票')
+        expect(resolveSubmit).toBeTypeOf('function')
+        expect(wrapper.find('.submit-button').element.disabled).toBe(true)
+
+        const select = wrapper.findComponent({ name: 'ElSelect' })
+        select.vm.$emit('update:modelValue', 2)
+        await flushPromises()
+        expect(wrapper.find('.submit-button').element.disabled).toBe(false)
+
+        resolveSubmit({ data: successSubmit() })
+        await flushPromises()
+        expect(wrapper.find('.checkin-feedback').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('最近一次检票结果')
+        expect(wrapper.find('.submit-button').element.disabled).toBe(false)
+
+        await inputOf(wrapper).setValue('99')
+        await clickText(wrapper, '确认检票')
+        expect(api.submit).toHaveBeenLastCalledWith({ scheduleId: 2, ticketId: 99 })
     })
 })

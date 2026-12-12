@@ -194,11 +194,10 @@ export function resolveShortcutAction(event, { hasOpenDialog = false, allowEnter
         return null
     }
     if (hasOpenDialog) return null
-    if (event.target && isBlockedEnterTarget(event.target)) return null
     if (event.key === 'F2') return 'GO_SELL'
     if (event.key === 'F3') return 'FOCUS_CHECKIN'
     if (event.key === 'Enter') {
-        if (!allowEnter) return null
+        if (!allowEnter || (event.target && isBlockedEnterTarget(event.target))) return null
         return matchesPreview ? 'SUBMIT' : 'PREVIEW'
     }
     return null

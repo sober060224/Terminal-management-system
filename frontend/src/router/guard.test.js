@@ -49,12 +49,16 @@ describe('checkAccess', () => {
         expect(LANDING.PASSENGER).toBe('/')
     })
 })
+
 describe('模块四检票路由', () => {
     it('注册检票核验与检票记录，并限制 SELLER / ADMIN', () => {
         for (const name of ['seller-check-in', 'seller-check-ins']) {
             const route = router.getRoutes().find(item => item.name === name)
             expect(route).toBeTruthy()
+            expect(route.meta.roles).toHaveLength(2)
             expect(route.meta.roles).toEqual(expect.arrayContaining(['SELLER', 'ADMIN']))
+            expect(checkAccess(to(route.path, route.meta), store('SELLER'))).toBe(true)
+            expect(checkAccess(to(route.path, route.meta), store('ADMIN'))).toBe(true)
             const blocked = checkAccess(to(route.path, route.meta), store('PASSENGER'))
             expect(blocked.path).toBe(LANDING.PASSENGER)
             const guest = checkAccess(to(route.path, route.meta), store(null))

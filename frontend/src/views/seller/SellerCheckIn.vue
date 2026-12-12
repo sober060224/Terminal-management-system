@@ -40,6 +40,7 @@ const summaryError = ref('')
 let scheduleSeq = 0
 let summarySeq = 0
 let previewSeq = 0
+let submitSeq = 0
 let feedbackTimer = null
 
 const selectedSchedule = computed(() => {
@@ -97,13 +98,13 @@ async function focusInput({ select = false } = {}) {
 }
 
 async function loadSummary(scheduleId) {
+    const seq = ++summarySeq
     if (!scheduleId) {
         summary.value = null
         summaryError.value = ''
         summaryLoading.value = false
         return
     }
-    const seq = ++summarySeq
     summaryLoading.value = true
     summaryError.value = ''
     try {
@@ -169,7 +170,7 @@ async function handlePreview() {
         const res = await sellerCheckInApi.preview(check.payload)
         if (seq !== previewSeq) return
         preview.value = res.data || null
-        previewKey.value = check.key
+        previewKey.value = preview.value ? check.key : ''
     } catch (e) {
         if (seq !== previewSeq) return
         preview.value = null
@@ -197,12 +198,14 @@ async function handleSubmit() {
         return
     }
     previewSeq += 1
+    const seq = ++submitSeq
     previewLoading.value = false
     clearFeedback()
     submitResult.value = null
     submitting.value = true
     try {
         const res = await sellerCheckInApi.submit(check.payload)
+        if (seq !== submitSeq) return
         const data = res.data || {}
         submitResult.value = data
         preview.value = null
@@ -218,6 +221,7 @@ async function handleSubmit() {
             focusInput({ select: true })
         }
     } catch (e) {
+        if (seq !== submitSeq) return
         feedback.value = {
             kind: 'failure',
             alertType: 'error',
@@ -228,7 +232,7 @@ async function handleSubmit() {
         }
         focusInput({ select: true })
     } finally {
-        submitting.value = false
+        if (seq === submitSeq) submitting.value = false
     }
 }
 
@@ -253,11 +257,13 @@ function handleShortcut(event) {
 
 watch(selectedScheduleId, (id) => {
     invalidatePreview()
+    submitSeq += 1
+    submitting.value = false
     submitResult.value = null
     clearFeedback()
     summary.value = null
     summaryError.value = ''
-    if (id) loadSummary(id)
+    loadSummary(id)
 })
 
 watch(mode, () => {
@@ -270,9 +276,9 @@ watch(rawInput, () => {
 })
 
 onMounted(async () => {
+    window.addEventListener('keydown', handleShortcut)
     await focusInput()
     await loadSchedules()
-    window.addEventListener('keydown', handleShortcut)
 })
 
 onBeforeUnmount(() => {
@@ -281,6 +287,7 @@ onBeforeUnmount(() => {
     scheduleSeq += 1
     summarySeq += 1
     previewSeq += 1
+    submitSeq += 1
 })
 </script>
 

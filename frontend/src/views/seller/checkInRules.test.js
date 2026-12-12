@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
     RECORD_STATUS_OPTIONS,
     buildCheckInPayload,
@@ -173,6 +173,8 @@ describe('checkInRules 快捷键与遮罩', () => {
     it('弹窗、组合键、长按和输入法状态均屏蔽快捷键', () => {
         const target = document.createElement('input')
         expect(resolveShortcutAction({ key: 'F2', target }, { hasOpenDialog: true })).toBeNull()
+        expect(resolveShortcutAction({ key: 'F3', target }, { hasOpenDialog: true })).toBeNull()
+        expect(resolveShortcutAction({ key: 'Enter', target }, { hasOpenDialog: true, allowEnter: true })).toBeNull()
         expect(resolveShortcutAction({ key: 'F2', target, repeat: true })).toBeNull()
         expect(resolveShortcutAction({ key: 'F2', target, isComposing: true })).toBeNull()
         expect(resolveShortcutAction({ key: 'F2', target, ctrlKey: true })).toBeNull()
@@ -181,7 +183,7 @@ describe('checkInRules 快捷键与遮罩', () => {
         expect(resolveShortcutAction({ key: 'F2', target, shiftKey: true })).toBeNull()
     })
 
-    it('Enter 在非主输入控件中被屏蔽，主输入带标记时放行', () => {
+    it('Enter 在非主输入控件中被屏蔽，F2 / F3 不受输入控件限制', () => {
         document.body.innerHTML = `
             <textarea id="area"></textarea>
             <button id="button"></button>
@@ -189,11 +191,19 @@ describe('checkInRules 快捷键与遮罩', () => {
             <input id="normal-input">
             <input id="main-input" data-checkin-input="true">
         `
+        const button = document.querySelector('#button')
+        const selectInput = document.querySelector('#select-input')
         expect(isBlockedEnterTarget(document.querySelector('#area'))).toBe(true)
-        expect(isBlockedEnterTarget(document.querySelector('#button'))).toBe(true)
-        expect(isBlockedEnterTarget(document.querySelector('#select-input'))).toBe(true)
+        expect(isBlockedEnterTarget(button)).toBe(true)
+        expect(isBlockedEnterTarget(selectInput)).toBe(true)
         expect(isBlockedEnterTarget(document.querySelector('#normal-input'))).toBe(true)
         expect(isBlockedEnterTarget(document.querySelector('#main-input'))).toBe(false)
+
+        for (const target of [button, selectInput]) {
+            expect(resolveShortcutAction({ key: 'F2', target })).toBe('GO_SELL')
+            expect(resolveShortcutAction({ key: 'F3', target })).toBe('FOCUS_CHECKIN')
+            expect(resolveShortcutAction({ key: 'Enter', target }, { allowEnter: true })).toBeNull()
+        }
     })
 
     it('只在遮罩真实可见时视为弹窗打开', () => {
