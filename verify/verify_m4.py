@@ -9,6 +9,7 @@ import concurrent.futures
 import http.cookiejar
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -47,6 +48,7 @@ CREATED_SCHEDULES = set()
 CREATED_USER_IDS = set()
 CREATED_USERNAMES = set()
 CHECKIN_RESPONSES = []
+RESPONSE_LOCK = threading.Lock()
 failures = []
 
 
@@ -156,7 +158,8 @@ class Client:
         except Exception:
             body = raw
         if path.startswith("/api/seller/check-ins"):
-            CHECKIN_RESPONSES.append({"path": path, "status": status, "body": body})
+            with RESPONSE_LOCK:
+                CHECKIN_RESPONSES.append({"path": path, "status": status, "body": body})
         return status, body
 
     def get_json(self, path):
@@ -183,7 +186,7 @@ def login(username, password):
 def mysql_command():
     return [
         MYSQL_BIN, "--protocol=TCP", "-h", "127.0.0.1", "-P", str(DB_PORT),
-        "-u", DB_USERNAME, "--default-character-set=utf8mb4"
+        "-u", DB_USERNAME, "--default-character-set=utf8mb4", "-N", "-B"
     ]
 
 
@@ -392,16 +395,18 @@ print(f"=== M4 backend acceptance base={BASE} db={DB_NAME}:{DB_PORT} ===")
 
 try:
     admin = login(ADMIN_USER, ADMIN_PASS)
-    default_seller = login(SELLER_USER, SELLER_PASS)
 
-    route_status, route_body = admin.get_json("/api/admin/routes?page=1&size=1")
-    ship_status, ship_body = admin.get_json("/api/admin/ships?page=1&size=1")
-    route_items = items_of(route_body)
-    ship_items = items_of(ship_body)
+    route_status, route_body = admin.get_json("/api/admin/routes?page=1&size=50")
+    ship_status, ship_body = admin.get_json("/api/admin/ships?page=1&size=50")
+    route_items = [item for item in items_of(route_body) if item.get("status") == "正常"]
+    ship_items = [
+        item for item in items_of(ship_body)
+        if item.get("status") == "正常" and int(item.get("totalSeats") or 0) >= 10
+    ]
     if route_status != 200 or not route_items:
-        raise SystemExit(f"no route available: {route_status} {route_body}")
+        raise SystemExit(f"no active route available: {route_status} {route_body}")
     if ship_status != 200 or not ship_items:
-        raise SystemExit(f"no ship available: {ship_status} {ship_body}")
+        raise SystemExit(f"no active ship with >= 10 seats available: {ship_status} {ship_body}")
     route_id = int(route_items[0]["id"])
     ship_id = int(ship_items[0]["id"])
 
@@ -462,20 +467,33 @@ try:
     anon = Client()
     status, _ = anon.get_json("/api/seller/check-ins/schedules")
     check("未登录 GET schedules 401", status, 401)
-    status, _ = anon.post("/api/seller/check-ins", {"scheduleId": sched_a, "ticketId": validation_ticket}, send_csrf=False)
-    check("未登录 POST check-ins 401", status, 401)
+    csrf_status, _ = anon.seed_csrf()
+    check("未登录获取 CSRF Cookie 200", csrf_status, 200)
+    status, _ = anon.post(
+        "/api/seller/check-ins",
+        {"scheduleId": sched_a, "ticketId": validation_ticket},
+        send_csrf=True,
+    )
+    check("未登录带 CSRF POST check-ins 401", status, 401)
 
     print("\n[2] passenger gets 403 on five endpoints")
-    passenger_paths = [
+    passenger_get_paths = [
         "/api/seller/check-ins/schedules",
         url_with_query("/api/seller/check-ins/preview", scheduleId=sched_a, ticketId=validation_ticket),
-        "/api/seller/check-ins",
         url_with_query("/api/seller/check-ins", scheduleId=sched_a),
         url_with_query("/api/seller/check-ins/summary", scheduleId=sched_a),
     ]
-    for path in passenger_paths:
-        status, _ = passenger.get_json(path)
-        check(f"乘客访问 {path.split('?')[0]} 403", status, 403)
+    for path in passenger_get_paths:
+        status, body = passenger.get_json(path)
+        label = path.split("?")[0]
+        check(f"乘客 GET {label} 403", status, 403)
+        check(f"乘客 GET {label} code=FORBIDDEN", body.get("code") if isinstance(body, dict) else None, "FORBIDDEN")
+    status, body = passenger.post(
+        "/api/seller/check-ins",
+        {"scheduleId": sched_a, "ticketId": validation_ticket},
+    )
+    check("乘客 POST /api/seller/check-ins 403", status, 403)
+    check("乘客 POST /api/seller/check-ins code=FORBIDDEN", body.get("code") if isinstance(body, dict) else None, "FORBIDDEN")
 
     print("\n[3] CSRF")
     status, _ = seller.post(
@@ -530,8 +548,9 @@ try:
 
     print("\n[7] cross-schedule rebook order")
     order_cross, cross_tickets = create_order(passenger, sched_a, 2, "跨班票")
+    origin_rebooked = int(cross_tickets[1]["id"])
     target_seat = free_seats(passenger, sched_b, 1)[0]
-    status, body = passenger.post(f"/api/tickets/{cross_tickets[1]['id']}/rebook", {
+    status, body = passenger.post(f"/api/tickets/{origin_rebooked}/rebook", {
         "targetScheduleId": sched_b,
         "targetSeatId": target_seat["seatId"],
     })
@@ -543,6 +562,7 @@ try:
              if int(ticket["scheduleId"]) == sched_b and ticket["status"] in ("已支付", "已检票")),
             0,
         )
+    check("改签新票 ID 有效", moved_ticket > 0, True)
     if moved_ticket:
         CREATED_TICKETS.add(moved_ticket)
     remember_order(passenger, order_cross)
@@ -551,19 +571,23 @@ try:
     check("跨班订单按原班提交 HTTP 200", status, 200)
     check("跨班订单 successCount=1", submit_field(body, "successCount"), 1)
     check("跨班订单 failedCount=0", submit_field(body, "failedCount"), 0)
-    check("跨班订单 skippedCount=1", submit_field(body, "skippedCount"), 1)
-    skipped = next(
-        (item for item in items_of(body) if item.get("outcome") == "SKIPPED"), None
-    ) or next((item for item in items_of(body) if item.get("skipped")), {})
-    check("跳过项 outcome=SKIPPED", skipped.get("outcome"), "SKIPPED")
-    check("跳过项 failReason=非本次班", skipped.get("failReason"), "非本次班")
-    check("跳过项 checkInId=None", skipped.get("checkInId"), None)
-    check("跳过项 checkTime=None", skipped.get("checkTime"), None)
+    check("跨班订单 skippedCount=2（原改签源票+异班新票）", submit_field(body, "skippedCount"), 2)
+    origin_item = find_record(body, origin_rebooked) or {}
+    check("改签源票 outcome=SKIPPED", origin_item.get("outcome"), "SKIPPED")
+    check("改签源票 failReason=已退票", origin_item.get("failReason"), "已退票")
+    check("改签源票 checkInId=None", origin_item.get("checkInId"), None)
+    check("改签源票 checkTime=None", origin_item.get("checkTime"), None)
+    moved_item = find_record(body, moved_ticket) or {}
+    check("异班新票 outcome=SKIPPED", moved_item.get("outcome"), "SKIPPED")
+    check("异班新票 failReason=非本次班", moved_item.get("failReason"), "非本次班")
+    check("异班新票 checkInId=None", moved_item.get("checkInId"), None)
+    check("异班新票 checkTime=None", moved_item.get("checkTime"), None)
     check("跨班订单仍有有效票 -> 已支付", submit_field(body, "orderStatus"), "已支付")
-    status, body = submit_checkin(seller, sched_b, ticket_id=moved_ticket)
-    check("改签票在目标班检票 HTTP 200", status, 200)
-    check("改签票 successCount=1", submit_field(body, "successCount"), 1)
-    check("跨班订单最终 orderStatus=已检票", submit_field(body, "orderStatus"), "已检票")
+    if moved_ticket > 0:
+        status, body = submit_checkin(seller, sched_b, ticket_id=moved_ticket)
+        check("改签票在目标班检票 HTTP 200", status, 200)
+        check("改签票 successCount=1", submit_field(body, "successCount"), 1)
+        check("跨班订单最终 orderStatus=已检票", submit_field(body, "orderStatus"), "已检票")
 
     print("\n[8] five failure reasons are persisted")
     expect_failure("已检票重复提交", sched_a, validation_ticket, "已检票")
@@ -665,20 +689,23 @@ try:
     ))
     check("分页 page1/page2 HTTP 200", (status1, status2), (200, 200))
     items1, items2 = items_of(body1), items_of(body2)
+    check("分页 page1/page2 各返回 2 条", (len(items1), len(items2)), (2, 2))
     ids1 = {int(item["id"]) for item in items1 if item.get("id") is not None}
     ids2 = {int(item["id"]) for item in items2 if item.get("id") is not None}
-    check("分页两页无重复记录", ids1.isdisjoint(ids2), True)
+    check("分页两页无重复记录", len(ids1) == 2 and len(ids2) == 2 and ids1.isdisjoint(ids2), True)
     check("分页 total 一致", (data_of(body1) or {}).get("total"), (data_of(body2) or {}).get("total"))
     status, success_body = seller.get_json(url_with_query(
         "/api/seller/check-ins", scheduleId=sched_a, status="成功", page=1, size=100
     ))
+    success_items = items_of(success_body)
     check("status=成功 HTTP 200", status, 200)
-    check("status=成功 只返回成功", all(item.get("status") == "成功" for item in items_of(success_body)), True)
+    check("status=成功 非空且只返回成功", len(success_items) >= 5 and all(item.get("status") == "成功" for item in success_items), True)
     status, failed_body = seller.get_json(url_with_query(
         "/api/seller/check-ins", scheduleId=sched_a, status="失败", page=1, size=100
     ))
+    failed_items = items_of(failed_body)
     check("status=失败 HTTP 200", status, 200)
-    check("status=失败 只返回失败", all(item.get("status") == "失败" for item in items_of(failed_body)), True)
+    check("status=失败 非空且只返回失败", len(failed_items) >= 3 and all(item.get("status") == "失败" for item in failed_items), True)
     status, _ = seller.get_json(url_with_query(
         "/api/seller/check-ins", scheduleId=sched_a, page=1, size=101
     ))
@@ -693,7 +720,9 @@ try:
     total_sold = int(sql_count(
         f"ticket WHERE schedule_id={sched_a} AND status IN ('已支付','已检票','已完成')"
     ))
-    checked_in = int(sql_count(f"ticket WHERE schedule_id={sched_a} AND status='已检票'"))
+    checked_in = int(sql_count(
+        f"ticket WHERE schedule_id={sched_a} AND status IN ('已检票','已完成')"
+    ))
     unchecked = total_sold - checked_in
     check("summary totalSold 精确", summary.get("totalSold"), total_sold)
     check("summary checkedInCount 精确", summary.get("checkedInCount"), checked_in)
@@ -723,15 +752,13 @@ try:
         leaked.extend(recursive_sensitive_keys(response.get("body")))
     check("5 个检票接口响应递归零敏感键", leaked, [])
 
-    print("\n=== result ===")
-    if failures:
-        print("failed %d checks:" % len(failures))
-        for label in failures:
-            print("  -", label)
-        raise SystemExit(1)
-    print("all M4 backend checks passed")
-
-except BaseException:
-    raise
 finally:
     cleanup()
+
+print("\n=== result ===")
+if failures:
+    print("failed %d checks:" % len(failures))
+    for label in failures:
+        print("  -", label)
+    raise SystemExit(1)
+print("all M4 backend checks passed")

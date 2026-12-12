@@ -88,10 +88,15 @@ try {
         await page.waitForFunction(() => location.hash === '#/login', null, { timeout: 10000 })
     }
 
-    async function chooseSelectItem(selector, text) {
-        await page.locator(selector).click()
-        await page.locator('.el-select-dropdown__item:visible').filter({ hasText: text }).first().click()
+    async function waitSubmitReady() {
+        await page.waitForFunction(() => {
+            const button = document.querySelector('.submit-button')
+            return Boolean(button && !button.disabled)
+        }, null, { timeout: 10000 })
     }
+
+    const exactCell = (value) =>
+        page.locator('td').filter({ hasText: new RegExp(`^\\s*${value}\\s*$`) })
 
     // 1. Seller shortcuts and schedule selection.
     await login(fixture.sellerUsername, fixture.sellerPassword)
@@ -120,7 +125,9 @@ try {
     await page.screenshot({ path: `${SHOTS}/m4-01-checkin-focus.png` })
 
     const scheduleOption = `#${fixture.scheduleId}`
-    await chooseSelectItem('.schedule-select', scheduleOption)
+    const schedulePattern = new RegExp(`#${fixture.scheduleId}\\s*$`)
+    await page.locator('.schedule-select').click()
+    await page.locator('.el-select-dropdown__item:visible').filter({ hasText: schedulePattern }).first().click()
     checkContains('班次下拉选中 fixture 班次', await page.locator('.schedule-select').innerText(), scheduleOption)
 
     // 2. Enter preview, then Enter submit.
@@ -129,7 +136,8 @@ try {
     await input.press('Enter')
     const previewResponse = await previewResponsePromise
     check('第一次 Enter 预览 HTTP 200', previewResponse.status(), 200)
-    await page.getByText(String(fixture.ticketIdA), { exact: false }).first().waitFor({ timeout: 10000 })
+    await page.locator('.preview-section').filter({ hasText: String(fixture.ticketIdA) }).waitFor({ timeout: 10000 })
+    await waitSubmitReady()
     const submitResponsePromise = page.waitForResponse(isRequest('POST', /^\/api\/seller\/check-ins$/))
     await input.press('Enter')
     const submitResponse = await submitResponsePromise
@@ -143,9 +151,13 @@ try {
     await input.fill(String(fixture.ticketIdA))
     const repeatPreview = page.waitForResponse(isRequest('GET', /^\/api\/seller\/check-ins\/preview$/))
     await page.getByRole('button', { name: '查询预览' }).click()
-    await repeatPreview
+    const repeatPreviewResponse = await repeatPreview
+    check('重复检票预览 HTTP 200', repeatPreviewResponse.status(), 200)
+    await page.locator('.preview-section').filter({ hasText: '已检票' }).waitFor({ timeout: 10000 })
+    await waitSubmitReady()
+    const duplicateResponsePromise = page.waitForResponse(isRequest('POST', /^\/api\/seller\/check-ins$/))
     await page.locator('.submit-button').click()
-    const duplicateResponse = await page.waitForResponse(isRequest('POST', /^\/api\/seller\/check-ins$/))
+    const duplicateResponse = await duplicateResponsePromise
     check('重复检票提交 HTTP 200', duplicateResponse.status(), 200)
     const failureFeedback = page.locator('.checkin-feedback.is-failure')
     await failureFeedback.waitFor({ timeout: 10000 })
@@ -154,38 +166,44 @@ try {
 
     // 4. Summary, filters, pagination and privacy on the records page.
     await page.goto(`${BASE}/#/seller/check-ins?scheduleId=${fixture.scheduleId}`)
-    const summaryText = page.locator('.summary-card')
-    await summaryText.waitFor({ timeout: 15000 })
-    const normalizedSummary = (await summaryText.innerText()).replace(/\s+/g, ' ')
+    const summaryGrid = page.locator('.summary-grid')
+    await summaryGrid.waitFor({ timeout: 15000 })
+    await page.waitForFunction(() => {
+        const node = document.querySelector('.summary-grid')
+        return Boolean(node && node.innerText.replace(/\s+/g, ' ').includes('总有效票数 2'))
+    }, null, { timeout: 15000 })
+    const normalizedSummary = (await summaryGrid.innerText()).replace(/\s+/g, ' ')
     checkContains('汇总显示总有效票数 2', normalizedSummary, '总有效票数 2')
     checkContains('汇总显示已检票数 1', normalizedSummary, '已检票数 1')
     checkContains('汇总显示未检票数 1', normalizedSummary, '未检票数 1')
 
+    const recordsBody = page.locator('.records-table .el-table__body')
     const failedListPromise = page.waitForResponse((response) => {
         const url = new URL(response.url())
         return response.request().method() === 'GET'
             && url.pathname === '/api/seller/check-ins'
             && url.searchParams.get('status') === '失败'
     })
-    await chooseSelectItem('.status-filter', '失败')
+    await page.locator('.status-filter').getByText('失败', { exact: true }).click()
     await failedListPromise
-    await page.waitForFunction(() => document.body.innerText.includes('已检票'), null, { timeout: 10000 })
-    checkContains('失败筛选显示已检票原因', await page.locator('body').innerText(), '已检票')
+    await recordsBody.filter({ hasText: '已检票' }).waitFor({ timeout: 10000 })
+    checkContains('失败筛选显示已检票原因', await recordsBody.innerText(), '已检票')
     const successListPromise = page.waitForResponse((response) => {
         const url = new URL(response.url())
         return response.request().method() === 'GET'
             && url.pathname === '/api/seller/check-ins'
             && url.searchParams.get('status') === '成功'
     })
-    await chooseSelectItem('.status-filter', '成功')
+    await page.locator('.status-filter').getByText('成功', { exact: true }).click()
     await successListPromise
-    await page.waitForFunction((ticketId) => document.body.innerText.includes(String(ticketId)),
-        fixture.ticketIdA, { timeout: 10000 })
-    checkContains('成功筛选显示 ticketIdA', await page.locator('body').innerText(), String(fixture.ticketIdA))
+    await recordsBody.filter({ hasText: String(fixture.ticketIdA) }).waitFor({ timeout: 10000 })
+    checkContains('成功筛选显示 ticketIdA', await recordsBody.innerText(), String(fixture.ticketIdA))
     check('检票记录分页器可见', await page.locator('.records-pagination').isVisible(), true)
     const recordsText = await page.locator('body').innerText()
-    check('检票记录不泄露手机号', recordsText.includes(fixture.passengerPhone), false)
-    check('检票记录不泄露身份证号', recordsText.includes(fixture.passengerIdCard), false)
+    const sensitivePhones = [...new Set([fixture.passengerPhone, ...(fixture.ticketPhones || [])].filter(Boolean))]
+    const sensitiveIdCards = [...new Set([fixture.passengerIdCard, ...(fixture.ticketIdCards || [])].filter(Boolean))]
+    check('检票记录不泄露手机号', sensitivePhones.some((value) => recordsText.includes(value)), false)
+    check('检票记录不泄露身份证号', sensitiveIdCards.some((value) => recordsText.includes(value)), false)
     await page.screenshot({ path: `${SHOTS}/m4-04-checkin-records.png` })
 
     // 5. Passenger list and electronic-ticket detail.
@@ -203,7 +221,7 @@ try {
     checkContains('ticketIdA 显示已检票', orderText, '已检票')
     checkContains('ticketIdB 显示待检票', orderText, '待检票')
 
-    const ticketRowA = page.locator('.el-table__row').filter({ hasText: String(fixture.ticketIdA) }).first()
+    const ticketRowA = orderCard.locator('.el-table__row').filter({ has: exactCell(fixture.ticketIdA) }).first()
     await ticketRowA.getByRole('button', { name: '电子票' }).click()
     const ticketDialog = page.locator('.el-dialog:visible').filter({ hasText: '电子票详情' }).last()
     await ticketDialog.waitFor({ timeout: 10000 })
@@ -250,7 +268,7 @@ try {
     checkContains('取消班次订单显示 cancelledTicketId', cancelledText, String(fixture.cancelledTicketId))
     checkContains('取消班次票状态已退票', cancelledText, '已退票')
     const cancelledRow = page.locator('.el-table__row')
-        .filter({ hasText: String(fixture.cancelledTicketId) }).first()
+        .filter({ has: exactCell(fixture.cancelledTicketId) }).first()
     await cancelledRow.getByRole('button', { name: '电子票' }).click()
     const cancelledDialog = page.locator('.el-dialog:visible').filter({ hasText: '电子票详情' }).last()
     await cancelledDialog.waitFor({ timeout: 10000 })

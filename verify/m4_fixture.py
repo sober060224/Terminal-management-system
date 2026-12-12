@@ -39,7 +39,10 @@ ID_CHECK = "10X98765432"
 _ID_SEQ = int(time.time() * 1000) % 100000
 _PHONE_SEQ = int(time.time()) % 10000
 
-STATE = {"orders": set(), "tickets": set(), "schedules": set(), "users": set(), "usernames": set()}
+STATE = {
+    "orders": set(), "tickets": set(), "schedules": set(),
+    "users": set(), "usernames": set(), "ticketPhones": [], "ticketIdCards": [],
+}
 
 
 def fail(message):
@@ -119,7 +122,7 @@ class Client:
 def mysql_command():
     return [
         MYSQL_BIN, "--protocol=TCP", "-h", "127.0.0.1", "-P", str(DB_PORT),
-        "-u", DB_USERNAME, "--default-character-set=utf8mb4"
+        "-u", DB_USERNAME, "--default-character-set=utf8mb4", "-N", "-B"
     ]
 
 
@@ -187,17 +190,21 @@ def free_seats(client, schedule_id, count):
 
 def create_and_pay(client, schedule_id, count, label):
     seats = free_seats(client, schedule_id, count)
+    seat_payloads = [
+        {
+            "seatNo": seat["seatNo"],
+            "passengerName": f"{label}{index + 1}",
+            "idCard": next_id_card(),
+            "phone": next_phone(),
+        }
+        for index, seat in enumerate(seats)
+    ]
+    for item in seat_payloads:
+        STATE["ticketIdCards"].append(item["idCard"])
+        STATE["ticketPhones"].append(item["phone"])
     status, body = client.post("/api/orders", {
         "scheduleId": schedule_id,
-        "seats": [
-            {
-                "seatNo": seat["seatNo"],
-                "passengerName": f"{label}{index + 1}",
-                "idCard": next_id_card(),
-                "phone": next_phone(),
-            }
-            for index, seat in enumerate(seats)
-        ],
+        "seats": seat_payloads,
     })
     if status != 200:
         fail(f"create order failed: {status} {body}")
@@ -265,14 +272,17 @@ def build_fixture():
     admin = login(ADMIN_USER, ADMIN_PASS)
     # The browser script needs the seller account; logging in here proves it is usable.
     seller = login(SELLER_USER, SELLER_PASS)
-    route_status, route_body = admin.get("/api/admin/routes?page=1&size=1")
-    ship_status, ship_body = admin.get("/api/admin/ships?page=1&size=1")
-    routes = items_of(route_body)
-    ships = items_of(ship_body)
+    route_status, route_body = admin.get("/api/admin/routes?page=1&size=50")
+    ship_status, ship_body = admin.get("/api/admin/ships?page=1&size=50")
+    routes = [item for item in items_of(route_body) if item.get("status") == "正常"]
+    ships = [
+        item for item in items_of(ship_body)
+        if item.get("status") == "正常" and int(item.get("totalSeats") or 0) >= 2
+    ]
     if route_status != 200 or not routes:
-        fail(f"no route available: {route_status} {route_body}")
+        fail(f"no active route available: {route_status} {route_body}")
     if ship_status != 200 or not ships:
-        fail(f"no ship available: {ship_status} {ship_body}")
+        fail(f"no active ship with >= 2 seats available: {ship_status} {ship_body}")
     route_id = int(routes[0]["id"])
     ship_id = int(ships[0]["id"])
 
@@ -327,6 +337,8 @@ def build_fixture():
         "userId": int(user_id),
         "passengerPhone": passenger_phone,
         "passengerIdCard": passenger_card,
+        "ticketPhones": list(STATE["ticketPhones"]),
+        "ticketIdCards": list(STATE["ticketIdCards"]),
         "sellerUsername": SELLER_USER,
         "sellerPassword": SELLER_PASS,
         "routeId": route_id,

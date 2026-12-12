@@ -44,7 +44,7 @@ if errorlevel 1 (
 )
 
 echo using DB port %DB_PORT% > "%LOG%"
-python -X utf8 "%~dp0verify_m4.py" > "%LOG%" 2>&1
+python -X utf8 "%~dp0verify_m4.py" >> "%LOG%" 2>&1
 set "CODE=%ERRORLEVEL%"
 type "%LOG%"
 exit /b %CODE%
