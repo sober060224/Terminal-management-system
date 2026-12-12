@@ -1,11 +1,13 @@
 @echo off
 REM M3 API acceptance: seed relative-time schedules, then run Python assertions.
 REM Port policy: 3306 needs FERRY_ALLOW_3306=1 + FERRY_VERIFY_DB_OK=1; otherwise 3307.
-REM Needs: mysql client, DB_PASSWORD, MySQL on DB_PORT, and the backend on 8089 using the SAME database.
+REM Needs: mysql client, DB_PASSWORD, MySQL on DB_PORT, and the backend at FERRY_BASE (default
+REM        http://localhost:8089) using the SAME database.
 REM Usage: verify\verify-m3.cmd ; log saved to temporary\dbpractice-m3\ in this repo (git-ignored).
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
 if not defined FERRY_ARTIFACTS set "FERRY_ARTIFACTS=%~dp0..\temporary\dbpractice-m3"
+if not defined FERRY_BASE set "FERRY_BASE=http://localhost:8089"
 set "CODE="
 set "DIR=%FERRY_ARTIFACTS%"
 set "LOG=%FERRY_ARTIFACTS%\verify-m3.log"
@@ -79,9 +81,9 @@ REM and whose depart time is one hour in the past. verify_m3.py logs in and read
 REM through the backend; if the backend were pointed at another database, [3] (departed-schedule
 REM refund refusal) would fail because the departed schedule would not exist for it.
 REM Before that, prove the backend is actually up: /api/auth/csrf needs no session.
-python -c "import sys,urllib.request; r=urllib.request.urlopen('http://localhost:8089/api/auth/csrf', timeout=10); sys.exit(0 if r.status==200 else 1)" 2>>"%LOG%"
+python -c "import os,sys,urllib.request; b=os.environ.get('FERRY_BASE','http://localhost:8089').rstrip('/'); r=urllib.request.urlopen(b+'/api/auth/csrf', timeout=10); sys.exit(0 if r.status==200 else 1)" 2>>"%LOG%"
 if errorlevel 1 (
-    echo [ERROR] backend API unreachable at http://localhost:8089 - is the backend running?
+    echo [ERROR] backend API unreachable at %FERRY_BASE% - is the backend running?
     set "CODE=1"
     goto :report
 )
