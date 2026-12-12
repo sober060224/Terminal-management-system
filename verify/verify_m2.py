@@ -32,7 +32,7 @@ try:
 except Exception:
     pass
 
-BASE = os.environ.get("FERRY_BASE", "http://localhost:8089")
+BASE = os.environ.get("FERRY_BASE", "http://localhost:8089").rstrip("/")
 STAMP = str(int(time.time() * 1000))[-9:]
 
 # 种子账号（见 docs/api.md 附录）。管理员/售票员密码与 verify_m0.py 保持一致。

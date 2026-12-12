@@ -316,11 +316,11 @@ DELIMITER ;
 
 -- 用户（密码已BCrypt加密：admin123, seller1/seller123, 乘客/123456）
 INSERT INTO user (username, password, role, name, phone, id_card, status) VALUES
-('admin', '$2a$10$Fr.OoKG44B8HiPyHHT9z1O1XnQYM6N7aVZORh20/epKiA8IFUw8Dq', 'ADMIN', '系统管理员', '13800000001', '440100199001011001', 'ACTIVE'),
-('seller1', '$2a$10$ccLqXqcjpnrwyMSSRrkWfudu5bJoEd3DfD6lnMaBzLDXZpfYWQDx2', 'SELLER', '张售票', '13800000002', '440100199002021002', 'ACTIVE'),
-('seller2', '$2a$10$ccLqXqcjpnrwyMSSRrkWfudu5bJoEd3DfD6lnMaBzLDXZpfYWQDx2', 'SELLER', '李售票', '13800000003', '440100199003031003', 'ACTIVE'),
-('passenger1', '$2a$10$NF24UCxyi1QMVBGU/JdAnuWLRh7UCCcmBww4YhwiEV1G.9BNgiwjW', 'PASSENGER', '王乘客', '13800000004', '440100199004041004', 'ACTIVE'),
-('passenger2', '$2a$10$NF24UCxyi1QMVBGU/JdAnuWLRh7UCCcmBww4YhwiEV1G.9BNgiwjW', 'PASSENGER', '赵乘客', '13800000005', '440100199005051005', 'ACTIVE');
+('admin', '$2a$10$Fr.OoKG44B8HiPyHHT9z1O1XnQYM6N7aVZORh20/epKiA8IFUw8Dq', 'ADMIN', '系统管理员', '13800000001', '44010019900101100X', 'ACTIVE'),
+('seller1', '$2a$10$ccLqXqcjpnrwyMSSRrkWfudu5bJoEd3DfD6lnMaBzLDXZpfYWQDx2', 'SELLER', '张售票', '13800000002', '440100199002021007', 'ACTIVE'),
+('seller2', '$2a$10$ccLqXqcjpnrwyMSSRrkWfudu5bJoEd3DfD6lnMaBzLDXZpfYWQDx2', 'SELLER', '李售票', '13800000003', '440100199003031004', 'ACTIVE'),
+('passenger1', '$2a$10$NF24UCxyi1QMVBGU/JdAnuWLRh7UCCcmBww4YhwiEV1G.9BNgiwjW', 'PASSENGER', '王乘客', '13800000004', '440100199004041001', 'ACTIVE'),
+('passenger2', '$2a$10$NF24UCxyi1QMVBGU/JdAnuWLRh7UCCcmBww4YhwiEV1G.9BNgiwjW', 'PASSENGER', '赵乘客', '13800000005', '440100199005051009', 'ACTIVE');
 
 -- 航线
 INSERT INTO route (route_name, start_port, end_port, duration_min, description, status) VALUES

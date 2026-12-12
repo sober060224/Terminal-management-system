@@ -1,12 +1,12 @@
 /**
  * M1B 真实浏览器验收：管理员用户管理页、编辑表单约束和三端个人中心。
  *
- * 用法：node frontend/e2e/m1b-browser.mjs [baseUrl]
+ * 用法：node frontend/e2e/m1b-browser.mjs   （后端地址用环境变量 FERRY_BASE 覆盖）
  */
 import { chromium } from 'playwright'
 import { chromePath } from './chrome.mjs'
 
-const BASE = process.argv[2] || 'http://localhost:8089'
+const BASE = process.env.FERRY_BASE || 'http://localhost:8089'
 const failures = []
 
 function check(label, actual, expected) {
