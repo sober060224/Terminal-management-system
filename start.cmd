@@ -10,7 +10,7 @@ REM would be public to anyone with the repo. The only escape hatch is an explici
 REM FERRY_ALLOW_EPHEMERAL_KEY=1, which generates a random key for this run: tokens
 REM then stop working after a restart, and the WARN below says so.
 if not defined FERRY_REMEMBER_ME_KEY (
-  if not defined FERRY_ALLOW_EPHEMERAL_KEY (
+  if not "%FERRY_ALLOW_EPHEMERAL_KEY%"=="1" (
     echo [ERROR] FERRY_REMEMBER_ME_KEY is not set.
     echo Set a stable random value before starting the backend, e.g.
     echo   setx FERRY_REMEMBER_ME_KEY "a-long-random-string"
