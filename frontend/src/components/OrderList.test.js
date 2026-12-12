@@ -139,6 +139,90 @@ describe('OrderList', () => {
         expect(wrapper.findComponent(RebookDialog).props('modelValue')).toBe(false)
     })
 
+    it('恰好剩 1 小时的票不能改签：与后端 !isAfter(now + 60m) 对齐', async () => {
+        // 后端在「恰好等于 1 小时」时也拒绝（!isAfter），前端必须同样置灰，
+        // 否则用户点了才吃 409。
+        vi.useFakeTimers()
+        try {
+            vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'))
+            const orders = [{
+                ...ORDERS[0],
+                tickets: [{ id: 13, passengerName: '张三', idCard: '440100199001010011', price: '100.00', status: '已支付',
+                    departTime: new Date(Date.now() + 60 * 60 * 1000).toISOString() }]
+            }]
+            const { wrapper } = mountList({ list: vi.fn(async () => pageOf(orders)) })
+            await flushPromises()
+
+            expect(buttonWithText(wrapper, '改签').attributes('disabled')).toBeDefined()
+            // 退票不受这个窗口限制
+            expect(buttonWithText(wrapper, '退票').attributes('disabled')).toBeUndefined()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('剩 1 小时零 1 秒的票可以改签', async () => {
+        vi.useFakeTimers()
+        try {
+            vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'))
+            const orders = [{
+                ...ORDERS[0],
+                tickets: [{ id: 14, passengerName: '张三', idCard: '440100199001010011', price: '100.00', status: '已支付',
+                    departTime: new Date(Date.now() + 60 * 60 * 1000 + 1000).toISOString() }]
+            }]
+            const { wrapper } = mountList({ list: vi.fn(async () => pageOf(orders)) })
+            await flushPromises()
+
+            expect(buttonWithText(wrapper, '改签').attributes('disabled')).toBeUndefined()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('退票按钮不再被改签的 tooltip 包住：hover 退票不会弹改签提示', async () => {
+        const orders = [{
+            ...ORDERS[0],
+            tickets: [{ id: 16, passengerName: '张三', idCard: '440100199001010011', price: '100.00', status: '已支付',
+                departTime: new Date(Date.now() + 30 * 60 * 1000).toISOString() }]
+        }]
+        const { wrapper } = mountList({ list: vi.fn(async () => pageOf(orders)) })
+        await flushPromises()
+
+        // 退票按钮的父元素不应是 tooltip 的触发 span（改签按钮的才是）
+        const refund = buttonWithText(wrapper, '退票')
+        const rebook = buttonWithText(wrapper, '改签')
+        expect(refund.element.parentElement).not.toBe(rebook.element.parentElement)
+    })
+
+    it('发船不足 1 小时的票仍可退票：后端只限制改签', async () => {
+        const orders = [{
+            ...ORDERS[0],
+            tickets: [{ id: 15, passengerName: '张三', idCard: '440100199001010011', price: '100.00', status: '已支付',
+                departTime: new Date(Date.now() + 30 * 60 * 1000).toISOString() }]
+        }]
+        const { wrapper, api } = mountList({ list: vi.fn(async () => pageOf(orders)) })
+        await flushPromises()
+
+        const refund = buttonWithText(wrapper, '退票')
+        expect(refund.attributes('disabled')).toBeUndefined()
+
+        await refundWith(wrapper, '行程变更')
+        expect(api.refund).toHaveBeenCalledWith(15, '行程变更')
+    })
+
+    it('已发船的票不再显示退票与改签按钮', async () => {
+        const orders = [{
+            ...ORDERS[0],
+            tickets: [{ id: 16, passengerName: '张三', idCard: '440100199001010011', price: '100.00', status: '已支付',
+                departTime: new Date(Date.now() - 60 * 1000).toISOString() }]
+        }]
+        const { wrapper } = mountList({ list: vi.fn(async () => pageOf(orders)) })
+        await flushPromises()
+
+        expect(buttonWithText(wrapper, '退票')).toBeUndefined()
+        expect(buttonWithText(wrapper, '改签')).toBeUndefined()
+    })
+
     it('改签候选只给发船 1 小时以上的同航线班次', async () => {
         const soon = new Date(Date.now() + 30 * 60 * 1000).toISOString()
         const { scheduleApi } = await import('../api')
