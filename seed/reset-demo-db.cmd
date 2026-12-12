@@ -27,11 +27,13 @@ if not defined DB_PASSWORD echo [INFO] DB_PASSWORD is not set: connecting as %DB
 REM DB_USERNAME already defaulted above.
 REM Same port source as demo-seed.cmd: what start.cmd published, else 3307.
 if defined DB_PORT goto :port_given
-REM start.cmd publishes the port with `echo %DB_PORT%`, which leaves a trailing space
-REM before CRLF. delims= reads the whole line, so DB_PORT became "3306 " and the 3306
-REM guard below (if not "%DB_PORT%"=="3306") no longer matched: the shared instance would
-REM be dropped and reseeded without FERRY_ALLOW_3306 / FERRY_VERIFY_DB_OK. tokens=1 keeps
-REM the first token only; an empty or whitespace-only file still leaves DB_PORT undefined.
+REM start.cmd writes this file as `>"...\ferry-db.port" echo %DB_PORT%`, which leaves no
+REM trailing space. A hand-written `echo 3306 > temporary\ferry-db.port` (the form people
+REM type) does leave one before CRLF, and delims= reads the whole line, so DB_PORT would
+REM become "3306 " and the guard below (if not "%DB_PORT%"=="3306") would not match: the
+REM shared instance would be dropped and reseeded without FERRY_ALLOW_3306 /
+REM FERRY_VERIFY_DB_OK. tokens=1 keeps the first token only; an empty or whitespace-only
+REM file still leaves DB_PORT undefined, so the 3307 fallback is unchanged.
 if exist "%~dp0..\temporary\ferry-db.port" for /f "usebackq tokens=1 delims= " %%i in ("%~dp0..\temporary\ferry-db.port") do set "DB_PORT=%%i"
 if defined DB_PORT goto :port_given
 set "DB_PORT=3307"
