@@ -19,7 +19,7 @@ try:
 except Exception:
     pass
 
-BASE = os.environ.get("FERRY_BASE", "http://localhost:8089")
+BASE = os.environ.get("FERRY_BASE", "http://localhost:8089").rstrip("/")
 # 已发船班次不在 /api/schedules 里，m3-seed.sql 用 price = 99.99 打标记，
 # verify-m3.cmd 查出自增 id 后通过这个环境变量传进来。
 PAST_SCHEDULE_ID = int(os.environ.get("FERRY_PAST_SCHEDULE_ID", "0") or "0")
@@ -378,7 +378,16 @@ check("管理员能看到订单", isinstance(body["data"]["items"], list) and le
 
 # --- 10. 管理员代退乘客的票 ---
 print("\n[10] 管理员代乘客退票")
-status, body = admin.post(f"/api/tickets/{tid}/refund")
+# 先造一张乘客自己的有效票：管理员代退应成功并全额退（FULL 班次距发船 >2h）
+oid, _ = create_and_pay(passenger, "/api/orders/mine", full["id"], "代退子", next_id_card())
+admin_tid = find_order(passenger, "/api/orders/mine", oid)["tickets"][0]["id"]
+status, body = admin.post(f"/api/tickets/{admin_tid}/refund")
+check("管理员代退乘客票 200", status, 200)
+close("管理员代退全额 100", body["data"]["refundAmount"], 100)
+order = find_order(passenger, "/api/orders/mine", oid)
+check("管理员代退后票状态 已退票", order["tickets"][0]["status"], "已退票")
+check("管理员代退后订单 已退票", order["status"], "已退票")
+status, body = admin.post(f"/api/tickets/{admin_tid}/refund")
 check("已退票再退 409", status, 409)
 
 # --- 11. 改签后再退票：手续费按新班次算（缺陷 #4 回归） ---

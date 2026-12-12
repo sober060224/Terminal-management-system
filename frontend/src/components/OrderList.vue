@@ -102,11 +102,12 @@ function isDeparted(ticket) {
     return !!ticket.departTime && new Date(ticket.departTime).getTime() <= Date.now()
 }
 
-// 距发船不足 1 小时：改签按钮置灰并说明原因，别让用户点了才吃 409；退票不受这个窗口限制
+// 距发船不足 1 小时：改签按钮置灰并说明原因，别让用户点了才吃 409；退票不受这个窗口限制。
+// 边界跟后端 OrderService 的 !isAfter(now + 60m) 对齐：恰好剩 1 小时也不能改签。
 function rebookTip(ticket) {
     if (!ticket.departTime) return ''
     const left = new Date(ticket.departTime).getTime() - Date.now()
-    return left < ACTION_WINDOW_MS ? '距发船不足 1 小时，不能改签（退票仍可办理）' : ''
+    return left <= ACTION_WINDOW_MS ? '距发船不足 1 小时，不能改签（退票仍可办理）' : ''
 }
 
 function openRefund(ticket) {
@@ -213,14 +214,14 @@ onMounted(() => load(searchParams.value))
                 <el-table-column label="操作" min-width="160">
                     <template #default="{ row }">
                         <template v-if="row.status === '已支付' && !isDeparted(row)">
+                            <el-button
+                                size="small"
+                                type="danger"
+                                link
+                                @click="openRefund(row)"
+                            >退票</el-button>
                             <el-tooltip :content="rebookTip(row)" :disabled="!rebookTip(row)">
                                 <span>
-                                    <el-button
-                                        size="small"
-                                        type="danger"
-                                        link
-                                        @click="openRefund(row)"
-                                    >退票</el-button>
                                     <el-button
                                         size="small"
                                         type="primary"
@@ -255,7 +256,7 @@ onMounted(() => load(searchParams.value))
         <el-dialog v-model="refundVisible" title="退票" width="440px" :close-on-click-modal="false">
             <div v-if="refundTicket" class="refund-tip">
                 确认退掉 {{ refundTicket.passengerName }} 的这张 {{ refundTicket.price }} 元船票？可退金额以提交结果为准。
-                <br />距发船不足 2 小时扣 20% 手续费，发船后不能退票。
+                <br />距发船超过 2 小时全额退，不足或等于 2 小时扣 20% 手续费，发船后不能退票。
             </div>
             <el-select v-model="refundReason" placeholder="请选择退票原因" style="width: 100%">
                 <el-option v-for="r in REFUND_REASONS" :key="r" :label="r" :value="r" />

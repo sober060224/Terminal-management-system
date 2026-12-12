@@ -6,6 +6,8 @@ REM mysqld is looked up via FERRY_MYSQL_HOME, then PATH, then the usual install 
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
 if not defined FERRY_REMEMBER_ME_KEY set "FERRY_REMEMBER_ME_KEY=ferry-dev-remember-me-key"
+if not defined DB_USERNAME set "DB_USERNAME=root"
+if not defined DB_PASSWORD echo [INFO] DB_PASSWORD is not set: connecting as %DB_USERNAME% with an empty password.
 set "CODE=0"
 REM The frontend bundle is gitignored and start.cmd never runs npm (it may not be
 REM installed on this machine), so a fresh clone or another machine has none: fail
@@ -38,6 +40,10 @@ set "DB_PORT=3307"
 
 :db_ready
 echo [1/2] MySQL port = %DB_PORT%
+REM Publish the chosen port so demo-seed.cmd and the verify scripts seed the database
+REM the backend actually uses (setlocal hides DB_PORT from every other process).
+if not exist "%~dp0temporary" mkdir "%~dp0temporary"
+>"%~dp0temporary\ferry-db.port" echo %DB_PORT%
 
 cd /d "%~dp0backend"
 if errorlevel 1 goto :nodir
@@ -63,9 +69,16 @@ netstat -ano > "%NETFILE%"
 findstr ":8089 " "%NETFILE%" | findstr "LISTENING" >nul
 if not errorlevel 1 goto :already
 REM run.cmd needs target\cp.txt; a plain "mvnw compile" leaves classes without it.
-if exist "target\cp.txt" goto :launch
+if not exist "target\cp.txt" goto :rebuild_cp
+REM cp.txt holds this machine's absolute ~/.m2 paths. A copied project, a changed Windows
+REM account or a cleaned ~/.m2 leaves them dangling, so check the first entry before trusting it.
+for /f "delims=;" %%i in (target\cp.txt) do if not exist "%%i" goto :rebuild_cp
+goto :launch
+:rebuild_cp
 echo [2/2] rebuilding classpath file target\cp.txt ...
-call mvnw.cmd -B -o dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+del /q "target\cp.txt" "target\run.args" 2>nul
+call mvnw.cmd -B dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+if errorlevel 1 goto :buildfail
 :launch
 echo [2/2] starting backend on 8089 ...
 call run.cmd
@@ -103,7 +116,8 @@ set "WAIT_PORT=%~1"
 set /a WAIT_LEFT=%~2
 :wait_loop
 netstat -ano > "%NETFILE%"
-findstr "0.0.0.0:%WAIT_PORT% " "%NETFILE%" | findstr "LISTENING" >nul
+REM Same wide match as :port_up, so a MySQL bound only to 127.0.0.1 or [::] is not missed.
+findstr ":%WAIT_PORT% " "%NETFILE%" | findstr "LISTENING" >nul
 if not errorlevel 1 exit /b 0
 set /a WAIT_LEFT=%WAIT_LEFT%-1
 if %WAIT_LEFT% leq 0 exit /b 1
@@ -162,6 +176,8 @@ echo.
 echo [ERROR] backend\target\classes\static\index.html is missing after the mirror.
 echo [ERROR] The app would serve a blank page. Delete backend\target and rerun
 echo [ERROR] start.cmd, or run "mvnw.cmd -B -o compile" in backend once.
+:buildfail
+echo [ERROR] Maven build failed; fix the error above and rerun.
 set "CODE=1"
 goto :end
 
@@ -180,7 +196,9 @@ goto :end
 :nowait
 echo [ERROR] MySQL on port 3307 did not start listening within 30s.
 echo Check the error log (%MYSQL_ERR_LOG%) and the data dir above:
-powershell -NoProfile -Command "Get-Content -LiteralPath '%MYSQL_ERR_LOG%' -Tail 15" 2>nul
+REM Read the path from the environment, not from a quoted literal: a data dir containing a
+REM single quote would otherwise terminate the PowerShell string early.
+powershell -NoProfile -Command "Get-Content -LiteralPath $env:MYSQL_ERR_LOG -Tail 15" 2>nul
 set "CODE=1"
 goto :end
 

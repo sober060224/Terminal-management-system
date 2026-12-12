@@ -100,7 +100,7 @@ describe('PresetPassengerSelect 只读选择器', () => {
         })
         await flushPromises()
         const select = wrapper.findComponent(ElSelect)
-const options = wrapper.findAllComponents(ElOption)
+        const options = wrapper.findAllComponents(ElOption)
         expect(options.length).toBe(1)
         expect(options[0].props('label')).toBe('自存乘客')
     })

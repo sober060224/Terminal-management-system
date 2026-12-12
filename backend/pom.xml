@@ -85,7 +85,10 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <!-- 锁 3.5.4：Spring Boot 4.2.0 默认的 3.6.1 没进本机 ~/.m2，离线构建会挂 -->
+                <!-- 锁 3.5.4：本机 ~/.m2 里只有 maven-surefire-plugin 3.6.1 的主包，
+                     它运行时依赖的 surefire-junit-platform / surefire-booter 等子模块只有 3.5.4，
+                     所以用默认的 3.6.1 离线构建（mvnw.cmd -o）会在跑测试前挂掉。
+                     联网环境可以删掉这个 pin。 -->
                 <version>3.5.4</version>
             </plugin>
             <plugin>
