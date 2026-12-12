@@ -19,7 +19,7 @@
 
 ## 跑起来
 
-Windows 上先设置 `FERRY_REMEMBER_ME_KEY`（系统/用户环境变量，或启动 `start.cmd` 的终端），再启动整套（MySQL + 后端 8089），用 `stop.cmd` 停掉。
+Windows 上用 `start.cmd` 启动整套（MySQL + 后端 8089），用 `stop.cmd` 停掉。`start.cmd` 会给 `FERRY_REMEMBER_ME_KEY` 填一个开发默认值 `ferry-dev-remember-me-key`（只适合本机开发）；除本地开发外，请自己设置一个稳定随机值（系统/用户环境变量，或启动 `start.cmd` 的终端）。
 下面是手动步骤，脚本只是把它们串起来。
 
 ### 1. 建库
@@ -59,7 +59,7 @@ demo-seed.cmd
 初始化只做一次；之后 `start.cmd` 检测到数据目录已存在就正常拉起。
 
 ```powershell
-$env:FERRY_REMEMBER_ME_KEY = '<稳定随机值>'
+$env:FERRY_REMEMBER_ME_KEY = '<稳定随机值>'  # 手动跑 run.cmd 时必填；start.cmd 会自己填开发默认值
 cd backend
 mvnw.cmd -B compile
 mvnw.cmd -B dependency:build-classpath -Dmdep.outputFile=target/cp.txt
@@ -67,9 +67,9 @@ run.cmd
 ```
 
 `run.cmd` 直接用 `java` 启动（classpath 走 argfile），不经过 `spring-boot-maven-plugin`。
-首次构建需要联网下载依赖（`start.cmd` 与下面的命令都不带 `-o`）；`~/.m2` 已预热后可以自己加回 `-o` 离线跑。
+首次构建需要联网下载依赖：`start.cmd` 的首次构建走离线（`-o`，依赖需已在 `~/.m2`），classpath 重建（`target\cp.txt` 缺失或失效）先试离线、失败再联网；下面的手动命令默认联网，`~/.m2` 已预热后可以自己加 `-o` 离线跑。
 数据库连接读环境变量 `DB_USERNAME`（默认 root）、`DB_PASSWORD`（自建实例默认空密码，可不设）；端口用 `DB_PORT`（默认 3306，`start.cmd` 探测后会改写并写进 `temporary\ferry-db.port`）。
-Remember Me 使用 `FERRY_REMEMBER_ME_KEY` 作为签名密钥，必须设置稳定值；未设置时后端拒绝启动。
+Remember Me 使用 `FERRY_REMEMBER_ME_KEY` 作为签名密钥：`start.cmd` 会填开发默认值 `ferry-dev-remember-me-key`（仅限本机开发），手动跑 `run.cmd` 时必须自己设置；变量为空时后端拒绝启动。除本地开发外，请换成稳定随机值。
 `stop.cmd` / `stop.ps1` 一键停后端（8089）和自建 MySQL 实例（3307），不碰系统 MySQL80 服务。
 
 ### 3. 起前端（端口 5174）
@@ -123,7 +123,7 @@ cd backend && mvnw.cmd -B test -Dtest=ConcurrentRefundIT,SeatOwnershipIT
 | 变量 | 用途 | 默认 |
 |---|---|---|
 | `FERRY_MYSQL_BIN` | `mysql` 客户端完整路径 | PATH 里的 `mysql` |
-| `FERRY_REMEMBER_ME_KEY` | Remember Me 签名密钥 | 无（必填，部署时使用稳定随机值） |
+| `FERRY_REMEMBER_ME_KEY` | Remember Me 签名密钥 | `start.cmd` 填开发默认值 `ferry-dev-remember-me-key`（仅本机开发）；手动跑 `run.cmd` 时必填；非本地开发请用稳定随机值 |
 | `FERRY_CHROME` | 浏览器可执行文件完整路径 | Playwright 自带 Chromium |
 | `DB_PORT` | MySQL 端口 | `start.cmd` 自动探测 3306 / 3307 并写进 `temporary\ferry-db.port`，脚本按 `DB_PORT` → 该文件 → 3307 取值 |
 | `DB_PASSWORD` | MySQL root 密码 | 空（自建实例 `--initialize-insecure`，脚本走 `MYSQL_PWD`，不设也能跑） |

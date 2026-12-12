@@ -67,7 +67,7 @@ call mvnw.cmd -B -o dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 :run
 netstat -ano > "%NETFILE%"
 findstr ":8089 " "%NETFILE%" | findstr "LISTENING" >nul
-if not errorlevel 1 goto :already
+if not errorlevel 1 goto :probe_already
 REM run.cmd needs target\cp.txt; a plain "mvnw compile" leaves classes without it.
 if not exist "target\cp.txt" goto :rebuild_cp
 REM cp.txt holds this machine's absolute ~/.m2 paths. A copied project, a changed Windows
@@ -76,7 +76,13 @@ for /f "delims=;" %%i in (target\cp.txt) do if not exist "%%i" goto :rebuild_cp
 goto :launch
 :rebuild_cp
 echo [2/2] rebuilding classpath file target\cp.txt ...
-del /q "target\cp.txt" "target\run.args" 2>nul
+REM Keep the existing cp.txt: run.cmd rewrites target\run.args on every start, but a
+REM classpath build that fails (no network) must not leave the offline start path
+REM without any cp.txt. Offline first, it works whenever ~/.m2 is warm.
+del /q "target\run.args" 2>nul
+call mvnw.cmd -B -o dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+if not errorlevel 1 goto :launch
+echo [WARN] offline classpath build failed, retrying online ...
 call mvnw.cmd -B dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 if errorlevel 1 goto :buildfail
 :launch
@@ -84,6 +90,18 @@ echo [2/2] starting backend on 8089 ...
 call run.cmd
 set "CODE=%ERRORLEVEL%"
 goto :end
+:probe_already
+REM Anything listening on 8089 is not proof it is this backend. /api/auth/csrf needs no
+REM session (the endpoint verify\verify-m3.cmd probes), so a 200 identifies our app.
+powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8089/api/auth/csrf' -TimeoutSec 5; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
+if errorlevel 1 goto :foreign_8089
+goto :already
+
+:foreign_8089
+echo [ERROR] port 8089 is held by something that is not this backend
+set "CODE=1"
+goto :end
+
 :already
 echo [2/2] backend is already listening on 8089: http://localhost:8089/
 echo Run stop.cmd first if you want a fresh restart.

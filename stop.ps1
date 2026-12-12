@@ -17,6 +17,12 @@ $expected = @{ 8089 = 'java.exe'; 3307 = 'mysqld.exe' }
 $repoRoot = [IO.Path]::GetFullPath($PSScriptRoot)
 $dataDir = if ($env:MYSQL_DATA_DIR) { $env:MYSQL_DATA_DIR } else { Join-Path $repoRoot 'temporary\mysql-local\data' }
 $dataDir = [IO.Path]::GetFullPath($dataDir)
+# This repo's own java argfile: run.cmd writes it to backend\target\run.args.
+$argFile = [IO.Path]::GetFullPath((Join-Path $repoRoot 'backend\target\run.args'))
+# FERRY_STOP_FORCE=1 is an explicit opt-in: stop whatever java.exe holds 8089 without
+# the ownership check (for a backend the checks below cannot prove is ours).
+$force = $env:FERRY_STOP_FORCE -eq '1'
+if ($force) { Write-Host '[INFO] FERRY_STOP_FORCE=1: stopping the port 8089 listener without the ownership check' }
 # Ancestors that may have launched our backend, with their path relative to $repoRoot:
 # start.cmd (what start.cmd itself uses) and backend\run.cmd (started by hand / from an IDE).
 # Both are checked against this repo's path, so another clone's copy does not count.
@@ -51,11 +57,18 @@ function Test-Owned($proc, [int]$port) {
     $cmd = $proc.CommandLine
     if (-not $cmd) { return $false }
     if ($expected[$port] -eq 'java.exe') {
-        # run.cmd runs "java @target/run.args" with cwd = backend: the command line
-        # only shows the relative argfile, and Win32_Process exposes no working
-        # directory, so neither proves which repo the JVM belongs to. The parent
-        # chain does.
         if ($cmd -notmatch 'run\.args' -and $cmd -notmatch 'FerryApplication') { return $false }
+        # The parent chain alone cannot prove ownership: a backend started from
+        # PowerShell, a terminal or an IDE has no start.cmd / run.cmd above it. The
+        # argfile the JVM was launched with does name the repo, so compare it with
+        # this repo's own copy. run.cmd launches "java @target/run.args" with
+        # cwd = backend and Win32_Process exposes no working directory, so a relative
+        # token is resolved against backend\, an absolute one is compared as is.
+        foreach ($m in [regex]::Matches($cmd, '@"?([^"\s]*run\.args)"?')) {
+            $used = $m.Groups[1].Value
+            if (-not [IO.Path]::IsPathRooted($used)) { $used = Join-Path (Join-Path $repoRoot 'backend') $used }
+            if ([String]::Equals([IO.Path]::GetFullPath($used), $argFile, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        }
         return Test-StartedHere $proc.ProcessId
     }
     return $cmd.IndexOf($dataDir, [StringComparison]::OrdinalIgnoreCase) -ge 0
@@ -115,7 +128,9 @@ function Stop-PortListener([int]$port) {
         }
         $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$procId"
         if (-not $proc) { continue }
-        if (-not (Test-Owned $proc $port)) {
+        if ($port -eq 8089 -and $force) {
+            Write-Host "[INFO] FERRY_STOP_FORCE=1: stopping PID $procId ($name) on port 8089 without the ownership check"
+        } elseif (-not (Test-Owned $proc $port)) {
             Write-Host "[WARN] port $port is held by PID $procId ($name), but its command line does not point at this repo; left alone"
             continue
         }
@@ -131,12 +146,16 @@ function Stop-PortListener([int]$port) {
 foreach ($port in 8089, 3307) { Stop-PortListener $port }
 
 # Fallback: processes may be alive without holding the port yet.
-Get-CimInstance Win32_Process -Filter "Name='java.exe'" |
-    Where-Object { $_.CommandLine -and (Test-Owned $_ 8089) } |
-    ForEach-Object {
+Get-CimInstance Win32_Process -Filter "Name='java.exe'" | ForEach-Object {
+    if ($_.CommandLine -and (Test-Owned $_ 8089)) {
         Write-Host "stopping backend process PID $($_.ProcessId) ..."
         Stop-Process -Id $_.ProcessId -Force
+    } else {
+        # Never exit looking successful while a java.exe is still running: name every
+        # process this script left alone, together with the command to stop it by hand.
+        Write-Host "[WARN] java.exe PID $($_.ProcessId) left alone (not started from this repo); run: taskkill /PID $($_.ProcessId) /F"
     }
+}
 
 # Same fallback for the workspace mysqld, matched on its data dir so that the
 # system MySQL80 service (other data dir, port 3306) is never touched. This also

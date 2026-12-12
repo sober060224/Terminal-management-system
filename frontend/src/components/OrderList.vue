@@ -102,12 +102,12 @@ function isDeparted(ticket) {
     return !!ticket.departTime && new Date(ticket.departTime).getTime() <= Date.now()
 }
 
-// 距发船不足 1 小时：改签按钮置灰并说明原因，别让用户点了才吃 409；退票不受这个窗口限制。
+// 距发船不足或等于 1 小时：改签按钮置灰并说明原因，别让用户点了才吃 409；退票不受这个窗口限制。
 // 边界跟后端 OrderService 的 !isAfter(now + 60m) 对齐：恰好剩 1 小时也不能改签。
 function rebookTip(ticket) {
     if (!ticket.departTime) return ''
     const left = new Date(ticket.departTime).getTime() - Date.now()
-    return left <= ACTION_WINDOW_MS ? '距发船不足 1 小时，不能改签（退票仍可办理）' : ''
+    return left <= ACTION_WINDOW_MS ? '距发船不足或等于 1 小时，不能改签（退票仍可办理）' : ''
 }
 
 function openRefund(ticket) {

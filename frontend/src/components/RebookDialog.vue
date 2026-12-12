@@ -32,7 +32,7 @@ function farEnough(time) {
     return !!time && new Date(time).getTime() > Date.now() + ACTION_WINDOW_MS
 }
 
-// 原班次已经不足 1 小时：后端必然 409，直接把候选清空并说明原因
+// 原班次已经不足或等于 1 小时：后端必然 409，直接把候选清空并说明原因
 const originTooLate = computed(() => !!props.origin?.departTime && !farEnough(props.origin.departTime))
 
 // 同航线可改签班次（排除原班次自身，且距发船 1 小时以上）
@@ -48,8 +48,8 @@ const candidates = computed(() =>
 
 const emptyText = computed(() =>
     originTooLate.value
-        ? '原班次距发船不足 1 小时，已经不能改签'
-        : '没有满足条件的同航线班次（目标班次需在发船前 1 小时以上）'
+        ? '原班次距发船不足或等于 1 小时，已经不能改签'
+        : '没有满足条件的同航线班次（目标班次需在发船前超过 1 小时）'
 )
 
 // 「原班次」要显示航线+时间而不是裸 id。列表接口的票只带 departTime、不带航线名，
@@ -129,7 +129,7 @@ async function confirm() {
             </el-descriptions>
 
             <div class="field">
-                <div class="label">选择目标班次（仅同航线，且发船前 1 小时以上）</div>
+                <div class="label">选择目标班次（仅同航线，且发船前超过 1 小时）</div>
                 <el-select
                     v-model="targetSchedule"
                     placeholder="请选择目标班次"

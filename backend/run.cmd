@@ -1,6 +1,8 @@
 @echo off
 REM Run backend directly with java: target/classes plus target/cp.txt, no spring-boot:run fork.
 REM Prereq: mvnw.cmd compile and dependency:build-classpath already run.
+REM FERRY_REMEMBER_ME_KEY must be set when run.cmd is used on its own: start.cmd supplies a
+REM development default, this script does not, and the backend refuses to start without it.
 REM The classpath is ~11KB: FOR /F drops over-long lines, so PowerShell writes a java argfile.
 REM Two argfile details, both verified on JDK 24 / Windows:
 REM   * encoding = [Text.Encoding]::Default on both sides. java reads @argfile with the platform
