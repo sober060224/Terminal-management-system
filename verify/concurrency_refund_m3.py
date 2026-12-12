@@ -25,7 +25,7 @@ try:
 except Exception:
     pass
 
-BASE = os.environ.get("FERRY_BASE", "http://localhost:8089")
+BASE = os.environ.get("FERRY_BASE", "http://localhost:8089").rstrip("/")
 ROUNDS = int(os.environ.get("ROUNDS", "10"))
 
 # 本轮自己创建的订单，退出时清掉，库才不会越跑越脏（P2-7）。

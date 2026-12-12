@@ -10,12 +10,13 @@ REM Usage: verify\verify-m3.cmd ; log saved to temporary\dbpractice-m3\ in this 
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
 if not defined FERRY_ARTIFACTS set "FERRY_ARTIFACTS=%~dp0..\temporary\dbpractice-m3"
+if not defined FERRY_BASE set "FERRY_BASE=http://localhost:8089"
 set "CODE="
 set "DIR=%FERRY_ARTIFACTS%"
 set "LOG=%FERRY_ARTIFACTS%\verify-m3.log"
 if not exist "%DIR%" mkdir "%DIR%"
 if not defined DB_USERNAME set "DB_USERNAME=root"
-if not defined FERRY_BASE set "FERRY_BASE=http://localhost:8089"
+
 set "MYSQL_PWD=%DB_PASSWORD%"
 
 :port
@@ -51,6 +52,11 @@ echo using port %DB_PORT% > "%LOG%"
 "%MYSQL_BIN%" %OPTS% < "%~dp0m3-seed.sql" >> "%LOG%" 2>&1
 if errorlevel 1 set "CODE=1"
 if defined CODE goto :report
+REM The cleanup below deletes schedule rows on route 1 / ship 1 priced 88.88 / 99.99 /
+REM 100.00 / 120.00 / 130.00 that no order or ticket references. Those prices are this
+REM script's own markers, but if start.cmd reused a shared 3306 instance that already
+REM held hand-made schedules at the same prices, they would be deleted too. Run the
+REM acceptance script against the repo-local 3307 instance, not a shared database.
 
 REM The departed schedule never appears in /api/schedules, so the seed tags it with price 99.99.
 set "FERRY_PAST_SCHEDULE_ID="
@@ -75,7 +81,7 @@ REM and whose depart time is one hour in the past. verify_m3.py logs in and read
 REM through the backend; if the backend were pointed at another database, [3] (departed-schedule
 REM refund refusal) would fail because the departed schedule would not exist for it.
 REM Before that, prove the backend is actually up: /api/auth/csrf needs no session.
-python -c "import sys,urllib.request; r=urllib.request.urlopen('%FERRY_BASE%/api/auth/csrf', timeout=10); sys.exit(0 if r.status==200 else 1)" 2>>"%LOG%"
+python -c "import os,sys,urllib.request; b=os.environ.get('FERRY_BASE','http://localhost:8089').rstrip('/'); r=urllib.request.urlopen(b+'/api/auth/csrf', timeout=10); sys.exit(0 if r.status==200 else 1)" 2>>"%LOG%"
 if errorlevel 1 (
     echo [ERROR] backend API unreachable at %FERRY_BASE% - is the backend running?
     set "CODE=1"

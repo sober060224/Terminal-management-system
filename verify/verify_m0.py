@@ -21,7 +21,7 @@ try:
 except Exception:
     pass
 
-BASE = os.environ.get("FERRY_BASE", "http://localhost:8089")
+BASE = os.environ.get("FERRY_BASE", "http://localhost:8089").rstrip("/")
 STAMP = str(int(time.time() * 1000))[-9:]
 PASSWORD = "Pass123456"
 
