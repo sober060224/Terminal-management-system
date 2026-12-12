@@ -11,26 +11,34 @@ $expected = @{ 8089 = 'java.exe'; 3307 = 'mysqld.exe' }
 # Ownership check: a java.exe / mysqld.exe on our ports is only ours when its
 # command line points at this repo. Otherwise another instance on the same port
 # would be killed by mistake.
-# The repo this script belongs to. $PSScriptRoot can be reached through a junction,
-# so resolve it to a real path before comparing.
-$repoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$dataDir = if ($env:MYSQL_DATA_DIR) { $env:MYSQL_DATA_DIR } else { Join-Path $PSScriptRoot 'temporary\mysql-local\data' }
+# The repo this script belongs to: this file sits in the repo root, so $PSScriptRoot
+# is already it (Split-Path -Parent would step up out of the repo). $PSScriptRoot can be
+# reached through a junction, so resolve it to a real path before comparing.
+$repoRoot = [IO.Path]::GetFullPath($PSScriptRoot)
+$dataDir = if ($env:MYSQL_DATA_DIR) { $env:MYSQL_DATA_DIR } else { Join-Path $repoRoot 'temporary\mysql-local\data' }
 $dataDir = [IO.Path]::GetFullPath($dataDir)
-$backendDir = [IO.Path]::GetFullPath((Join-Path $repoRoot 'backend'))
+# Ancestors that may have launched our backend, with their path relative to $repoRoot:
+# start.cmd (what start.cmd itself uses) and backend\run.cmd (started by hand / from an IDE).
+# Both are checked against this repo's path, so another clone's copy does not count.
+$launchers = @('start.cmd', 'backend\run.cmd')
 
 function Test-StartedHere([int]$processId) {
-    # start.cmd launches the backend as its own child, so walking up the parent
-    # chain until we meet this repo's start.cmd proves the process is ours. An
-    # unrelated java.exe that merely happens to use a run.args argfile has a
-    # different ancestry and is rejected.
+    # start.cmd / run.cmd launch the backend as their own child, so walking up the parent
+    # chain until we meet one of this repo's launchers proves the process is ours. An
+    # unrelated java.exe that merely happens to use a run.args argfile has a different
+    # ancestry and is rejected. The launcher must also be *this* repo's copy: another
+    # clone's start.cmd has the same file name, so the command line has to contain $repoRoot.
     $cur = $processId
     for ($i = 0; $i -lt 8; $i++) {
         $p = Get-CimInstance Win32_Process -Filter "ProcessId=$cur"
         if (-not $p) { return $false }
-        if ($p.Name -eq 'cmd.exe' -and $p.CommandLine -and
-            $p.CommandLine.IndexOf('start.cmd', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
-            (Test-Path -LiteralPath (Join-Path $repoRoot 'start.cmd'))) {
-            return $true
+        if ($p.Name -eq 'cmd.exe' -and $p.CommandLine) {
+            foreach ($launcher in $launchers) {
+                if ($p.CommandLine.IndexOf($launcher, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $launcher))) { continue }
+                if ($p.CommandLine.IndexOf($repoRoot, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                return $true
+            }
         }
         $next = $p.ParentProcessId
         if (-not $next -or $next -eq $cur) { return $false }
