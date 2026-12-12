@@ -3,7 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { scheduleApi, orderApi } from '../../api'
-import { presetPassengers } from '../../utils/presetPassengers'
+import PresetPassengerSelect from '../../components/PresetPassengerSelect.vue'
+import { applyPresetFill } from '../../utils/presetPassengers'
 import SeatMap from '../../components/SeatMap.vue'
 
 const route = useRoute()
@@ -71,18 +72,10 @@ function removeRow(index) {
 }
 
 function fillPreset(preset) {
-    const row = passengers.value.find(p => !p.passengerName && !p.idCard && !p.phone)
-    if (!row) {
-        ElMessage.warning('请先点击上方座位添加乘客行')
-        return
+    const result = applyPresetFill(passengers.value, preset)
+    if (!result.ok) {
+        ElMessage.warning(result.message)
     }
-    if (passengers.value.some(p => p !== row && p.idCard.trim().toUpperCase() === preset.idCard.toUpperCase())) {
-        ElMessage.warning(`${preset.name} 已填入其他座位`)
-        return
-    }
-    row.passengerName = preset.name
-    row.idCard = preset.idCard
-    row.phone = preset.phone
 }
 
 function validate() {
@@ -159,14 +152,7 @@ onMounted(load)
 
         <div class="section-title">乘客信息（最多 5 张票）</div>
         <div class="preset-bar">
-            <span class="preset-label">快捷填充</span>
-            <el-button
-                v-for="p in presetPassengers"
-                :key="p.idCard"
-                size="small"
-                plain
-                @click="fillPreset(p)"
-            >填入 {{ p.name }}</el-button>
+            <PresetPassengerSelect @fill="fillPreset" />
         </div>
         <el-table :data="passengers" border size="small" empty-text="点击上方座位开始填写">
             <el-table-column prop="seatNo" label="座位号" width="90" />
@@ -262,8 +248,4 @@ onMounted(load)
     margin-bottom: 8px;
 }
 
-.preset-label {
-    font-size: 13px;
-    color: #909399;
-}
 </style>
