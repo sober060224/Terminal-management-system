@@ -39,6 +39,12 @@ const routes = [
                 meta: { roles: ['PASSENGER', 'ADMIN'], title: '我的船票' }
             },
             {
+                path: 'presets',
+                name: 'presets',
+                component: () => import('../views/passenger/PresetPassengers.vue'),
+                meta: { roles: ['PASSENGER', 'ADMIN'], title: '常用乘客' }
+            },
+            {
                 path: 'schedule/:id',
                 name: 'seat-select',
                 component: () => import('../views/passenger/SeatSelect.vue'),
@@ -102,6 +108,12 @@ const routes = [
                 meta: { roles: ['ADMIN'], title: '班次管理' }
             },
             {
+                path: 'presets',
+                name: 'admin-presets',
+                component: () => import('../views/passenger/PresetPassengers.vue'),
+                meta: { roles: ['ADMIN'], title: '常用乘客' }
+            },
+            {
                 path: 'schedules/:id',
                 name: 'admin-schedule-detail',
                 component: () => import('../views/admin/AdminScheduleDetail.vue'),
@@ -125,6 +137,12 @@ const routes = [
                 name: 'seller-profile',
                 component: () => import('../views/ProfileView.vue'),
                 meta: { roles: ['SELLER', 'ADMIN'], title: '个人中心' }
+            },
+            {
+                path: 'presets',
+                name: 'seller-presets',
+                component: () => import('../views/passenger/PresetPassengers.vue'),
+                meta: { roles: ['SELLER', 'ADMIN'], title: '常用乘客' }
             },
             {
                 path: 'orders',

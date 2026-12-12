@@ -41,7 +41,15 @@ def db_user():
 
 def mysql_env():
     """密码走 MYSQL_PWD 而不是 -p：密码为空时裸 -p 会变成交互提示，
-    而 stdin 正被我们拿来喂 .sql 文件，mysql 会把 SQL 当成密码读走。"""
+    而 stdin 正被我们拿来喂 .sql 文件，mysql 会把 SQL 当成密码读走。
+
+    取值顺序与全仓一致：DB_PASSWORD 无条件驱动 MYSQL_PWD（README.md、demo-seed.cmd、
+    verify-db.cmd、verify-m3.cmd、verify-m3-browser.cmd 都这么做），这样直接执行
+    `python verify/verify_m3.py` 连接带密码的库时不会认证失败。
+    这里不做「调用方已显式设置 MYSQL_PWD 就尊重它」的判断：终端残留的旧 MYSQL_PWD
+    遇到空密码实例（--initialize-insecure）会认证失败；显式传空串 MYSQL_PWD="" 时，
+    按 key 判断与按值判断的语义又互相矛盾。统一为 DB_PASSWORD 覆盖。
+    """
     env = dict(os.environ)
     env["MYSQL_PWD"] = os.environ.get("DB_PASSWORD", "")
     return env

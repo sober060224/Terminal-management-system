@@ -12,22 +12,35 @@ describe('navigation', () => {
             { path: '/admin/schedules', title: '班次管理', icon: 'Calendar' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
-            { path: '/', title: '查询班次', icon: 'Van' }
+            { path: '/', title: '查询班次', icon: 'Van' },
+            { path: '/admin/presets', title: '常用乘客', icon: 'Avatar' }
         ])
     })
 
     it('售票员只看到售票入口', () => {
         expect(withoutRoles(navigationFor('SELLER'))).toEqual([
             { path: '/seller/sell', title: '代售开票', icon: 'CirclePlus' },
-            { path: '/seller/orders', title: '代售订单', icon: 'Document' }
+            { path: '/seller/orders', title: '代售订单', icon: 'Document' },
+            { path: '/seller/presets', title: '常用乘客', icon: 'Avatar' }
         ])
     })
 
     it('乘客看到查询和我的船票', () => {
         expect(withoutRoles(navigationFor('PASSENGER'))).toEqual([
             { path: '/', title: '查询班次', icon: 'Van' },
-            { path: '/my-orders', title: '我的船票', icon: 'Document' }
+            { path: '/my-orders', title: '我的船票', icon: 'Document' },
+            { path: '/presets', title: '常用乘客', icon: 'Avatar' }
         ])
+    })
+
+    it('常用乘客是辅助入口：各角色主业务入口都排在它前面', () => {
+        // 乘客端第一入口必须是「查询班次」
+        expect(navigationFor('PASSENGER')[0].path).toBe('/')
+        for (const role of ['ADMIN', 'SELLER', 'PASSENGER']) {
+            const items = navigationFor(role)
+            const presetAt = items.findIndex(i => i.path.endsWith('/presets') || i.path === '/presets')
+            expect(presetAt).toBe(items.length - 1)
+        }
     })
 
     it('未知角色没有菜单，包括对象原型属性名', () => {

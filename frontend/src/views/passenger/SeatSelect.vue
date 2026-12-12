@@ -3,6 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { scheduleApi, orderApi } from '../../api'
+import PresetPassengerSelect from '../../components/PresetPassengerSelect.vue'
+import { applyPresetFill } from '../../utils/presetPassengers'
 import SeatMap from '../../components/SeatMap.vue'
 
 const route = useRoute()
@@ -67,6 +69,13 @@ function onSelect(seat) {
 
 function removeRow(index) {
     passengers.value.splice(index, 1)
+}
+
+function fillPreset(preset) {
+    const result = applyPresetFill(passengers.value, preset)
+    if (!result.ok) {
+        ElMessage.warning(result.message)
+    }
 }
 
 function validate() {
@@ -142,6 +151,9 @@ onMounted(load)
         <SeatMap v-if="!loading" :seats="seats" :selected="selectedSeats" @select="onSelect" />
 
         <div class="section-title">乘客信息（最多 5 张票）</div>
+        <div class="preset-bar">
+            <PresetPassengerSelect @fill="fillPreset" />
+        </div>
         <el-table :data="passengers" border size="small" empty-text="点击上方座位开始填写">
             <el-table-column prop="seatNo" label="座位号" width="90" />
             <el-table-column label="姓名">
@@ -229,4 +241,11 @@ onMounted(load)
     margin-top: 12px;
     text-align: right;
 }
+.preset-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
 </style>
