@@ -52,6 +52,16 @@ const emptyText = computed(() =>
         : '没有满足条件的同航线班次（目标班次需在发船前 1 小时以上）'
 )
 
+// 「原班次」要显示航线+时间而不是裸 id。列表接口的票只带 departTime、不带航线名，
+// 但本弹窗已经拉了全量班次，用 origin.scheduleId 反查即可；查不到（原班次已发船/已删）再退回时间。
+const originLabel = computed(() => {
+    if (!props.origin) return ''
+    const s = schedules.value.find(x => x.id === props.origin.scheduleId)
+    if (s) return `${s.routeName} ${s.departTime}`
+    if (props.origin.routeName) return `${props.origin.routeName} ${props.origin.departTime}`
+    return props.origin.departTime ? String(props.origin.departTime) : String(props.origin.scheduleId ?? '')
+})
+
 watch(visible, async (open) => {
     if (open) {
         targetSchedule.value = null
@@ -114,7 +124,7 @@ async function confirm() {
     <el-dialog v-model="visible" title="改签船票" width="720px" :close-on-click-modal="false">
         <template v-if="origin">
             <el-descriptions :column="2" border size="small" style="margin-bottom: 14px">
-                <el-descriptions-item label="原班次">{{ origin.scheduleId }}</el-descriptions-item>
+                <el-descriptions-item label="原班次">{{ originLabel }}</el-descriptions-item>
                 <el-descriptions-item label="原票价">{{ origin.price }}</el-descriptions-item>
             </el-descriptions>
 
