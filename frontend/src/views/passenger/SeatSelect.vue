@@ -138,7 +138,8 @@ onMounted(load)
             </el-descriptions-item>
         </el-descriptions>
 
-        <SeatMap :seats="seats" :selected="selectedSeats" @select="onSelect" />
+        <!-- 座位还在加载时先不渲染座位图：空数组会被 SeatMap 误判成「该班次暂无座位」 -->
+        <SeatMap v-if="!loading" :seats="seats" :selected="selectedSeats" @select="onSelect" />
 
         <div class="section-title">乘客信息（最多 5 张票）</div>
         <el-table :data="passengers" border size="small" empty-text="点击上方座位开始填写">

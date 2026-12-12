@@ -10,12 +10,13 @@ REM Usage: verify\verify-m3.cmd ; log saved to temporary\dbpractice-m3\ in this 
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
 if not defined FERRY_ARTIFACTS set "FERRY_ARTIFACTS=%~dp0..\temporary\dbpractice-m3"
+if not defined FERRY_BASE set "FERRY_BASE=http://localhost:8089"
 set "CODE="
 set "DIR=%FERRY_ARTIFACTS%"
 set "LOG=%FERRY_ARTIFACTS%\verify-m3.log"
 if not exist "%DIR%" mkdir "%DIR%"
 if not defined DB_USERNAME set "DB_USERNAME=root"
-if not defined FERRY_BASE set "FERRY_BASE=http://localhost:8089"
+
 set "MYSQL_PWD=%DB_PASSWORD%"
 
 :port
