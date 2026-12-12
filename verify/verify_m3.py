@@ -19,7 +19,7 @@ try:
 except Exception:
     pass
 
-BASE = os.environ.get("FERRY_BASE", "http://localhost:8089")
+BASE = os.environ.get("FERRY_BASE", "http://localhost:8089").rstrip("/")
 # 已发船班次不在 /api/schedules 里，m3-seed.sql 用 price = 99.99 打标记，
 # verify-m3.cmd 查出自增 id 后通过这个环境变量传进来。
 PAST_SCHEDULE_ID = int(os.environ.get("FERRY_PAST_SCHEDULE_ID", "0") or "0")

@@ -1,4 +1,4 @@
--- M3 验收种子：相对 NOW() 造 4 个测试班次（航线 1），座位由
+-- M3 验收种子：相对 NOW() 造 6 个测试班次（航线 1，船 1），座位由
 -- trg_schedule_generate_seats 自动生成。每次运行追加一批，脚本按
 -- 「route 1 + price 100/120 + 最大 id」挑最新一批，旧批次不影响断言。
 --   FULL   : +3 天，票价 100 —— 预计全额退 100
@@ -11,6 +11,10 @@
 --            verify_m3.py 开头的同实例校验断言它出现在列表里
 --            发船时刻与其它种子错开：uk_ship_depart 是 (ship_id, depart_time) 唯一键，
 --            同船同刻只能有一个班次（database.sql:62）。
+-- total_seats 刻意写成 32（船 1「粤港01」真实是 120 座，见 database.sql:333）：这是验收
+-- 种子的测试偏差，只为让座位生成/断言跑得快，不是真实船的座位数。与后端「建班次时
+-- total_seats 取自 ship」的口径不同，属有意为之（P2-01 另议；此处不改真实座位数，避免
+-- 每轮生成 6×120=720 个座位拖慢验收并撑大清理量）。
 USE ferry_system;
 
 INSERT INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, sold_seats, status)

@@ -1,11 +1,14 @@
 @echo off
 REM Import database.sql into a throwaway schema (ferry_verify_XXXXXXXX) and print its self-check block.
 REM The real ferry_system database is never created or dropped by this script.
-REM Port policy: 3306 (explicit or auto-detected) needs BOTH FERRY_ALLOW_3306=1 and
-REM   FERRY_VERIFY_DB_OK=1; otherwise the workspace instance on 3307 is used.
+REM Port policy: DB_PORT wins, else the port start.cmd published in temporary\ferry-db.port,
+REM   else 3307. Because this script CREATEs and DROPs a schema, 3306 still needs BOTH
+REM   FERRY_ALLOW_3306=1 and FERRY_VERIFY_DB_OK=1.
 REM Schema name: random and checked against @@datadir, so a leftover directory from a
 REM   crashed run can never make CREATE DATABASE fail with ER 3681.
-REM Needs: mysql client (FERRY_MYSQL_BIN, else PATH, else mysql-bin.ps1), DB_PASSWORD.
+REM Needs: mysql client (FERRY_MYSQL_BIN, else PATH, else mysql-bin.ps1).
+REM Password: DB_PASSWORD, empty is allowed and is passed through MYSQL_PWD (never -p, which
+REM   would turn an empty password into a prompt that then eats the .sql file on stdin).
 REM Usage: verify\verify-db.cmd ; log saved to temporary\dbpractice-m0\ in this repo (git-ignored).
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
@@ -14,25 +17,13 @@ if not defined FERRY_ARTIFACTS set "FERRY_ARTIFACTS=%~dp0..\temporary\dbpractice
 set "DIR=%FERRY_ARTIFACTS%"
 set "LOG=%DIR%verify-db.log"
 if not exist "%DIR%" mkdir "%DIR%"
-
-if defined DB_PASSWORD goto :port
-echo [ERROR] DB_PASSWORD is not set. Set it as an environment variable and retry.
-exit /b 1
+if not defined DB_USERNAME set "DB_USERNAME=root"
+set "MYSQL_PWD=%DB_PASSWORD%"
 
 :port
 if defined DB_PORT goto :port_given
-set "DB_PORT=3307"
-netstat -ano > "%TEMP%\ferry_net.txt"
-findstr "0.0.0.0:3306 " "%TEMP%\ferry_net.txt" | findstr "LISTENING" >nul
-if errorlevel 1 goto :port_ready
-if not "%FERRY_ALLOW_3306%"=="1" goto :skip_3306
-if not "%FERRY_VERIFY_DB_OK%"=="1" goto :skip_3306
-set "DB_PORT=3306"
-goto :port_ready
-
-:skip_3306
-echo [INFO] 3306 is listening but FERRY_ALLOW_3306 + FERRY_VERIFY_DB_OK are not both 1; using 3307.
-goto :port_ready
+if exist "%~dp0..\temporary\ferry-db.port" for /f "usebackq delims=" %%i in ("%~dp0..\temporary\ferry-db.port") do set "DB_PORT=%%i"
+if not defined DB_PORT set "DB_PORT=3307"
 
 :port_given
 if not "%DB_PORT%"=="3306" goto :port_ready
@@ -61,12 +52,12 @@ set "MYSQL_BIN=%FERRY_MYSQL_BIN%"
 :mysql_ok
 
 set "TMP_SQL=%DIR%ferry_verify.sql"
-set "OPTS=--protocol=TCP -h 127.0.0.1 -P %DB_PORT% -u root -p%DB_PASSWORD% --default-character-set=utf8mb4"
+set "OPTS=--protocol=TCP -h 127.0.0.1 -P %DB_PORT% -u %DB_USERNAME% --default-character-set=utf8mb4"
 
 echo using port %DB_PORT% > "%LOG%"
 "%MYSQL_BIN%" %OPTS% -N -e "SELECT CONCAT('port=', @@port, ' datadir=', @@datadir);" >> "%LOG%" 2>&1
 if errorlevel 1 (
-    echo [ERROR] cannot connect to MySQL on port %DB_PORT%
+    echo [ERROR] cannot connect to MySQL on port %DB_PORT%. Run start.cmd first, or set DB_PORT.
     type "%LOG%"
     exit /b 1
 )

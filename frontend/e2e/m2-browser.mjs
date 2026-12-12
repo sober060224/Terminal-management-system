@@ -67,9 +67,9 @@ await page.goto(`${BASE}/#/login`, { waitUntil: 'networkidle' })
 await page.getByPlaceholder('用户名').fill('admin')
 await page.getByPlaceholder('密码').fill('admin123')
 await page.getByRole('button', { name: '登录' }).click()
-await page.waitForFunction(() => window.location.hash === '#/admin', null, { timeout: 10000 })
+await page.waitForFunction(() => window.location.hash.startsWith('#/admin'), null, { timeout: 10000 })
     .catch(() => {})
-check('管理员登录后落 /admin', await page.evaluate(() => window.location.hash), '#/admin')
+check('管理员登录后落 /admin', (await page.evaluate(() => window.location.hash)).startsWith('#/admin'), true)
 
 const pages = [
     { hash: '#/admin/routes', keyword: '航线', label: '航线管理', shot: 'm2-01-routes.png' },

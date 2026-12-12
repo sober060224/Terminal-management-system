@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-BASE = "http://localhost:8089"
+BASE = os.environ.get("FERRY_BASE", "http://localhost:8089").rstrip("/")
 DOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "api.md")
 
 
