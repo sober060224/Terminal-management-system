@@ -219,7 +219,7 @@ describe('AdminReports 管理端统计报表', () => {
         expect(text).toContain('活跃班次数')
         expect(text).toContain('平均上座率')
         expect(text).toContain('低上座率预警班次')
-        expect(text).toContain('¥12680.00')
+        expect(text).toContain('12680.00 元')
         expect(text).toContain('80.00%')
         expect(wrapper.find('.kpi-warning').exists()).toBe(true)
     })
@@ -448,7 +448,7 @@ describe('AdminReports 管理端统计报表', () => {
         expect(salesTableText).toContain('历史开票')
         expect(salesTableText).toContain('退票数')
         expect(salesTableText).toContain('订单净收入')
-        expect(salesTableText).toContain('¥6000.00')
+        expect(salesTableText).toContain('6000.00 元')
         expect(wrapper.text()).toContain('未填写原因')
 
         const salesCalls = api.sales.mock.calls.length

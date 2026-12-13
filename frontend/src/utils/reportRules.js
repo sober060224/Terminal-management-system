@@ -55,6 +55,14 @@ export function buildPresetRange(preset, today = new Date()) {
     return [formatLocalDate(start), formatLocalDate(end)]
 }
 
+/**
+ * 校验日期区间输入。
+ * 返回 `null` 表示“未选择（省略日期以回落后端默认近 30 天）”或“已选择合法区间”，
+ * 不代表 `range` 可直接解构；调用方构造查询参数时应配合 `buildDateParams(range)` 读取。
+ *
+ * @param {unknown} range 日期选择器绑定值
+ * @returns {string | null} 校验错误提示；无错误时返回 `null`
+ */
 export function validateDateRange(range) {
     if (!range || range.length === 0) return null
     const values = Array.from(range)
@@ -100,9 +108,9 @@ export function buildExportFilename(type, range, today = new Date()) {
 
 export function formatMoney(value) {
     const number = Number(value)
-    if (isEmptyValue(value) || !Number.isFinite(number)) return '¥0.00'
+    if (isEmptyValue(value) || !Number.isFinite(number)) return '0.00 元'
     const normalized = Math.abs(number) < 0.005 ? 0 : number
-    return normalized < 0 ? `-¥${Math.abs(normalized).toFixed(2)}` : `¥${normalized.toFixed(2)}`
+    return normalized < 0 ? `-${Math.abs(normalized).toFixed(2)} 元` : `${normalized.toFixed(2)} 元`
 }
 
 export function formatPercent(value) {

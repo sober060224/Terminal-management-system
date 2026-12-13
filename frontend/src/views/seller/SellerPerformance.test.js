@@ -145,7 +145,7 @@ describe('SellerPerformance 个人业绩页', () => {
         expect(text).toContain('12')
         expect(text).toContain('区间订单数')
         expect(text).toContain('4')
-        expect(text).toContain('¥3200.00')
+        expect(text).toContain('3200.00 元')
         expect(text).toContain('2026-12-01')
         expect(text).toContain('1600.00')
     })
@@ -165,7 +165,7 @@ describe('SellerPerformance 个人业绩页', () => {
 
         const text = wrapper.text()
         expect(text).toContain('区间订单数')
-        expect(text).toContain('¥0.00')
+        expect(text).toContain('0.00 元')
         expect(text).toContain('当前筛选区间暂无个人代售业绩记录')
         expect(text).not.toContain('个人业绩加载失败')
     })

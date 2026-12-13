@@ -60,6 +60,8 @@ describe('reportRules 日期与参数', () => {
             dateFrom: '2026-01-01',
             dateTo: '2026-01-31'
         })
+        expect(buildDateParams(null)).toEqual({})
+        expect(buildDateParams([null, null])).toEqual({})
         expect(buildDateParams([])).toEqual({})
         expect(buildDateParams(['2026-01-01'])).toEqual({})
         expect(buildExportFilename('sales', ['2026-01-01', '2026-01-31']))
@@ -72,12 +74,12 @@ describe('reportRules 日期与参数', () => {
 
 describe('reportRules 格式化与业务判定', () => {
     it('格式化金额、百分比和整数计数', () => {
-        expect(formatMoney(12680)).toBe('¥12680.00')
-        expect(formatMoney(-50)).toBe('-¥50.00')
-        expect(formatMoney(-0.001)).toBe('¥0.00')
-        expect(formatMoney(0)).toBe('¥0.00')
-        expect(formatMoney('')).toBe('¥0.00')
-        expect(formatMoney('abc')).toBe('¥0.00')
+        expect(formatMoney(12680)).toBe('12680.00 元')
+        expect(formatMoney(-50)).toBe('-50.00 元')
+        expect(formatMoney(-0.001)).toBe('0.00 元')
+        expect(formatMoney(0)).toBe('0.00 元')
+        expect(formatMoney('')).toBe('0.00 元')
+        expect(formatMoney('abc')).toBe('0.00 元')
         expect(formatPercent(125.678)).toBe('125.68%')
         expect(formatPercent(null)).toBe('0.00%')
         expect(formatPercent(Number.POSITIVE_INFINITY)).toBe('0.00%')
