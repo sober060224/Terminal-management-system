@@ -315,7 +315,7 @@ netstat -ano > "%WORK%\net.txt" 2>nul
 findstr /c:":8089 " "%WORK%\net.txt" | findstr /c:"LISTENING" >nul 2>&1
 if not errorlevel 1 (
   echo   提示：8089 端口上已经有后端在运行。本脚本不会结束它，
-  echo         同步过去的页面要等后端重新启动，也就是双击 start.cmd 之后才会生效。
+  echo         要等后端重新启动才生效：先双击 stop.cmd 停掉它，再双击 start.cmd 起来。
 )
 if not exist "backend\src\main\resources\static\index.html" (
   echo 【失败】backend\src\main\resources\static 里没有 index.html，没有页面可以同步。
@@ -390,6 +390,7 @@ if exist "%SEEDER%" (
   goto :step8
 )
 echo 【通过】第 7 步
+:step8
 echo.
 echo ---------- 第 8 步 / 共 8 步：结论 ----------
 echo.
