@@ -46,6 +46,7 @@ const sellers = ref(null)
 const loading = ref(false)
 const salesLoading = ref(false)
 const occupancyLoading = ref(false)
+const revenueLoading = ref(false)
 const sellersLoading = ref(false)
 const exportingType = ref('')
 const errors = ref({
@@ -58,6 +59,7 @@ const errors = ref({
 let requestSequence = 0
 let salesSequence = 0
 let occupancySequence = 0
+let revenueSequence = 0
 let sellersSequence = 0
 let mounted = true
 
@@ -68,6 +70,25 @@ const errorLabels = {
     revenue: '收入统计',
     sellers: '售票员业绩'
 }
+
+const salesRangeLabel = computed(() => {
+    if (sales.value?.dateFrom && sales.value?.dateTo) {
+        return `${sales.value.dateFrom} 至 ${sales.value.dateTo}`
+    }
+    return appliedRange.value.length === 2
+        ? `${appliedRange.value[0]} 至 ${appliedRange.value[1]}`
+        : '默认近 30 天'
+})
+
+const sellerRangeLabel = computed(() => {
+    if (sellers.value) {
+        return sellers.value.filtered && sellers.value.dateFrom && sellers.value.dateTo
+            ? `${sellers.value.dateFrom} 至 ${sellers.value.dateTo}`
+            : '累计全量'
+    }
+    if (sellerScope.value === 'all' || appliedRange.value.length !== 2) return '累计全量'
+    return `${appliedRange.value[0]} 至 ${appliedRange.value[1]}`
+})
 
 const topErrors = computed(() => Object.entries(errors.value)
     .filter(([, message]) => message)
@@ -129,7 +150,8 @@ function queryCurrentRange() {
         ElMessage.warning(message)
         return
     }
-    appliedRange.value = [...dateRange.value]
+    const params = buildDateParams(dateRange.value)
+    appliedRange.value = params.dateFrom ? [params.dateFrom, params.dateTo] : []
     salesPage.value = 1
     occupancyPage.value = 1
     loadAllReports()
@@ -192,9 +214,14 @@ async function loadAllReports() {
     const blockSequences = {
         sales: ++salesSequence,
         occupancy: ++occupancySequence,
+        revenue: ++revenueSequence,
         sellers: ++sellersSequence
     }
     loading.value = true
+    salesLoading.value = false
+    occupancyLoading.value = false
+    revenueLoading.value = false
+    sellersLoading.value = false
     errors.value = { overview: '', sales: '', occupancy: '', revenue: '', sellers: '' }
 
     const requests = [
@@ -211,7 +238,12 @@ async function loadAllReports() {
     results.forEach((result, index) => {
         const key = keys[index]
         const blockIsCurrent = !blockSequences[key]
-            || blockSequences[key] === { sales: salesSequence, occupancy: occupancySequence, sellers: sellersSequence }[key]
+            || blockSequences[key] === {
+                sales: salesSequence,
+                occupancy: occupancySequence,
+                revenue: revenueSequence,
+                sellers: sellersSequence
+            }[key]
         if (!blockIsCurrent) return
         if (result.status === 'fulfilled') {
             assignReportData(key, result.value?.data ?? null)
@@ -262,6 +294,28 @@ async function refreshOccupancy() {
     }
 }
 
+async function refreshRevenue() {
+    const sequence = ++revenueSequence
+    revenueLoading.value = true
+    errors.value.revenue = ''
+    try {
+        const response = await adminReportApi.revenue(revenueParams())
+        if (mounted && sequence === revenueSequence) revenue.value = response?.data ?? null
+    } catch (error) {
+        if (mounted && sequence === revenueSequence) {
+            errors.value.revenue = error?.message || '加载失败'
+        }
+    } finally {
+        if (mounted && sequence === revenueSequence) revenueLoading.value = false
+    }
+}
+
+function onGranularityChange() {
+    salesPage.value = 1
+    refreshSales()
+    refreshRevenue()
+}
+
 async function refreshSellers() {
     const sequence = ++sellersSequence
     sellersLoading.value = true
@@ -279,6 +333,7 @@ async function refreshSellers() {
 }
 
 function onSalesPageChange(page) {
+    if (page === salesPage.value) return
     salesPage.value = page
     refreshSales()
 }
@@ -290,6 +345,7 @@ function onSalesSizeChange(size) {
 }
 
 function onOccupancyPageChange(page) {
+    if (page === occupancyPage.value) return
     occupancyPage.value = page
     refreshOccupancy()
 }
@@ -325,9 +381,10 @@ async function exportReport(type) {
             granularity: granularity.value
         }
         const blob = await adminReportApi.exportCsv(params)
+        if (!mounted) return
         triggerCsvDownload(blob, buildExportFilename(type, range))
     } catch (error) {
-        ElMessage.error(error?.message || '导出失败')
+        if (mounted) ElMessage.error(error?.message || '导出失败')
     } finally {
         exportingType.value = ''
     }
@@ -340,6 +397,7 @@ onBeforeUnmount(() => {
     requestSequence += 1
     salesSequence += 1
     occupancySequence += 1
+    revenueSequence += 1
     sellersSequence += 1
 })
 </script>
@@ -375,7 +433,7 @@ onBeforeUnmount(() => {
                     <el-button @click="applyPreset('30d')">近 30 天</el-button>
                     <el-button @click="applyPreset('month')">本月</el-button>
                 </el-button-group>
-                <el-radio-group v-model="granularity" class="granularity-switch" @change="queryCurrentRange">
+                <el-radio-group v-model="granularity" class="granularity-switch" @change="onGranularityChange">
                     <el-radio-button value="day">按日</el-radio-button>
                     <el-radio-button value="week">按周</el-radio-button>
                     <el-radio-button value="month">按月</el-radio-button>
@@ -433,7 +491,7 @@ onBeforeUnmount(() => {
         <section class="card report-section">
             <div class="section-heading">
                 <h3>售票趋势</h3>
-                <span class="muted">{{ appliedRange[0] }} 至 {{ appliedRange[1] }}</span>
+                <span class="muted">{{ salesRangeLabel }}</span>
             </div>
             <ReportChart
                 :option="salesTrendOption"
@@ -516,6 +574,15 @@ onBeforeUnmount(() => {
                 <el-table-column label="有效票数" min-width="90">
                     <template #default="{ row }">{{ formatCount(row.validTickets) }}</template>
                 </el-table-column>
+                <el-table-column label="历史开票" min-width="90">
+                    <template #default="{ row }">{{ formatCount(row.issuedTickets) }}</template>
+                </el-table-column>
+                <el-table-column label="退票数" min-width="80">
+                    <template #default="{ row }">{{ formatCount(row.refundedTickets) }}</template>
+                </el-table-column>
+                <el-table-column label="订单净收入" min-width="120">
+                    <template #default="{ row }">{{ formatMoney(row.orderNetRevenue) }}</template>
+                </el-table-column>
                 <el-table-column label="上座率" min-width="100">
                     <template #default="{ row }">{{ formatPercent(row.occupancyRate) }}</template>
                 </el-table-column>
@@ -582,6 +649,7 @@ onBeforeUnmount(() => {
                             <el-progress
                                 :percentage="clampProgressPercent(row.occupancyRate)"
                                 :status="isLowOccupancyRow(row) ? 'exception' : undefined"
+                                :show-text="false"
                             />
                             <span>{{ formatPercent(row.occupancyRate) }}</span>
                         </div>
@@ -651,12 +719,15 @@ onBeforeUnmount(() => {
                         <el-table-column label="平均上座率" min-width="105">
                             <template #default="{ row }">{{ formatPercent(row.averageOccupancyRate) }}</template>
                         </el-table-column>
+                        <el-table-column label="低上座率班次" min-width="115">
+                            <template #default="{ row }">{{ formatCount(row.lowOccupancyCount) }}</template>
+                        </el-table-column>
                     </el-table>
                 </div>
             </div>
         </section>
 
-        <section class="card report-section">
+        <section class="card report-section" v-loading="revenueLoading">
             <div class="section-heading">
                 <h3>收入统计与构成</h3>
             </div>
@@ -705,7 +776,7 @@ onBeforeUnmount(() => {
             <h4>退票原因分布</h4>
             <el-table :data="revenue?.refundReasons || []" border size="small" empty-text="暂无退票记录">
                 <el-table-column label="退票原因" min-width="180">
-                    <template #default="{ row }">{{ row.reason || '未标注' }}</template>
+                    <template #default="{ row }">{{ row.reason || '未填写原因' }}</template>
                 </el-table-column>
                 <el-table-column label="退票数" min-width="100">
                     <template #default="{ row }">{{ formatCount(row.refundedTickets) }}</template>
@@ -718,7 +789,10 @@ onBeforeUnmount(() => {
 
         <section class="card report-section">
             <div class="section-heading">
-                <h3>售票员业绩排行</h3>
+                <div class="seller-title-group">
+                    <h3>售票员业绩排行</h3>
+                    <span class="muted seller-scope-label">{{ sellerRangeLabel }}</span>
+                </div>
                 <div class="toolbar section-tools no-print">
                     <el-radio-group v-model="sellerScope" class="seller-range" @change="onSellerScopeChange">
                         <el-radio-button value="range">按所选区间</el-radio-button>
@@ -849,6 +923,13 @@ onBeforeUnmount(() => {
 .section-heading h3,
 .report-section h4 {
     margin: 0;
+}
+
+.seller-title-group {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
 }
 
 .section-tools {

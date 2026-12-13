@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElDatePicker, ElProgress } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
@@ -351,5 +351,126 @@ describe('AdminReports 管理端统计报表', () => {
         expect(wrapper.text()).toContain('暂无售票趋势')
         expect(wrapper.text()).toContain('暂无班次明细')
         expect(wrapper.find('.el-alert--error').exists()).toBe(false)
+    })
+
+    it('清空日期选择器后点击查询不抛错并回落默认区间与全量售票员标注', async () => {
+        const wrapper = mountPage()
+        await flushPromises()
+        api.overview.mockResolvedValueOnce({ data: { ...overview, dateFrom: null, dateTo: null } })
+        api.sales.mockResolvedValueOnce({ data: { ...sales, dateFrom: null, dateTo: null } })
+        api.sellers.mockResolvedValueOnce({ data: { ...sellers, filtered: false, dateFrom: null, dateTo: null } })
+
+        wrapper.findComponent(ElDatePicker).vm.$emit('update:modelValue', null)
+        await nextTick()
+        await clickText(wrapper, '查询')
+        await nextTick()
+
+        expect(api.overview).toHaveBeenLastCalledWith({})
+        expect(api.sellers).toHaveBeenLastCalledWith({})
+        expect(wrapper.text()).toContain('默认近 30 天')
+        expect(wrapper.find('.seller-scope-label').text()).toBe('累计全量')
+    })
+
+    it('班次翻页请求未返回时触发全量查询，不会让局部加载遮罩卡死', async () => {
+        let resolveStaleSales
+        const wrapper = mountPage()
+        await flushPromises()
+
+        api.sales.mockImplementationOnce(() => new Promise(resolve => {
+            resolveStaleSales = resolve
+        }))
+        wrapper.findComponent('.sales-pagination').vm.$emit('current-change', 2)
+        await nextTick()
+        expect(wrapper.find('.schedule-table .el-loading-mask').exists()).toBe(true)
+
+        await clickText(wrapper, '查询')
+        await nextTick()
+        resolveStaleSales({ data: sales })
+        await flushPromises()
+        await nextTick()
+
+        const mask = wrapper.find('.schedule-table .el-loading-mask')
+        expect(!mask.exists() || !mask.isVisible()).toBe(true)
+    })
+
+    it('切换粒度仅按已生效区间刷新售票与收入，不被未提交的非法日期阻塞', async () => {
+        const wrapper = mountPage()
+        await flushPromises()
+        wrapper.findComponent('.occupancy-pagination').vm.$emit('current-change', 2)
+        await flushPromises()
+
+        const overviewCalls = api.overview.mock.calls.length
+        const occupancyCalls = api.occupancy.mock.calls.length
+        const sellersCalls = api.sellers.mock.calls.length
+
+        wrapper.findComponent(ElDatePicker).vm.$emit('update:modelValue', ['2024-01-01', '2025-01-01'])
+        await nextTick()
+
+        const granularity = wrapper.findComponent('.granularity-switch')
+        granularity.vm.$emit('update:modelValue', 'month')
+        granularity.vm.$emit('change', 'month')
+        await flushPromises()
+
+        expect(api.sales.mock.calls.at(-1)[0]).toEqual(expect.objectContaining({
+            granularity: 'month',
+            page: 1
+        }))
+        expect(api.revenue.mock.calls.at(-1)[0]).toEqual(expect.objectContaining({
+            granularity: 'month'
+        }))
+        expect(api.sales.mock.calls.at(-1)[0].dateFrom).not.toBe('2024-01-01')
+        expect(api.overview).toHaveBeenCalledTimes(overviewCalls)
+        expect(api.occupancy).toHaveBeenCalledTimes(occupancyCalls)
+        expect(api.sellers).toHaveBeenCalledTimes(sellersCalls)
+        expect(wrapper.findComponent('.occupancy-pagination').props('currentPage')).toBe(2)
+    })
+
+    it('进度条关闭重复文案，售票班次展示完整字段、空退票原因显示未填写原因且同页分页去重', async () => {
+        api.revenue.mockResolvedValueOnce({
+            data: {
+                ...revenue,
+                refundReasons: [{ reason: '', refundedTickets: 1, refundLoss: 100 }]
+            }
+        })
+        const wrapper = mountPage()
+        await flushPromises()
+        await nextTick()
+
+        const progresses = wrapper.findAllComponents(ElProgress)
+        expect(progresses.length).toBeGreaterThan(0)
+        for (const progress of progresses) {
+            expect(progress.props('showText')).toBe(false)
+        }
+
+        const salesTableText = wrapper.find('.schedule-table').text()
+        expect(salesTableText).toContain('历史开票')
+        expect(salesTableText).toContain('退票数')
+        expect(salesTableText).toContain('订单净收入')
+        expect(salesTableText).toContain('¥6000.00')
+        expect(wrapper.text()).toContain('未填写原因')
+
+        const salesCalls = api.sales.mock.calls.length
+        wrapper.findComponent('.sales-pagination').vm.$emit('current-change', 1)
+        await flushPromises()
+        expect(api.sales).toHaveBeenCalledTimes(salesCalls)
+    })
+
+    it('导出请求未返回前卸载组件，不再触发下载', async () => {
+        let resolveBlob
+        api.exportCsv.mockImplementationOnce(() => new Promise(resolve => {
+            resolveBlob = resolve
+        }))
+        const wrapper = mountPage()
+        await flushPromises()
+
+        const button = findButton(wrapper, '导出售票')
+        expect(button).toBeTruthy()
+        await button.trigger('click')
+        wrapper.unmount()
+        wrappers = wrappers.filter(item => item !== wrapper)
+        resolveBlob(new Blob(['a,b'], { type: 'text/csv' }))
+        await flushPromises()
+
+        expect(download).not.toHaveBeenCalled()
     })
 })

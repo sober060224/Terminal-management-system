@@ -40,6 +40,15 @@ const trendEmpty = computed(() => !hasNonEmptyChartData(
         || Number(item.validTickets) > 0
         || Number(item.netRevenue) !== 0
 ))
+const periodRangeLabel = computed(() => {
+    if (period.value.dateFrom && period.value.dateTo) {
+        return `${period.value.dateFrom} 至 ${period.value.dateTo}`
+    }
+    return appliedRange.value.length === 2
+        ? `${appliedRange.value[0]} 至 ${appliedRange.value[1]}`
+        : '默认近 30 天'
+})
+
 const zeroPerformance = computed(() => !loading.value
     && !error.value
     && !!performance.value
@@ -52,7 +61,8 @@ function queryCurrentRange() {
         ElMessage.warning(message)
         return
     }
-    appliedRange.value = [...dateRange.value]
+    const params = buildDateParams(dateRange.value)
+    appliedRange.value = params.dateFrom ? [params.dateFrom, params.dateTo] : []
     loadPerformance()
 }
 
@@ -185,7 +195,7 @@ onBeforeUnmount(() => {
             <div class="summary-panel card">
                 <div class="period-heading">
                     <h3>区间汇总</h3>
-                    <span class="muted">{{ period.dateFrom || appliedRange[0] }} 至 {{ period.dateTo || appliedRange[1] }}</span>
+                    <span class="muted">{{ periodRangeLabel }}</span>
                 </div>
                 <div class="summary-grid">
                     <div class="summary-item">

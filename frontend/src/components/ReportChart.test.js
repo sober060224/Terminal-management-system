@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h, ref } from 'vue'
 import ElementPlus from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -123,5 +124,52 @@ describe('ReportChart 图表组件', () => {
         echarts.chart.resize.mockClear()
         window.dispatchEvent(new Event('resize'))
         expect(echarts.chart.resize).not.toHaveBeenCalled()
+    })
+
+    it('empty 在 nextTick 完成前重新切回 true 时不初始化图表', async () => {
+        const empty = ref(true)
+        let flipped = false
+        const Host = defineComponent({
+            setup() {
+                return () => h(ReportChart, {
+                    option: { series: [{ data: [1] }] },
+                    empty: empty.value,
+                    onVnodeUpdated() {
+                        if (!flipped && !empty.value) {
+                            flipped = true
+                            empty.value = true
+                        }
+                    }
+                })
+            }
+        })
+        const wrapper = mount(Host, {
+            attachTo: document.body,
+            global: { plugins: [ElementPlus] }
+        })
+        wrappers.push(wrapper)
+        await flushPromises()
+        echarts.init.mockClear()
+
+        empty.value = false
+        await flushPromises()
+
+        expect(flipped).toBe(true)
+        expect(echarts.init).not.toHaveBeenCalled()
+        expect(echarts.chart.setOption).not.toHaveBeenCalled()
+    })
+
+    it('切回非空后若在渲染完成前卸载，不初始化图表', async () => {
+        const wrapper = mountChart({ empty: true })
+        await flushPromises()
+        echarts.init.mockClear()
+
+        wrapper.setProps({ empty: false })
+        wrapper.unmount()
+        wrappers = wrappers.filter(item => item !== wrapper)
+        await flushPromises()
+
+        expect(echarts.init).not.toHaveBeenCalled()
+        expect(echarts.chart.setOption).not.toHaveBeenCalled()
     })
 })

@@ -29,6 +29,7 @@ const props = defineProps({
 const chartRef = ref(null)
 let chart = null
 let resizeObserver = null
+let unmounted = false
 
 function ensureChart() {
     if (!chart && chartRef.value) {
@@ -53,6 +54,7 @@ watch(
     async ([, empty]) => {
         if (empty) return
         await nextTick()
+        if (unmounted || props.empty) return
         applyOption()
     }
 )
@@ -67,6 +69,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+    unmounted = true
     resizeObserver?.disconnect()
     resizeObserver = null
     window.removeEventListener('resize', handleWindowResize)

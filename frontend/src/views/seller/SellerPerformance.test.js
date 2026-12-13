@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElDatePicker } from 'element-plus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
@@ -202,5 +202,31 @@ describe('SellerPerformance 个人业绩页', () => {
         expect(text).not.toContain('手机号')
         expect(text).not.toContain('身份证号')
         expect(text).not.toContain('密码')
+    })
+
+    it('清空日期选择器后点击查询不抛错并回落默认区间且不带身份参数', async () => {
+        const wrapper = mountPage()
+        await flushPromises()
+        api.mine.mockResolvedValueOnce({
+            data: {
+                ...performance,
+                filtered: false,
+                period: { ...performance.period, dateFrom: null, dateTo: null }
+            }
+        })
+
+        wrapper.findComponent(ElDatePicker).vm.$emit('update:modelValue', null)
+        await nextTick()
+        const queryButton = findButton(wrapper, '查询')
+        expect(queryButton).toBeTruthy()
+        await queryButton.trigger('click')
+        await flushPromises()
+        await nextTick()
+
+        expect(api.mine).toHaveBeenLastCalledWith({})
+        const lastParams = api.mine.mock.calls.at(-1)[0]
+        expect(lastParams).not.toHaveProperty('sellerId')
+        expect(lastParams).not.toHaveProperty('userId')
+        expect(wrapper.text()).toContain('默认近 30 天')
     })
 })

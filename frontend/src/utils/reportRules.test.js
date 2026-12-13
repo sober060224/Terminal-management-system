@@ -179,6 +179,7 @@ describe('reportRules 图表配置', () => {
 
 describe('reportRules CSV 下载', () => {
     afterEach(() => {
+        vi.unstubAllGlobals()
         vi.restoreAllMocks()
         document.body.innerHTML = ''
     })
