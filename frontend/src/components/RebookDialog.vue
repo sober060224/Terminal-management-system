@@ -135,6 +135,7 @@ async function confirm() {
                     placeholder="请选择目标班次"
                     style="width: 100%"
                     :no-data-text="emptyText"
+                    value-key="id"
                     :disabled="!candidates.length"
                     @change="onPickSchedule"
                 >

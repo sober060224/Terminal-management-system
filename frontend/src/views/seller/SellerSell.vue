@@ -177,7 +177,7 @@ onMounted(loadSchedules)
 
         <div class="field">
             <span class="label">选择班次</span>
-            <el-select v-model="target" placeholder="请选择班次" style="width: 420px" @change="onPickSchedule">
+            <el-select v-model="target" placeholder="请选择班次" style="width: 420px" value-key="id" @change="onPickSchedule">
                 <el-option
                     v-for="s in schedules"
                     :key="s.id"
