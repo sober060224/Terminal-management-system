@@ -1,39 +1,49 @@
 @echo off
 REM Start MySQL + backend (8089). Double-click this file.
-REM Uses DB_PORT as given, else system MySQL on 3306 if it is up, else the repo-local instance on 3307.
+REM Always uses the repo-local MySQL on 3307: it is the only instance that holds the
+REM demo data. A MySQL already listening on 3306 is reported, never used.
 REM mysqld is looked up via FERRY_MYSQL_HOME, then PATH, then the usual install dirs.
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
-REM FERRY_REMEMBER_ME_KEY is required (README: no default, backend refuses to start
-REM without it). It signs the Remember-Me cookie, so a value baked into this file
-REM would be public to anyone with the repo. The only escape hatch is an explicit
-REM FERRY_ALLOW_EPHEMERAL_KEY=1, which generates a random key for this run: tokens
-REM then stop working after a restart, and the WARN below says so.
+REM Remember-Me signing key: never bake a value into this file. A key committed here
+REM would sign every clone's cookie with the same secret, so anyone holding the repo
+REM could forge one. FERRY_DEMO_MODE=1 is the explicit demo-only escape hatch.
 if not defined FERRY_REMEMBER_ME_KEY (
-  if not "%FERRY_ALLOW_EPHEMERAL_KEY%"=="1" (
+  if "%FERRY_DEMO_MODE%"=="1" (
+    set "FERRY_REMEMBER_ME_KEY=ferry-dev-remember-me-key"
+    echo [WARN] FERRY_DEMO_MODE: using the built-in development Remember-Me key.
+    echo [WARN] Demo machine only. Never rely on this key anywhere else.
+  ) else (
+    echo.
+    echo ======================================================================
     echo [ERROR] FERRY_REMEMBER_ME_KEY is not set.
-    echo Set a stable random value before starting the backend, e.g.
-    echo   setx FERRY_REMEMBER_ME_KEY "a-long-random-string"
-    echo Or set FERRY_ALLOW_EPHEMERAL_KEY=1 to use a throwaway key for this run only.
-    exit /b 1
+    echo [ERROR] The backend refuses to start without a Remember-Me signing key.
+    echo [ERROR] Set it once, then double-click start.cmd again:
+    echo [ERROR]   setx FERRY_REMEMBER_ME_KEY "a long random value"
+    echo [ERROR] For a throwaway demo machine only, FERRY_DEMO_MODE=1 reuses a
+    echo [ERROR] built-in development key instead.
+    echo ======================================================================
+    echo.
+    set "CODE=1"
+    goto :end
   )
-  for /f "delims=" %%i in ('powershell -NoProfile -Command "[guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')"') do set "FERRY_REMEMBER_ME_KEY=%%i"
-  echo [WARN] FERRY_REMEMBER_ME_KEY was not set: using a random key for this run only.
-  echo [WARN] Remember-Me tokens will be invalidated when the backend restarts.
 )
 if not defined DB_USERNAME set "DB_USERNAME=root"
 if not defined DB_PASSWORD echo [INFO] DB_PASSWORD is not set: connecting as %DB_USERNAME% with an empty password.
 set "CODE=0"
+REM The frontend bundle is gitignored and start.cmd never runs npm (it may not be
+REM installed on this machine), so a fresh clone or another machine has none: fail
+REM loudly instead of serving a blank page or a stale build.
+if not exist "%~dp0backend\src\main\resources\static\index.html" goto :nobundle
 set NETFILE=%TEMP%\ferry_net.txt
 netstat -ano > "%NETFILE%"
 
-REM A stale DB_PORT (e.g. an inherited user env var) must not skip the MySQL
-REM start: trust it only when something is actually listening on that port.
-if defined DB_PORT call :port_up %DB_PORT%
-if defined DB_PORT goto :db_ready
-set "DB_PORT="
-call :port_up 3306
-if defined DB_PORT goto :db_ready
+REM The demo data (users, schedules, orders, tickets) lives ONLY in the repo-local
+REM instance on 3307 (datadir temporary\mysql-local\data), so 3307 always wins.
+REM A MySQL listening on 3306 belongs to somebody else and is empty: report it,
+REM never connect the backend to it.
+set "ORIG_DB_PORT=%DB_PORT%"
+call :foreign_mysql_warning
 call :port_up 3307
 if defined DB_PORT goto :db_ready
 
@@ -59,27 +69,39 @@ if not exist "%~dp0temporary" mkdir "%~dp0temporary"
 
 cd /d "%~dp0backend"
 if errorlevel 1 goto :nodir
-REM Always compile: process-resources also re-copies src\main\resources\static into
-REM target\classes, so a bundle produced by `npm run build` is actually served. The old
-REM "if FerryApplication.class exists, skip" ran stale classes and a stale frontend
-REM bundle without any error (P0-08).
-echo [2/2] compiling (process-resources re-copies the frontend bundle) ...
-call mvnw.cmd -B compile
-if errorlevel 1 goto :buildfail
-REM Maven copies resources but never deletes files that left the source, so a renamed
-REM or deleted asset would keep being served from target\classes\static forever. Mirror the
-REM bundle after the compile to drop those leftovers.
+REM The served frontend comes from target\classes\static, which only Maven refreshes
+REM on compile. A later `npm run build` rewrites src\main\resources\static alone, so
+REM mirror it here on every start, or the app keeps serving the previous (stale) bundle.
+call :stale_static_warn
 if exist "src\main\resources\static\index.html" robocopy "src\main\resources\static" "target\classes\static" /MIR /NFL /NDL /NJH /NJS /NC /NS >nul
 if errorlevel 8 (
   echo [ERROR] syncing static to target\classes failed.
   set "CODE=1"
   goto :end
 )
+if not exist "target\classes\static\index.html" goto :nomirror
+
+REM Compile on every start: an incremental offline build takes about 20s, while trusting a
+REM leftover class file silently runs the previous code whenever backend sources change
+REM (e.g. after pulling a branch). FERRY_SKIP_COMPILE=1 freezes the build for a demo.
+if "%FERRY_SKIP_COMPILE%"=="1" (
+  echo [WARN] FERRY_SKIP_COMPILE=1: running the classes already in target\classes.
+  echo [WARN] Unset it after changing backend code, or the old build keeps running.
+  goto :run
+)
+echo [2/2] compiling backend ...
+call mvnw.cmd -B -o compile
+if errorlevel 1 (
+  echo [WARN] offline compile failed, retrying online ...
+  call mvnw.cmd -B compile
+  if errorlevel 1 goto :buildfail
+)
+call mvnw.cmd -B -o dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
 :run
 netstat -ano > "%NETFILE%"
 findstr ":8089 " "%NETFILE%" | findstr "LISTENING" >nul
-if not errorlevel 1 goto :already
+if not errorlevel 1 goto :probe_already
 REM run.cmd needs target\cp.txt; a plain "mvnw compile" leaves classes without it.
 if not exist "target\cp.txt" goto :rebuild_cp
 REM cp.txt holds this machine's absolute ~/.m2 paths. A copied project, a changed Windows
@@ -88,7 +110,13 @@ for /f "delims=;" %%i in (target\cp.txt) do if not exist "%%i" goto :rebuild_cp
 goto :launch
 :rebuild_cp
 echo [2/2] rebuilding classpath file target\cp.txt ...
-del /q "target\cp.txt" "target\run.args" 2>nul
+REM Keep the existing cp.txt: run.cmd rewrites target\run.args on every start, but a
+REM classpath build that fails (no network) must not leave the offline start path
+REM without any cp.txt. Offline first, it works whenever ~/.m2 is warm.
+del /q "target\run.args" 2>nul
+call mvnw.cmd -B -o dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+if not errorlevel 1 goto :launch
+echo [WARN] offline classpath build failed, retrying online ...
 call mvnw.cmd -B dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 if errorlevel 1 goto :buildfail
 :launch
@@ -96,6 +124,18 @@ echo [2/2] starting backend on 8089 ...
 call run.cmd
 set "CODE=%ERRORLEVEL%"
 goto :end
+:probe_already
+REM Anything listening on 8089 is not proof it is this backend. /api/auth/csrf needs no
+REM session (the endpoint verify\verify-m3.cmd probes), so a 200 identifies our app.
+powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8089/api/auth/csrf' -TimeoutSec 5; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
+if errorlevel 1 goto :foreign_8089
+goto :already
+
+:foreign_8089
+echo [ERROR] port 8089 is held by something that is not this backend
+set "CODE=1"
+goto :end
+
 :already
 echo [2/2] backend is already listening on 8089: http://localhost:8089/
 echo Run stop.cmd first if you want a fresh restart.
@@ -136,6 +176,60 @@ if %WAIT_LEFT% leq 0 exit /b 1
 ping -n 2 127.0.0.1 >nul
 goto :wait_loop
 
+:foreign_mysql_warning
+REM start.cmd no longer honours DB_PORT or 3306, so say so instead of silently
+REM pointing the backend at an instance that has no demo data.
+if defined ORIG_DB_PORT if not "%ORIG_DB_PORT%"=="3307" echo [INFO] ignoring DB_PORT=%ORIG_DB_PORT%: the demo instance is the repo-local 3307.
+netstat -ano > "%NETFILE%"
+findstr ":3306 " "%NETFILE%" | findstr "LISTENING" >nul
+if errorlevel 1 exit /b 0
+echo.
+echo ======================================================================
+echo [WARN] A MySQL is already listening on port 3306.
+echo [WARN] start.cmd does NOT use it. The demo data (users, schedules, orders,
+echo [WARN] tickets) exists only in the repo-local instance on port 3307.
+echo [WARN] Using 3306 would give an empty database: every login fails and the
+echo [WARN] schedule list is empty, which looks like a broken backend.
+echo [WARN] Check the next lines: they must print "MySQL port = 3307".
+echo [WARN] To silence this warning, stop the MySQL80 service on port 3306.
+echo ======================================================================
+echo.
+exit /b 0
+
+:stale_static_warn
+REM The served copy lives in target\classes\static; warn when it is older than the
+REM build in src\main\resources\static (the mirror below refreshes it).
+powershell -NoProfile -Command "$s=Get-Item -LiteralPath 'src\main\resources\static\index.html' -ErrorAction SilentlyContinue; $t=Get-Item -LiteralPath 'target\classes\static\index.html' -ErrorAction SilentlyContinue; if($s -and (-not $t -or $t.LastWriteTime -lt $s.LastWriteTime)){exit 1}else{exit 0}" >nul 2>&1
+if errorlevel 9009 exit /b 0
+if errorlevel 1 (
+  echo [WARN] target\classes\static is older than src\main\resources\static:
+  echo [WARN] the app would serve the previous bundle. Refreshing it now.
+)
+exit /b 0
+
+:nobundle
+echo.
+echo ======================================================================
+echo [ERROR] Frontend bundle missing:
+echo [ERROR]   backend\src\main\resources\static\index.html
+echo [ERROR] start.cmd does not build the frontend (npm may not be installed on
+echo [ERROR] this machine), so it cannot serve a page without that bundle.
+echo [ERROR] Build it once, then double-click start.cmd again:
+echo [ERROR]   cd frontend
+echo [ERROR]   npm install
+echo [ERROR]   npm run build
+echo [ERROR] The build writes backend\src\main\resources\static.
+echo ======================================================================
+set "CODE=1"
+goto :end
+
+:nomirror
+echo.
+echo [ERROR] backend\target\classes\static\index.html is missing after the mirror.
+echo [ERROR] The app would serve a blank page. Delete backend\target and rerun
+echo [ERROR] start.cmd, or run "mvnw.cmd -B -o compile" in backend once.
+set "CODE=1"
+goto :end
 :buildfail
 echo [ERROR] Maven build failed; fix the error above and rerun.
 set "CODE=1"

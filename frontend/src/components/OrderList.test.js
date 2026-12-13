@@ -265,7 +265,7 @@ describe('OrderList', () => {
 
         expect(dialog.vm.originTooLate).toBe(true)
         expect(dialog.vm.candidates).toEqual([])
-        expect(dialog.vm.emptyText).toContain('原班次距发船不足 1 小时')
+        expect(dialog.vm.emptyText).toContain('原班次距发船不足或等于 1 小时')
     })
 
     it('一页只渲染后端返回的 10 单，翻页只换一页数据', async () => {
