@@ -1,9 +1,15 @@
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import RebookDialog from './RebookDialog.vue'
+import TicketQrDialog from './TicketQrDialog.vue'
 import { usePaging } from '../composables/usePaging'
+import {
+    isTicketDeparted,
+    orderStatusTagType,
+    ticketDisplayStatus
+} from '../utils/ticketDisplay'
 
 // 三端通用订单列表：乘客、售票员、管理员只是在传进来的 api 上不同，
 // 列表/支付/取消/退票/改签的交互完全一致，抽出来避免三份重复实现。
@@ -11,7 +17,8 @@ const props = defineProps({
     title: { type: String, required: true },
     api: { type: Object, required: true }, // { list, pay?, cancel?, refund, rebook }
     params: { type: Object, default: null }, // 可选查询参数，变化时重新加载
-    detailPrefix: { type: String, default: '/orders' }
+    detailPrefix: { type: String, default: '/orders' },
+    detailLoader: { type: Function, default: null }
 })
 
 const router = useRouter()
@@ -29,6 +36,11 @@ const refundVisible = ref(false)
 const refundTicket = ref(null)
 const refundReason = ref('')
 const refunding = ref(false)
+const qrVisible = ref(false)
+const qrTicket = ref(null)
+const qrOrder = ref(null)
+const qrLoading = ref(false)
+let qrSeq = 0
 // 支付/取消/退票共用一个在途标志：连点时不会重复发请求、不会弹两次报错
 const acting = ref(false)
 
@@ -99,7 +111,7 @@ async function cancel(order) {
 
 // 已发船：退票、改签都做不了，按钮直接不显示
 function isDeparted(ticket) {
-    return !!ticket.departTime && new Date(ticket.departTime).getTime() <= Date.now()
+    return isTicketDeparted(ticket)
 }
 
 // 距发船不足 1 小时：改签按钮置灰并说明原因，别让用户点了才吃 409；退票不受这个窗口限制。
@@ -147,6 +159,36 @@ function openRebook(ticket, order) {
     rebookVisible.value = true
 }
 
+async function openQr(ticket, order) {
+    const seq = ++qrSeq
+    qrTicket.value = ticket
+    qrOrder.value = order
+    qrVisible.value = true
+
+    const needsDetail = Boolean(props.detailLoader && order?.id
+        && (!ticket?.seatNo || !(ticket?.routeName || order?.routeName)))
+    if (!needsDetail) {
+        qrLoading.value = false
+        return
+    }
+
+    qrLoading.value = true
+    try {
+        const res = await props.detailLoader(order.id)
+        if (seq !== qrSeq || !qrVisible.value) return
+        const detail = res && res.data ? res.data : res
+        const matched = (detail?.tickets || []).find((item) => item.id === ticket.id)
+        qrTicket.value = { ...ticket, ...(matched || {}) }
+        qrOrder.value = { ...order, ...(detail || {}) }
+    } catch {
+        if (seq === qrSeq && qrVisible.value) {
+            ElMessage.warning('电子票详情补全失败，当前仅展示基础票面信息')
+        }
+    } finally {
+        if (seq === qrSeq) qrLoading.value = false
+    }
+}
+
 // 抛给父组件：失败时弹窗不关、已选班次和座位都保留（见 RebookDialog.confirm）
 async function onRebookDone(payload) {
     await props.api.rebook(payload.ticketId, {
@@ -157,16 +199,17 @@ async function onRebookDone(payload) {
     refresh()
 }
 
-function statusType(status) {
-    return {
-        '待支付': 'warning',
-        '已支付': 'success',
-        '已检票': 'success',
-        '已完成': 'info',
-        '已取消': 'info',
-        '已退票': 'danger'
-    }[status] || ''
-}
+watch(qrVisible, (visible) => {
+    if (!visible) {
+        qrSeq += 1
+        qrLoading.value = false
+    }
+})
+
+onBeforeUnmount(() => {
+    qrSeq += 1
+    qrLoading.value = false
+})
 
 // 筛选条件一变就回第 1 页重新查，否则会停在一个新结果集里不存在的页码上
 watch(searchParams, () => {
@@ -193,13 +236,14 @@ onMounted(() => load(searchParams.value))
         <div class="order" v-for="o in orders" :key="o.id">
             <div class="order-head">
                 <span class="oid">订单 #{{ o.id }}</span>
-                <el-tag :type="statusType(o.status)">{{ o.status }}</el-tag>
+                <el-tag :type="orderStatusTagType(o.status)">{{ o.status }}</el-tag>
                 <span class="amount">实收 {{ o.totalAmount }} 元</span>
                 <span class="time">{{ o.createTime }}</span>
                 <el-button size="small" link type="primary" @click="openDetail(o)">详情</el-button>
             </div>
 
             <el-table :data="o.tickets" size="small" border>
+                <el-table-column prop="id" label="票号" width="80" />
                 <el-table-column prop="seatNo" label="座位号" width="90" />
                 <el-table-column prop="passengerName" label="乘船人" width="100" />
                 <el-table-column prop="idCard" label="身份证号" width="180" />
@@ -208,10 +252,12 @@ onMounted(() => load(searchParams.value))
                 <el-table-column prop="departTime" label="发船时间" width="150" />
                 <el-table-column prop="status" label="票状态" width="90">
                     <template #default="{ row }">
-                        <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
+                        <el-tag size="small" :type="ticketDisplayStatus(row).type">
+                            {{ ticketDisplayStatus(row).label }}
+                        </el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="操作" min-width="160">
+                <el-table-column label="操作" min-width="200">
                     <template #default="{ row }">
                         <template v-if="row.status === '已支付' && !isDeparted(row)">
                             <el-button
@@ -232,6 +278,7 @@ onMounted(() => load(searchParams.value))
                                 </span>
                             </el-tooltip>
                         </template>
+                        <el-button size="small" type="info" link @click="openQr(row, o)">电子票</el-button>
                     </template>
                 </el-table-column>
             </el-table>
@@ -271,6 +318,13 @@ onMounted(() => load(searchParams.value))
             v-model="rebookVisible"
             :origin="rebookTicket || {}"
             :submit="onRebookDone"
+        />
+
+        <TicketQrDialog
+            v-model="qrVisible"
+            :ticket="qrTicket"
+            :order="qrOrder"
+            :loading="qrLoading"
         />
     </div>
 </template>

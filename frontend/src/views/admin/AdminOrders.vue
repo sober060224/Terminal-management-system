@@ -2,7 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import OrderList from '../../components/OrderList.vue'
-import { scheduleApi } from '../../api'
+import { orderApi, scheduleApi } from '../../api'
 import { orderActions } from '../../api/orderActions'
 
 // 管理员的 /api/seller/orders 返回全部订单：端点与售票台共用，范围由后端按角色决定。
@@ -86,6 +86,7 @@ onMounted(loadSchedules)
             :api="adminActions"
             :params="params"
             detail-prefix="/admin/orders"
+            :detail-loader="orderApi.detail"
         />
     </div>
 </template>
