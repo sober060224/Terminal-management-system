@@ -1,4 +1,4 @@
-# Windows scripts are stored with CRLF in the repository. cmd.exe mis-parses a batch
+# Windows scripts are stored as LF in the repository and checked out as CRLF. cmd.exe mis-parses a batch
 # file whose lines end in a bare LF (a `goto` / `call` can land on the wrong line),
 # so pinning eol=crlf makes the checked-out bytes identical on every machine and stops
 # a later editor from quietly mixing bare LF in again.

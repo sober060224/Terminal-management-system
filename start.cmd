@@ -9,7 +9,7 @@ REM Remember-Me signing key: never bake a value into this file. A key committed 
 REM would sign every clone's cookie with the same secret, so anyone holding the repo
 REM could forge one. FERRY_DEMO_MODE=1 is the explicit demo-only escape hatch.
 if not defined FERRY_REMEMBER_ME_KEY (
-  if defined FERRY_DEMO_MODE (
+  if "%FERRY_DEMO_MODE%"=="1" (
     set "FERRY_REMEMBER_ME_KEY=ferry-dev-remember-me-key"
     echo [WARN] FERRY_DEMO_MODE: using the built-in development Remember-Me key.
     echo [WARN] Demo machine only. Never rely on this key anywhere else.

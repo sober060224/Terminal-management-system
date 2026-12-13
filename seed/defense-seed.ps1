@@ -212,7 +212,7 @@ function Show-Summary {
                 Say ("      窗口：{0} 起到 {1} 止（发船后退票会被拒：发船后不能退票）" -f (Fmt $depart.AddMinutes(-$FullRefundMinutes)), (Fmt $depart))
             }
             'c' {
-                Say ("      屏幕应显示：距发船不足 1 小时，不能改签（后端 409 的文案是「距发船不足 1 小时，不能改签」）")
+                Say ("      屏幕应显示：距发船不足或等于 1 小时，不能改签（退票仍可办理）；后端 409 的原文是「距发船不足 1 小时，不能改签」")
                 Say ("      窗口：{0} 起到 {1} 止；早于它改签会成功，演示就废了" -f (Fmt $depart.AddMinutes(-$RebookMinutes)), (Fmt $depart))
                 if ($rebookTarget) {
                     Say ("      改签目标填：班次 {0}（发船 {1}，票价 {2}），座位 {3}(id {4})" -f $rebookTarget.Id, (Fmt $rebookTarget.Depart), (Money $rebookTarget.Price), $rebookTarget.SeatNo, $rebookTarget.SeatId)

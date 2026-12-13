@@ -68,7 +68,7 @@ run.cmd
 
 `run.cmd` 直接用 `java` 启动（classpath 走 argfile），不经过 `spring-boot-maven-plugin`。
 首次构建需要联网下载依赖：`start.cmd` 的首次构建走离线（`-o`，依赖需已在 `~/.m2`），classpath 重建（`target\cp.txt` 缺失或失效）先试离线、失败再联网；下面的手动命令默认联网，`~/.m2` 已预热后可以自己加 `-o` 离线跑。
-数据库连接读环境变量 `DB_USERNAME`（默认 root）、`DB_PASSWORD`（自建实例默认空密码，可不设）；端口用 `DB_PORT`（默认 3306，`start.cmd` 探测后会改写并写进 `temporary\ferry-db.port`）。
+数据库连接读环境变量 `DB_USERNAME`（默认 root）、`DB_PASSWORD`（自建实例默认空密码，可不设）；端口固定是 `start.cmd` 用的 3307 并写进 `temporary\ferry-db.port`（外部传入的 `DB_PORT` 会被忽略；手动跑 `run.cmd` 时 `DB_PORT` 默认 3306，要自己设成 3307）。
 Remember Me 使用 `FERRY_REMEMBER_ME_KEY` 作为签名密钥，变量为空时后端拒绝启动。`start.cmd` 与手动跑 `run.cmd` 都需要你自己设置（`setx FERRY_REMEMBER_ME_KEY "..."` 一次即可）；临时演示机可设 `FERRY_DEMO_MODE=1` 复用内置开发密钥，真实的部署环境不要用。
 `stop.cmd` / `stop.ps1` 一键停后端（8089）和自建 MySQL 实例（3307），不碰系统 MySQL80 服务。
 
