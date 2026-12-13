@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.mock.http.MockHttpInputMessage;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.LocalDate;
@@ -51,5 +52,24 @@ class GlobalExceptionHandlerTest {
         assertFalse(response.getBody().isSuccess());
         assertEquals(ErrorCodes.VALIDATION_ERROR, response.getBody().getCode());
         assertTrue(response.getBody().getMessage().contains("dateFrom"));
+    }
+
+    @Test
+    void 非活跃账号异常按中文状态映射并兜底默认禁用文案() {
+        ResponseEntity<Result<Void>> pending = handler.handleAuthError(
+                new DisabledException("账号待审核，暂不可登录"));
+        assertEquals(HttpStatus.FORBIDDEN, pending.getStatusCode());
+        assertEquals(ErrorCodes.FORBIDDEN, pending.getBody().getCode());
+        assertEquals("账号待审核，暂不可登录", pending.getBody().getMessage());
+
+        ResponseEntity<Result<Void>> rejected = handler.handleAuthError(
+                new DisabledException("账号审核未通过，无法登录"));
+        assertEquals(HttpStatus.FORBIDDEN, rejected.getStatusCode());
+        assertEquals("账号审核未通过，无法登录", rejected.getBody().getMessage());
+
+        ResponseEntity<Result<Void>> fallback = handler.handleAuthError(
+                new DisabledException("User is disabled"));
+        assertEquals(HttpStatus.FORBIDDEN, fallback.getStatusCode());
+        assertEquals("账号已被禁用", fallback.getBody().getMessage());
     }
 }

@@ -22,6 +22,7 @@ public class AuthForms {
             String password,
 
             @NotBlank(message = "姓名不能为空")
+            @Size(max = 50, message = "姓名不能超过50个字符")
             String name,
 
             @NotBlank(message = "手机号不能为空")

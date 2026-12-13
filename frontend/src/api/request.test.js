@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import request from './request'
+import { useUserStore } from '../store/user'
 
 // 拦截器行为只有通过真实发请求才看得见：用假 adapter 记录请求顺序，
 // 不碰网络。
@@ -85,5 +87,56 @@ describe('CSRF 令牌拦截器', () => {
         const err = await request.post('/auth/register', {}).catch((e) => e)
         expect(String(err)).toContain('用户名已存在')
         expect(err.status).toBe(409)
+    })
+})
+
+describe('401 重定向标志位复位', () => {
+    function unauthorizedAdapter(config) {
+        const err = new Error('Request failed with status code 401')
+        err.config = config
+        err.response = {
+            status: 401,
+            data: { success: false, message: '请先登录', code: 'NOT_LOGGED_IN' }
+        }
+        return Promise.reject(err)
+    }
+
+    beforeEach(() => {
+        setActivePinia(createPinia())
+        window.location.hash = '#/'
+        request.defaults.adapter = unauthorizedAdapter
+    })
+
+    it('并发 401 只保留首个 redirect，离开登录页后再次 401 仍会跳回登录页', async () => {
+        const store = useUserStore()
+        store.profile = { id: 1, role: 'PASSENGER' }
+        store.loaded = true
+        window.location.hash = '#/orders'
+
+        await Promise.all([
+            request.get('/orders/a').catch((e) => e),
+            request.get('/orders/b').catch((e) => e)
+        ])
+        await Promise.resolve()
+
+        expect(store.profile).toBeNull()
+        expect(store.checked).toBe(true)
+        expect(window.location.hash).toBe('#/login?redirect=%2Forders')
+
+        // 仍在登录页时收到迟到 401，不应覆盖原 redirect 参数
+        await request.get('/orders/late').catch((e) => e)
+        expect(window.location.hash).toBe('#/login?redirect=%2Forders')
+
+        // 模拟重新登录并进入其他页面后再次会话过期
+        store.profile = { id: 1, role: 'PASSENGER' }
+        store.loaded = true
+        window.location.hash = '#/profile'
+        window.dispatchEvent(new HashChangeEvent('hashchange'))
+
+        await request.get('/auth/current').catch((e) => e)
+        await Promise.resolve()
+
+        expect(store.profile).toBeNull()
+        expect(window.location.hash).toBe('#/login?redirect=%2Fprofile')
     })
 })

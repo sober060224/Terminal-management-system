@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import OrderList from '../../components/OrderList.vue'
+import { orderApi } from '../../api'
 import { orderActions } from '../../api/orderActions'
 
 const orderId = ref('')
@@ -41,6 +42,12 @@ function search() {
                 </el-form-item>
             </el-form>
         </div>
-        <OrderList title="代售订单" :api="sellerActions" :params="params" detail-prefix="/seller/orders" />
+        <OrderList
+            title="代售订单"
+            :api="sellerActions"
+            :params="params"
+            detail-prefix="/seller/orders"
+            :detail-loader="orderApi.detail"
+        />
     </div>
 </template>

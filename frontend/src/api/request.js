@@ -13,9 +13,17 @@ const request = axios.create({
 // 多个请求同时 401 时，每个都会走到这里：clear() 和 location.href 会被反复执行，
 // 后面的 401 还会在页面已经跳转时再触发一次导航。用一个标志位只跳一次。
 let redirectingToLogin = false
+if (typeof window !== 'undefined') {
+    window.addEventListener('hashchange', () => {
+        redirectingToLogin = false
+    })
+}
 
 request.interceptors.response.use(
     response => {
+        if (redirectingToLogin && typeof window !== 'undefined' && !window.location.hash.startsWith('#/login')) {
+            redirectingToLogin = false
+        }
         const body = response.data
         // 后端统一响应体 { success, message, data }：这里只判断成功与否，
         // 整个响应体原样交给调用方。页面都是按 res.data 取业务数据的，
@@ -41,6 +49,11 @@ request.interceptors.response.use(
                 // 只取 pathname 会把 redirect 变成 '/'，原页面就丢了。
                 const back = encodeURIComponent(window.location.hash.replace(/^#/, '') || '/')
                 window.location.href = `/#/login?redirect=${back}`
+                queueMicrotask(() => {
+                    if (window.location.hash.startsWith('#/login')) {
+                        redirectingToLogin = false
+                    }
+                })
             }
         }
         if (error.code === 'ERR_CANCELED') {
