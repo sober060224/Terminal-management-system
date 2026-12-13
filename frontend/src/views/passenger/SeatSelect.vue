@@ -123,7 +123,9 @@ async function submit() {
         router.push('/my-orders')
     } catch (e) {
         ElMessage.error(e.message || '下单失败')
-        // 失败多半是座位已被别人占走：重新拉一次座位图，别让页面继续提供已被占的座位
+        // 失败多半是座位已被别人占走：先关掉确认弹窗，再重新拉一次座位图，
+        // 否则弹窗会盖住刷新后的座位，看不出到底哪几个座位变了
+        confirmVisible.value = false
         await load()
     } finally {
         submitting.value = false

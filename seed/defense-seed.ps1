@@ -31,8 +31,9 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $DbHost = '127.0.0.1'
 $DbPort = 3307
 $DbName = 'ferry_system'
-$DbUser = 'root'
-$WorkDir = 'D:\AAA_Software\Code\Code\temporary\defense-seed'
+# DB_USERNAME is optional: the local instance created by start.cmd uses root.
+$DbUser = if ([string]::IsNullOrEmpty($env:DB_USERNAME)) { 'root' } else { $env:DB_USERNAME }
+$WorkDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'temporary\defense-seed'
 
 # ---------------------------------------------------------------- 规则常量
 $FullRefundMinutes = 120      # FareRules.FULL_REFUND_MINUTES
@@ -90,6 +91,8 @@ function Invoke-MySql {
     $err = [System.IO.Path]::GetTempFileName()
     $enc = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($tmp, $Sql, $enc)
+    $hadPwd = Test-Path Env:MYSQL_PWD
+    $prevPwd = $env:MYSQL_PWD
     $env:MYSQL_PWD = $DbPassword
     try {
         $p = Start-Process -FilePath $mysql -PassThru -NoNewWindow -Wait `
@@ -106,6 +109,9 @@ function Invoke-MySql {
         return ,$rows
     }
     finally {
+        # The password must not outlive this call: a later mysql invocation would
+        # silently inherit it. Restore the caller's own value, if there was one.
+        if ($hadPwd) { $env:MYSQL_PWD = $prevPwd } else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $tmp, $out, $err -ErrorAction SilentlyContinue
     }
 }
@@ -114,6 +120,8 @@ function Invoke-MySqlDump {
     param([string] $Target)
     $dump = Get-MySqlBin 'mysqldump'
     $err = [System.IO.Path]::GetTempFileName()
+    $hadPwd = Test-Path Env:MYSQL_PWD
+    $prevPwd = $env:MYSQL_PWD
     $env:MYSQL_PWD = $DbPassword
     try {
         $p = Start-Process -FilePath $dump -PassThru -NoNewWindow -Wait `
@@ -125,6 +133,8 @@ function Invoke-MySqlDump {
         if ($p.ExitCode -ne 0) { throw ("mysqldump 退出码 {0}：{1}" -f $p.ExitCode, $stderr.Trim()) }
     }
     finally {
+        # The password must not outlive this call: restore the caller's own value.
+        if ($hadPwd) { $env:MYSQL_PWD = $prevPwd } else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $err -ErrorAction SilentlyContinue
     }
 }
@@ -202,7 +212,7 @@ function Show-Summary {
                 Say ("      窗口：{0} 起到 {1} 止（发船后退票会被拒：发船后不能退票）" -f (Fmt $depart.AddMinutes(-$FullRefundMinutes)), (Fmt $depart))
             }
             'c' {
-                Say ("      屏幕应显示：距发船不足 1 小时，不能改签")
+                Say ("      屏幕应显示：距发船不足 1 小时，不能改签（后端 409 的文案是「距发船不足 1 小时，不能改签」）")
                 Say ("      窗口：{0} 起到 {1} 止；早于它改签会成功，演示就废了" -f (Fmt $depart.AddMinutes(-$RebookMinutes)), (Fmt $depart))
                 if ($rebookTarget) {
                     Say ("      改签目标填：班次 {0}（发船 {1}，票价 {2}），座位 {3}(id {4})" -f $rebookTarget.Id, (Fmt $rebookTarget.Depart), (Money $rebookTarget.Price), $rebookTarget.SeatNo, $rebookTarget.SeatId)
@@ -210,7 +220,7 @@ function Show-Summary {
             }
             'd' {
                 Say ("      售票员 seller1 的业绩：total_orders +1，total_tickets +1，total_revenue +{0}" -f (Money $price))
-                Say ("      无时间窗口（只是售票记录，别去退它）")
+                Say ("      这张票没有演示窗口：它的作用是给售票员业绩 +1，也是退票历史演示的现成素材；" + [Environment]::NewLine + "      要演退票历史就现场退掉它，不演就留着。别在业绩演示之前退，否则 +1 的记录会跟着变。")
             }
         }
     }
@@ -241,8 +251,18 @@ function Show-Summary {
 Say "==== defense-seed.ps1 ===="
 $DbPassword = $env:DB_PASSWORD
 if ([string]::IsNullOrEmpty($DbPassword)) {
-    Say "拒绝执行：环境变量 DB_PASSWORD 未设置。"
-    exit 2
+    # start.cmd creates the local instance with an empty root password, so an empty
+    # value is a valid setup, not a mistake. It must still be an explicit opt-in:
+    # forgetting to set the variable on a password-protected machine must fail loudly.
+    if ($env:DB_PASSWORD_ALLOW_EMPTY -eq '1') {
+        $DbPassword = ''
+        Say "==== 警告：DB_PASSWORD 为空且 DB_PASSWORD_ALLOW_EMPTY=1，按空密码连接。 ===="
+    } else {
+        Say "拒绝执行：环境变量 DB_PASSWORD 未设置。"
+        Say "          如果这台机器的数据库确实是 root 空密码（start.cmd 自建实例的默认），"
+        Say "          请显式加上 DB_PASSWORD_ALLOW_EMPTY=1 再运行。"
+        exit 2
+    }
 }
 if ($env:DB_HOST -and $env:DB_HOST -ne $DbHost) {
     Say "拒绝执行：DB_HOST=$($env:DB_HOST)，本脚本只允许 $DbHost。"

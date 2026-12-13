@@ -22,7 +22,7 @@
 | 2 | 检查 node、npm、JDK 在不在，并打印版本。缺任何一个就在这里停下 |
 | 3 | 只读查询数据库：班次总数、2026-12-17 当天是不是 31 个班次、0 订单、0 船票、有没有能演示全额退票的已支付船票。MySQL 没启动就直说并停下，**不会替你启动** |
 | 4 | 比较前端源码和已打包页面谁新。页面已经是最新的就直接跳过；源码更新才重新打包，并告诉你新出现了哪些页面文件 |
-| 5 | 把 `backend\src\main\resources\static` 同步到 `backend\target\classes\static`（和 `start.cmd` 第 48 行一样），再比对两个 `index.html` 是否完全一致 |
+| 5 | 把 `backend\src\main\resources\static` 同步到 `backend\target\classes\static`（和 `start.cmd` 第 76 行的 robocopy 一样），再比对两个 `index.html` 是否完全一致 |
 | 6 | 默认**不**重新编译后端，只说明原因；加了 `/rebuild` 才编译 |
 | 7 | 检查演示数据播种脚本在不在。**不会替你运行它** —— 它会写数据，而且需要你指定演示开始的时间 |
 | 8 | 给结论：`可以答辩：直接双击 start.cmd` 或 `先别答辩：<最该先修的那一件事>` |
@@ -55,7 +55,7 @@
 
 ## 为什么默认不重新编译后端
 
-`start.cmd` 第 55 行是 `if exist "target\classes\com\gdou\ferry\FerryApplication.class" goto :run` —— 只要已编译的 class 文件还在，它就从不重新编译。
+`start.cmd` 每次启动都会先离线编译一次（增量约 20 秒），所以拉过代码再双击跑的就是新代码；源码没动时它只是空跑一遍。
 答辩前重新编译，有可能把一份本来能用的构建弄坏。所以默认不动 `backend\target\classes` 里的 Java 产物；确实需要时再加 `/rebuild`。
 
 ## 出错了怎么办
@@ -65,7 +65,7 @@
 
 ## 关于 git status 里多出来的文件
 
-`prepare-defense.cmd` 和 `prepare-defense-README.md` 是新加的文件，所以会出现在 `git status` 里。脚本不会替你提交，也不会把它们写进 `.gitignore` —— 要不要提交由你决定。
+脚本不会替你提交、暂存或切换分支。`git status` 里出现未提交的改动时，要不要提交由你决定。
 
 ## 答辩当天
 

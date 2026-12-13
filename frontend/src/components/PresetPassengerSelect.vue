@@ -19,7 +19,11 @@ function reload() {
 onMounted(reload)
 
 function onVisibleChange(open) {
-    if (open) reload()
+    if (!open) return
+    // 先清掉已选项再展开：el-select 只在值变化时发 change，
+    // 否则删掉刚填好的那一行、再点同一个人，change 不会再触发（人就填不回去）
+    selected.value = ''
+    reload()
 }
 
 function onChange(id) {

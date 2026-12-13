@@ -1,2 +1,6 @@
-*.cmd -text
-*.ps1 -text
+# Windows scripts are stored with CRLF in the repository. cmd.exe mis-parses a batch
+# file whose lines end in a bare LF (a `goto` / `call` can land on the wrong line),
+# so pinning eol=crlf makes the checked-out bytes identical on every machine and stops
+# a later editor from quietly mixing bare LF in again.
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

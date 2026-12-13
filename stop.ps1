@@ -66,7 +66,11 @@ function Test-Owned($proc, [int]$port) {
         # token is resolved against backend\, an absolute one is compared as is.
         foreach ($m in [regex]::Matches($cmd, '@"?([^"\s]*run\.args)"?')) {
             $used = $m.Groups[1].Value
-            if (-not [IO.Path]::IsPathRooted($used)) { $used = Join-Path (Join-Path $repoRoot 'backend') $used }
+            # Only a rooted token can prove which clone launched this JVM: a relative
+            # "target/run.args" is written by any clone's run.cmd, so resolving it
+            # against this repo would match every clone. Those fall through to the
+            # parent-chain test instead.
+            if (-not [IO.Path]::IsPathRooted($used)) { continue }
             if ([String]::Equals([IO.Path]::GetFullPath($used), $argFile, [StringComparison]::OrdinalIgnoreCase)) { return $true }
         }
         return Test-StartedHere $proc.ProcessId

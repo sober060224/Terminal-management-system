@@ -61,6 +61,35 @@ describe('PresetPassengerSelect 只读选择器', () => {
         expect(select.props('modelValue')).toBe('')
     })
 
+    it('删掉刚填的乘客行之后，再点同一个人仍然会触发 fill', async () => {
+        const wrapper = mount(PresetPassengerSelect, {
+            global: { plugins: [ElementPlus] }
+        })
+        await flushPromises()
+        const select = wrapper.findComponent(ElSelect)
+        const first = DEFAULT_PRESETS[0]
+
+        // 第一次选：填进乘客行，父组件确认成功，控件保留选中项
+        pick(select, first.id)
+        await flushPromises()
+        wrapper.emitted('fill')[0][1](true)
+        await flushPromises()
+        expect(select.props('modelValue')).toBe(first.id)
+
+        // 用户把刚填的那一行删了，再展开下拉框点同一个人：
+        // 展开时清空选中项，change 才会再次触发，否则这个人就填不回去
+        select.vm.$emit('visible-change', true)
+        await flushPromises()
+        expect(select.props('modelValue')).toBe('')
+        select.vm.$emit('visible-change', false)
+        await flushPromises()
+
+        pick(select, first.id)
+        await flushPromises()
+        expect(wrapper.emitted('fill').length).toBe(2)
+        expect(wrapper.emitted('fill')[1][0].id).toBe(first.id)
+    })
+
     it('每次展开下拉框都重读 storage，管理页在别处改过也不会停在旧数据', async () => {
         const wrapper = mount(PresetPassengerSelect, {
             global: { plugins: [ElementPlus] }

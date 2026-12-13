@@ -142,21 +142,21 @@ if not defined DB_PASSWORD (
   goto :stopped
 )
 > "%WORK%\q.sql" echo SELECT CONCAT(
->>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM schedule),
+>>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM schedule WHERE deleted=0),
 >>"%WORK%\q.sql" echo '^|',
->>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM schedule WHERE DATE(depart_time)='2026-12-17'),
+>>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM schedule WHERE deleted=0 AND DATE(depart_time)='2026-12-17'),
 >>"%WORK%\q.sql" echo '^|',
 >>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM orders),
 >>"%WORK%\q.sql" echo '^|',
 >>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM ticket),
 >>"%WORK%\q.sql" echo '^|',
->>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM orders o JOIN schedule s ON s.id=o.schedule_id WHERE DATE(s.depart_time)='2026-12-17'),
+>>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM orders o JOIN schedule s ON s.id=o.schedule_id WHERE s.deleted=0 AND DATE(s.depart_time)='2026-12-17'),
 >>"%WORK%\q.sql" echo '^|',
->>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM ticket t JOIN schedule s ON s.id=t.schedule_id WHERE DATE(s.depart_time)='2026-12-17'),
+>>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM ticket t JOIN schedule s ON s.id=t.schedule_id WHERE s.deleted=0 AND DATE(s.depart_time)='2026-12-17'),
 >>"%WORK%\q.sql" echo '^|',
->>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM ticket t JOIN schedule s ON s.id=t.schedule_id WHERE t.status=_utf8mb4 X'E5B7B2E694AFE4BB98' AND s.status=_utf8mb4 X'E594AEE7A5A8E4B8AD' AND s.depart_time ^> NOW^(^)),
+>>"%WORK%\q.sql" echo (SELECT COUNT(*) FROM ticket t JOIN schedule s ON s.id=t.schedule_id WHERE s.deleted=0 AND t.status=_utf8mb4 X'E5B7B2E694AFE4BB98' AND s.status=_utf8mb4 X'E594AEE7A5A8E4B8AD' AND s.depart_time ^> NOW^(^)),
 >>"%WORK%\q.sql" echo '^|',
->>"%WORK%\q.sql" echo IFNULL^(^(SELECT CONCAT^(o.id,'/',t.id,'/',s.id,'/',t.seat_id,'/',s.depart_time,'/',t.price^) FROM ticket t JOIN orders o ON o.id=t.order_id JOIN schedule s ON s.id=t.schedule_id WHERE t.status=_utf8mb4 X'E5B7B2E694AFE4BB98' AND s.status=_utf8mb4 X'E594AEE7A5A8E4B8AD' AND s.depart_time ^> NOW^(^) ORDER BY s.depart_time DESC LIMIT 1^),'NONE'^)
+>>"%WORK%\q.sql" echo IFNULL^(^(SELECT CONCAT^(o.id,'/',t.id,'/',s.id,'/',t.seat_id,'/',s.depart_time,'/',t.price^) FROM ticket t JOIN orders o ON o.id=t.order_id JOIN schedule s ON s.id=t.schedule_id WHERE s.deleted=0 AND t.status=_utf8mb4 X'E5B7B2E694AFE4BB98' AND s.status=_utf8mb4 X'E594AEE7A5A8E4B8AD' AND s.depart_time ^> NOW^(^) ORDER BY s.depart_time DESC LIMIT 1^),'NONE'^)
 >>"%WORK%\q.sql" echo )
 >>"%WORK%\q.sql" echo ;
 set "MYSQL_PWD=%DB_PASSWORD%"
@@ -228,7 +228,7 @@ REM ---------------------------------------------------------------- 第 4 步
 echo.
 echo ---------- 第 4 步 / 共 8 步：前端页面要不要重新打包 ----------
 echo   只有源码比已打包的页面新时才会打包，已经是最新的就直接跳过。
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(Get-ChildItem -Recurse -File -Path 'frontend/src' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime; $b=(Get-ChildItem -Recurse -File -Path 'backend/src/main/resources/static' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime; if($null -eq $s){'NOSRC|NONE|NONE'}elseif($null -eq $b){'STALE|' + $s.ToString('yyyy-MM-dd HH:mm') + '|NONE'}elseif($s -gt $b){'STALE|' + $s.ToString('yyyy-MM-dd HH:mm') + '|' + $b.ToString('yyyy-MM-dd HH:mm')}else{'FRESH|' + $s.ToString('yyyy-MM-dd HH:mm') + '|' + $b.ToString('yyyy-MM-dd HH:mm')}" > "%WORK%\mtime.txt" 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(Get-ChildItem -Recurse -File -Path 'frontend/src','frontend/index.html','frontend/vite.config.js','frontend/package.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime; $b=(Get-ChildItem -Recurse -File -Path 'backend/src/main/resources/static' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime; if($null -eq $s){'NOSRC|NONE|NONE'}elseif($null -eq $b){'STALE|' + $s.ToString('yyyy-MM-dd HH:mm') + '|NONE'}elseif($s -gt $b){'STALE|' + $s.ToString('yyyy-MM-dd HH:mm') + '|' + $b.ToString('yyyy-MM-dd HH:mm')}else{'FRESH|' + $s.ToString('yyyy-MM-dd HH:mm') + '|' + $b.ToString('yyyy-MM-dd HH:mm')}" > "%WORK%\mtime.txt" 2>nul
 set "DEC="
 for /f "usebackq tokens=1,2,3 delims=|" %%a in ("%WORK%\mtime.txt") do (
   set "DEC=%%a"
@@ -385,11 +385,11 @@ if exist "%SEEDER%" (
 ) else (
   echo   没有找到播种脚本：%SEEDER%
   echo   如果演示数据会过期，答辩前要确认它已经准备好；本脚本不会替你运行它。
+  echo 【失败】第 7 步：播种脚本不存在，演示票没法预置。
+  if not defined BLOCKER set "BLOCKER=缺少播种脚本 seed\defense-seed.ps1"
+  goto :step8
 )
 echo 【通过】第 7 步
-
-REM ---------------------------------------------------------------- 第 8 步
-:step8
 echo.
 echo ---------- 第 8 步 / 共 8 步：结论 ----------
 echo.

@@ -5,7 +5,29 @@ REM demo data. A MySQL already listening on 3306 is reported, never used.
 REM mysqld is looked up via FERRY_MYSQL_HOME, then PATH, then the usual install dirs.
 REM Keep comments ASCII: cmd.exe reads this file as GBK.
 setlocal
-if not defined FERRY_REMEMBER_ME_KEY set "FERRY_REMEMBER_ME_KEY=ferry-dev-remember-me-key"
+REM Remember-Me signing key: never bake a value into this file. A key committed here
+REM would sign every clone's cookie with the same secret, so anyone holding the repo
+REM could forge one. FERRY_DEMO_MODE=1 is the explicit demo-only escape hatch.
+if not defined FERRY_REMEMBER_ME_KEY (
+  if defined FERRY_DEMO_MODE (
+    set "FERRY_REMEMBER_ME_KEY=ferry-dev-remember-me-key"
+    echo [WARN] FERRY_DEMO_MODE: using the built-in development Remember-Me key.
+    echo [WARN] Demo machine only. Never rely on this key anywhere else.
+  ) else (
+    echo.
+    echo ======================================================================
+    echo [ERROR] FERRY_REMEMBER_ME_KEY is not set.
+    echo [ERROR] The backend refuses to start without a Remember-Me signing key.
+    echo [ERROR] Set it once, then double-click start.cmd again:
+    echo [ERROR]   setx FERRY_REMEMBER_ME_KEY "a long random value"
+    echo [ERROR] For a throwaway demo machine only, FERRY_DEMO_MODE=1 reuses a
+    echo [ERROR] built-in development key instead.
+    echo ======================================================================
+    echo.
+    set "CODE=1"
+    goto :end
+  )
+)
 if not defined DB_USERNAME set "DB_USERNAME=root"
 if not defined DB_PASSWORD echo [INFO] DB_PASSWORD is not set: connecting as %DB_USERNAME% with an empty password.
 set "CODE=0"
@@ -58,10 +80,22 @@ if errorlevel 8 (
   goto :end
 )
 if not exist "target\classes\static\index.html" goto :nomirror
-if exist "target\classes\com\gdou\ferry\FerryApplication.class" goto :run
 
-echo [2/2] first build ...
+REM Compile on every start: an incremental offline build takes about 20s, while trusting a
+REM leftover class file silently runs the previous code whenever backend sources change
+REM (e.g. after pulling a branch). FERRY_SKIP_COMPILE=1 freezes the build for a demo.
+if "%FERRY_SKIP_COMPILE%"=="1" (
+  echo [WARN] FERRY_SKIP_COMPILE=1: running the classes already in target\classes.
+  echo [WARN] Unset it after changing backend code, or the old build keeps running.
+  goto :run
+)
+echo [2/2] compiling backend ...
 call mvnw.cmd -B -o compile
+if errorlevel 1 (
+  echo [WARN] offline compile failed, retrying online ...
+  call mvnw.cmd -B compile
+  if errorlevel 1 goto :buildfail
+)
 call mvnw.cmd -B -o dependency:build-classpath -Dmdep.outputFile=target/cp.txt
 
 :run
@@ -194,6 +228,8 @@ echo.
 echo [ERROR] backend\target\classes\static\index.html is missing after the mirror.
 echo [ERROR] The app would serve a blank page. Delete backend\target and rerun
 echo [ERROR] start.cmd, or run "mvnw.cmd -B -o compile" in backend once.
+set "CODE=1"
+goto :end
 :buildfail
 echo [ERROR] Maven build failed; fix the error above and rerun.
 set "CODE=1"

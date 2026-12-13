@@ -19,19 +19,19 @@
 
 ## 跑起来
 
-Windows 上用 `start.cmd` 启动整套（MySQL + 后端 8089），用 `stop.cmd` 停掉。`start.cmd` 会给 `FERRY_REMEMBER_ME_KEY` 填一个开发默认值 `ferry-dev-remember-me-key`（只适合本机开发）；除本地开发外，请自己设置一个稳定随机值（系统/用户环境变量，或启动 `start.cmd` 的终端）。
+Windows 上用 `start.cmd` 启动整套（MySQL + 后端 8089），用 `stop.cmd` 停掉。`FERRY_REMEMBER_ME_KEY` 必须自己设一个稳定随机值（系统/用户环境变量，或启动 `start.cmd` 的终端）；没设时 `start.cmd` 会报错退出。只有临时演示机可以设 `FERRY_DEMO_MODE=1`，它才复用内置的开发密钥。
 下面是手动步骤，脚本只是把它们串起来。
 
 ### 1. 建库
 
 ```cmd
-REM -P 用 start.cmd 打印的 [1/2] MySQL port = 3306 / 3307（见第 2 步）；自建实例 root 无密码时去掉 -p
+REM -P 3307 是仓库内自建实例（start.cmd 的 [1/2] 步会打出 MySQL port = 3307）；root 无密码时去掉 -p
 mysql -u root -p -P 3307 --default-character-set=utf8mb4 < database.sql
 ```
 必须带 `--default-character-set=utf8mb4`，否则 Windows 下客户端默认 GBK，中文枚举值会写坏。
 ⚠️ `database.sql` 第 5 行是无条件的 `DROP DATABASE IF EXISTS ferry_system;`：导入会**先删掉同名库再重建**，库里已有的数据全部丢失。只想补数据或重跑部分脚本时，先确认目标库不是生产/演示要保留的那个，或先手动备份。
-端口必须和后端连的是同一个库：`start.cmd` 在 3306 已有 MySQL 时复用 3306，否则拉起自建实例 3307，
-并把选中的端口写进 `temporary\ferry-db.port`，`demo-seed.cmd` 和各验收脚本都按这个文件对齐。
+端口必须和后端连的是同一个库：`start.cmd` 固定使用仓库内自建实例 **3307**，并把端口写进 `temporary\ferry-db.port`，`demo-seed.cmd` 和各验收脚本都按这个文件对齐。
+3306 上若另有 MySQL（例如系统 MySQL80 服务）在监听，`start.cmd` 只会告警、绝不连它——那个库里没有演示数据，连上去登录会全部失败。想消掉这条告警就把 3306 上的服务停掉。
 第一次跑 `start.cmd` 时库还没建，后端会启动失败，但 MySQL 会留在后台，导完再跑一次 `start.cmd` 即可。
 
 ### 1.1 填充演示数据
@@ -48,7 +48,7 @@ demo-seed.cmd
 
 ### 2. 起后端（端口 8089）
 
-`start.cmd` 会先探测 3306 / 3307 哪个 MySQL 在跑，必要时拉起工作区自建实例，再起后端。
+`start.cmd` 固定使用工作区自建实例（3307），不在就直接拉起；3306 上的 MySQL 只告警、不使用。
 
 第一次跑时自建 MySQL 的数据目录还不存在，`start.cmd` 会直接报 `MySQL data dir missing or not initialized` 并退出，需要先初始化一次（`start.cmd` 的报错提示里也有这条命令）：
 
@@ -59,7 +59,7 @@ demo-seed.cmd
 初始化只做一次；之后 `start.cmd` 检测到数据目录已存在就正常拉起。
 
 ```powershell
-$env:FERRY_REMEMBER_ME_KEY = '<稳定随机值>'  # 手动跑 run.cmd 时必填；start.cmd 会自己填开发默认值
+$env:FERRY_REMEMBER_ME_KEY = '<稳定随机值>'  # 必填；start.cmd 也在未设置时报错，只有 FERRY_DEMO_MODE=1 才用内置开发密钥
 cd backend
 mvnw.cmd -B compile
 mvnw.cmd -B dependency:build-classpath -Dmdep.outputFile=target/cp.txt
@@ -69,7 +69,7 @@ run.cmd
 `run.cmd` 直接用 `java` 启动（classpath 走 argfile），不经过 `spring-boot-maven-plugin`。
 首次构建需要联网下载依赖：`start.cmd` 的首次构建走离线（`-o`，依赖需已在 `~/.m2`），classpath 重建（`target\cp.txt` 缺失或失效）先试离线、失败再联网；下面的手动命令默认联网，`~/.m2` 已预热后可以自己加 `-o` 离线跑。
 数据库连接读环境变量 `DB_USERNAME`（默认 root）、`DB_PASSWORD`（自建实例默认空密码，可不设）；端口用 `DB_PORT`（默认 3306，`start.cmd` 探测后会改写并写进 `temporary\ferry-db.port`）。
-Remember Me 使用 `FERRY_REMEMBER_ME_KEY` 作为签名密钥：`start.cmd` 会填开发默认值 `ferry-dev-remember-me-key`（仅限本机开发），手动跑 `run.cmd` 时必须自己设置；变量为空时后端拒绝启动。除本地开发外，请换成稳定随机值。
+Remember Me 使用 `FERRY_REMEMBER_ME_KEY` 作为签名密钥，变量为空时后端拒绝启动。`start.cmd` 与手动跑 `run.cmd` 都需要你自己设置（`setx FERRY_REMEMBER_ME_KEY "..."` 一次即可）；临时演示机可设 `FERRY_DEMO_MODE=1` 复用内置开发密钥，真实的部署环境不要用。
 `stop.cmd` / `stop.ps1` 一键停后端（8089）和自建 MySQL 实例（3307），不碰系统 MySQL80 服务。
 
 ### 3. 起前端（端口 5174）
@@ -123,9 +123,9 @@ cd backend && mvnw.cmd -B test -Dtest=ConcurrentRefundIT,SeatOwnershipIT
 | 变量 | 用途 | 默认 |
 |---|---|---|
 | `FERRY_MYSQL_BIN` | `mysql` 客户端完整路径 | PATH 里的 `mysql` |
-| `FERRY_REMEMBER_ME_KEY` | Remember Me 签名密钥 | `start.cmd` 填开发默认值 `ferry-dev-remember-me-key`（仅本机开发）；手动跑 `run.cmd` 时必填；非本地开发请用稳定随机值 |
+| `FERRY_REMEMBER_ME_KEY` | Remember Me 签名密钥 | 必填，自己设一个稳定随机值；只有 `FERRY_DEMO_MODE=1` 时 `start.cmd` 才用内置的开发密钥 |
 | `FERRY_CHROME` | 浏览器可执行文件完整路径 | Playwright 自带 Chromium |
-| `DB_PORT` | MySQL 端口 | `start.cmd` 自动探测 3306 / 3307 并写进 `temporary\ferry-db.port`，脚本按 `DB_PORT` → 该文件 → 3307 取值 |
+| `DB_PORT` | MySQL 端口 | `start.cmd` 固定 3307 并写进 `temporary\ferry-db.port`（忽略外部传入的 `DB_PORT`）；只跑验收/种子脚本时按 `DB_PORT` → 该文件 → 3307 取值 |
 | `DB_PASSWORD` | MySQL root 密码 | 空（自建实例 `--initialize-insecure`，脚本走 `MYSQL_PWD`，不设也能跑） |
 | `DB_USERNAME` | MySQL 用户名 | `root` |
 | `FERRY_IT_DB` | 设为 `1` 才跑两个真实库集成测试 | 未设（不跑） |

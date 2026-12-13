@@ -82,7 +82,7 @@ const displayName = computed(() =>
             </el-header>
 
             <el-main class="main">
-                <router-view :key="$route.fullPath"/>
+                <router-view :key="$route.path"/>
             </el-main>
         </el-container>
     </el-container>
