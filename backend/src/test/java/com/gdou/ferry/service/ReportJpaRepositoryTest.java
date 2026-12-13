@@ -210,6 +210,21 @@ class ReportJpaRepositoryTest {
         assertTrue(occOverflow.items().isEmpty());
     }
 
+    @Test
+    void 待发布班次不计入概览售票与上座率统计() {
+        ReportQueryRepository.OverviewAggregate overview = repository.overview(START, END);
+        assertEquals(4, overview.scheduleCount());
+        assertEquals(1030, overview.totalSeats());
+        assertTrue(repository.salesSchedules(START, END).stream()
+                .noneMatch(row -> row.scheduleId() == 107L));
+        assertTrue(repository.occupancySchedules(START, END, "asc", false).stream()
+                .noneMatch(row -> row.scheduleId() == 107L));
+        assertTrue(repository.occupancySchedules(START, END, "asc", true).stream()
+                .noneMatch(row -> row.scheduleId() == 107L));
+        assertTrue(repository.occupancyByTimeSlot(START, END, false).stream()
+                .noneMatch(slot -> slot.hour() == 16));
+    }
+
     private void insertFixture() {
         insertUser(1, "seller-a", "SELLER", "Seller A", "ACTIVE");
         insertUser(2, "seller-disabled", "SELLER", "Disabled Seller", "DISABLED");
@@ -229,6 +244,7 @@ class ReportJpaRepositoryTest {
         insertSchedule(104, 10, 30, "2026-12-02 08:00:00", 100, "售票中", 104);
         insertSchedule(105, 10, 30, "2026-12-02 10:00:00", 10, "售票中", 0);
         insertSchedule(106, 10, 30, "2026-12-03 00:00:00", 100, "售票中", 0);
+        insertSchedule(107, 10, 30, "2026-12-02 16:00:00", 100, "待发布", 0);
 
         insertOrder(200, 100, 5, 1, 210, "已支付", "2026-12-02 08:00:00", "2026-12-02 09:00:00");
         insertOrder(201, 101, 5, 2, 100, "已支付", "2026-12-02 08:00:00", "2026-12-02 09:00:00");

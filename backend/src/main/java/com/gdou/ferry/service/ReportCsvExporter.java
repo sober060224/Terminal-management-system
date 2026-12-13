@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * 零依赖 CSV 导出器。
  *
- * <p>文件固定使用 UTF-8 BOM 与 CRLF，文本单元格会转义 CSV 特殊字符并对公式前缀加单引号。
+ * <p>文件固定使用 UTF-8 BOM 与 CRLF，文本单元格会转义 CSV 特殊字符，并对行首控制字符或跳过前导空白后的公式前缀加单引号。
  */
 @Service
 public class ReportCsvExporter {
@@ -120,19 +120,31 @@ public class ReportCsvExporter {
         if (value == null) {
             return "";
         }
-        String safe = value;
-        if (!safe.isEmpty()) {
-            char first = safe.charAt(0);
-            if (first == '=' || first == '+' || first == '-' || first == '@'
-                    || first == '\t' || first == '\r') {
-                safe = "'" + safe;
-            }
-        }
+        String safe = needsFormulaEscape(value) ? "'" + value : value;
         if (safe.indexOf(',') >= 0 || safe.indexOf('"') >= 0 || safe.indexOf('\r') >= 0
                 || safe.indexOf('\n') >= 0) {
             return "\"" + safe.replace("\"", "\"\"") + "\"";
         }
         return safe;
+    }
+
+    private static boolean needsFormulaEscape(String value) {
+        if (value.isEmpty()) {
+            return false;
+        }
+        char first = value.charAt(0);
+        if (first == '\t' || first == '\r' || first == '\n') {
+            return true;
+        }
+        int index = 0;
+        while (index < value.length() && Character.isWhitespace(value.charAt(index))) {
+            index++;
+        }
+        if (index >= value.length()) {
+            return false;
+        }
+        char lead = value.charAt(index);
+        return lead == '=' || lead == '+' || lead == '-' || lead == '@';
     }
 
     private static String number(Long value) {

@@ -57,7 +57,7 @@ public class ReportQueryRepository {
             LEFT JOIN route r ON r.id = sch.route_id
             LEFT JOIN ship sh ON sh.id = sch.ship_id
             WHERE sch.deleted = 0
-              AND sch.status <> '已取消'
+              AND sch.status NOT IN ('待发布', '已取消')
               AND sch.depart_time >= :startAt
               AND sch.depart_time < :endExclusive
             """;

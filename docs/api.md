@@ -1790,7 +1790,7 @@ DELETE /api/admin/schedules/{id}
 - 有效票状态为 `已支付 / 已检票 / 已完成`；历史开票状态为 `已支付 / 已检票 / 已完成 / 已退票`。上座率分子不使用冗余售出数。
 - 净收入按 `orders.pay_time` 归属日期，直接汇总 `orders.total_amount` 且排除 `已取消` 订单；退票数、退票损失和退票原因按 `ticket.refund_time` 归属日期，排除 `refund_reason = '改签'`，保留 `NULL` 和空串并归入 `未填写原因`。
 - 上座率为 `有效票数 * 100 / 总座位数`，按座位数加权并保留两位小数；低上座率严格判定为 `总座位数 > 0 且 有效票数 * 2 < 总座位数`。
-- 活跃班次排除逻辑删除与 `已取消`，关联航线/船舶使用 `LEFT JOIN` 且不按 `deleted = 0` 过滤，删除后仍保留历史名称；名称为空分别回退 `未知航线` / `未知船舶` / `未知船型`。
+- 活跃班次排除逻辑删除、`待发布` 与 `已取消`（即 `schedule.deleted = 0 AND schedule.status NOT IN ('待发布', '已取消')`），关联航线/船舶使用 `LEFT JOIN` 且不按 `deleted = 0` 过滤，删除后仍保留历史名称；名称为空分别回退 `未知航线` / `未知船舶` / `未知船型`。
 - 早班为 00:00–11:59，午班为 12:00–17:59，晚班为 18:00–23:59；时段统计固定返回三行并补零。
 - 收入构成严格按订单主班次 `orders.schedule_id` 归属航线与船型；各分类净收入之和应与总净收入一致。
 
@@ -1953,7 +1953,7 @@ DELETE /api/admin/schedules/{id}
 - `trend`：`bucket`、`startDate`、`endDate`、`netRevenue`、`refundLoss`、`refundedTickets`。
 - `byRoute`：`routeId`、`routeName`、`orderCount`、`netRevenue`、`shareRate`；按净收入倒序。
 - `byShipType`：`shipType`、`orderCount`、`netRevenue`、`shareRate`；按净收入倒序。
-- `refundReasons`：`reason`、`refundedTickets`、`refundLoss`；按退票损失、退票数、原因升序排列。
+- `refundReasons`：`reason`、`refundedTickets`、`refundLoss`；按 `refundLoss` 降序、`refundedTickets` 降序、`reason` 升序排列。
 - `refundRate = refundedTickets * 100 / issuedTickets`，分母为 0 时返回 `0.00`。因 `refundedTickets` 按 `refund_time` 归属、`issuedTickets` 按 `pay_time` 归属，窄查询区间内可能包含早于该区间支付订单的退票记录，此时 `refundRate` 允许高于 `100.00`。
 
 ```json
@@ -1983,7 +1983,7 @@ DELETE /api/admin/schedules/{id}
 
 `GET /api/admin/reports/sellers`
 
-参数：`dateFrom`、`dateTo`。两者同时省略时返回全量 `v_seller_performance`（`filtered=false`）；成对传入时按区间聚合（`filtered=true`）。
+参数：`dateFrom`、`dateTo`。两者同时省略时返回全量 `v_seller_performance`（`filtered=false`）；成对传入时按区间聚合（`filtered=true`）。区间聚合采用双时间轴：`totalOrders` 按 `orders.create_time` 统计（包含全部订单状态）；`totalTickets`、`validTickets` 与 `totalRevenue` 按 `orders.pay_time` 统计并排除 `已取消` 订单。
 
 响应 `data`：`filtered`、`dateFrom`、`dateTo`、`items`。`items` 字段为 `sellerId`、`username`、`sellerName`、`role`、`status`、`totalOrders`、`totalTickets`、`validTickets`、`totalRevenue`，按 `totalRevenue DESC, totalTickets DESC, totalOrders DESC, sellerId ASC` 排序。身份字段只来自 `UserDirectoryService` 的安全引用；缺失时 `username` / `role` / `status` 为 `null`，显示名回退 `v_seller_performance.seller_name` 或 `用户#sellerId`。
 
@@ -1999,7 +1999,7 @@ DELETE /api/admin/schedules/{id}
 - `Content-Disposition: attachment; filename="ferry-report-<type>-<scope>.csv"`
 - `<scope>` 为 `dateFrom_dateTo`；全量 `sellers` 为 `all`。
 - 文件以 UTF-8 BOM 开头、CRLF 行尾，并遵循 RFC 4180 引号转义。
-- 文本单元格若以 `=`、`+`、`-`、`@`、制表符或回车开头，前置单引号防止表格公式注入；数字、金额、日期使用固定格式器，不加单引号。
+- 文本单元格若以制表符、回车或换行开头，或跳过前导空白后以 `=`、`+`、`-`、`@` 开头，前置单引号防止表格公式注入；数字、金额、日期使用固定格式器，不加单引号。
 - `sales` / `occupancy` 导出该日期区间全部活跃班次，不受页面大小 20 截断；导出内容不包含手机号、身份证号或密码。
 
 常用表头：
@@ -2020,8 +2020,8 @@ DELETE /api/admin/schedules/{id}
 响应 `data` 字段：`sellerId`、`username`、`sellerName`、`role`、`status`、`filtered`、`allTime`、`period`、`dailyTrend`。
 
 - `allTime`：`totalOrders`、`totalTickets`、`validTickets`、`totalRevenue`，直查全量 `v_seller_performance`。
-- `period`：`dateFrom`、`dateTo`、`totalOrders`、`totalTickets`、`validTickets`、`totalRevenue`，按查询区间或默认近 30 天。
-- `dailyTrend`：覆盖 `period.dateFrom..period.dateTo` 每个日期，字段为 `date`、`paidOrderCount`、`issuedTickets`、`validTickets`、`netRevenue`，零值补桶。
+- `period`：`dateFrom`、`dateTo`、`totalOrders`、`totalTickets`、`validTickets`、`totalRevenue`，按查询区间或默认近 30 天；其中 `totalOrders` 按 `orders.create_time` 统计（含全部订单状态），`totalTickets`、`validTickets`、`totalRevenue` 按 `orders.pay_time` 统计并排除 `已取消` 订单。
+- `dailyTrend`：覆盖 `period.dateFrom..period.dateTo` 每个日期，字段为 `date`、`paidOrderCount`、`issuedTickets`、`validTickets`、`netRevenue`，零值补桶；所有字段（含 `paidOrderCount`）均按 `orders.pay_time` 统计并排除 `已取消` 订单。
 - 零业绩用户返回全 `0` / `0.00`，不返回 404。
 
 ```json

@@ -216,6 +216,34 @@ class ReportServiceTest {
     }
 
     @Test
+    void CSV导出对行首换行与前导空白公式前缀加单引号() {
+        List<ReportViews.ScheduleSalesItem> schedules = List.of(
+                new ReportViews.ScheduleSalesItem(
+                        10L, 2L, "\n=1", 3L, " =CMD()", "  +1",
+                        LocalDateTime.of(2026, 12, 3, 8, 0), " -2", 10, 1, 1, 0,
+                        new BigDecimal("10.00"), new BigDecimal("10.00"), true),
+                new ReportViews.ScheduleSalesItem(
+                        11L, 3L, " @SUM", 4L, " \t=2", "  普通航线",
+                        LocalDateTime.of(2026, 12, 3, 9, 0), "售票中", 20, 2, 2, 0,
+                        new BigDecimal("20.00"), new BigDecimal("10.00"), true));
+        ReportViews.SalesReportView view = new ReportViews.SalesReportView(
+                LocalDate.of(2026, 12, 3), LocalDate.of(2026, 12, 3), "day",
+                List.of(), List.of(), new PageView<>(2, 1, 20, schedules));
+
+        byte[] bytes = new ReportCsvExporter().sales(view);
+        String text = new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8);
+
+        assertTrue(text.contains("\"'\n=1\""));
+        assertTrue(text.contains("' =CMD()"));
+        assertTrue(text.contains("'  +1"));
+        assertTrue(text.contains("' -2"));
+        assertTrue(text.contains("' @SUM"));
+        assertTrue(text.contains("' \t=2"));
+        assertTrue(text.contains(",  普通航线,"));
+        assertFalse(text.contains(",'  普通航线,"));
+    }
+
+    @Test
     void 销售与上座率导出直查班次且全类型统一校验趋势粒度() {
         assertValidation(() -> service.export("sellers", null, null, "year"));
 
