@@ -13,6 +13,7 @@ import com.gdou.ferry.entity.UserStatus;
 import com.gdou.ferry.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 
@@ -292,6 +294,64 @@ class UserServiceTest {
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
         assertEquals(ErrorCodes.VALIDATION_ERROR, e.getCode());
         verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void registerRejectsNameLongerThanFiftyCharacters() {
+        when(userRepository.existsByUsername("newbie")).thenReturn(false);
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.register("newbie", "123456", "张".repeat(51),
+                        "13800000000", "440100199505055557"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, e.getCode());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void registerMapsConcurrentDuplicateKeyToUsernameExists() {
+        when(userRepository.existsByUsername("raceuser")).thenReturn(false);
+        SQLException sqlEx = new SQLException("Duplicate entry 'raceuser' for key 'user.username'", "23000", 1062);
+        when(userRepository.save(any(User.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate", sqlEx));
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.register("raceuser", "123456", "并发乘客",
+                        "13800000000", "440100199505055557"));
+
+        assertEquals(HttpStatus.CONFLICT, e.getStatus());
+        assertEquals(ErrorCodes.USERNAME_EXISTS, e.getCode());
+    }
+
+    @Test
+    void createUserMapsConcurrentDuplicateKeyToUsernameExists() {
+        when(userRepository.existsByUsername("racestaff")).thenReturn(false);
+        SQLException sqlEx = new SQLException("Duplicate entry 'racestaff' for key 'user.username'", "23000", 1062);
+        when(userRepository.save(any(User.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate", sqlEx));
+
+        BizException e = assertThrows(BizException.class,
+                () -> userService.createUser(new AdminUserForms.CreateUserRequest(
+                        "racestaff", "123456", "并发员工", "13800000000",
+                        "440100199001010015", "SELLER")));
+
+        assertEquals(HttpStatus.CONFLICT, e.getStatus());
+        assertEquals(ErrorCodes.USERNAME_EXISTS, e.getCode());
+    }
+
+    @Test
+    void registerPropagatesNonDuplicateIntegrityViolation() {
+        when(userRepository.existsByUsername("badrow")).thenReturn(false);
+        SQLException sqlEx = new SQLException("Column 'phone' cannot be null", "23000", 1048);
+        DataIntegrityViolationException origin = new DataIntegrityViolationException("not null", sqlEx);
+        when(userRepository.save(any(User.class))).thenThrow(origin);
+
+        DataIntegrityViolationException thrown = assertThrows(DataIntegrityViolationException.class,
+                () -> userService.register("badrow", "123456", "异常行",
+                        "13800000000", "440100199505055557"));
+
+        assertSame(origin, thrown);
     }
 
     private User user(Long id, Role role, UserStatus status) {

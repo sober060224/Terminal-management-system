@@ -69,9 +69,13 @@ public class GlobalExceptionHandler {
                     .body(Result.fail("用户名或密码错误", ErrorCodes.AUTH_FAILED));
         }
         if (e instanceof DisabledException) {
-            log.warn("认证失败: 账号已禁用");
+            String message = switch (e.getMessage()) {
+                case "账号待审核，暂不可登录", "账号审核未通过，无法登录", "账号当前不可登录" -> e.getMessage();
+                case null, default -> "账号已被禁用";
+            };
+            log.warn("认证失败: {}", message);
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Result.fail("账号已被禁用", ErrorCodes.FORBIDDEN));
+                    .body(Result.fail(message, ErrorCodes.FORBIDDEN));
         }
         log.warn("认证失败: {}", e.getMessage());
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

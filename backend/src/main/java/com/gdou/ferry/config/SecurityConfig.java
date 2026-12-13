@@ -2,6 +2,7 @@ package com.gdou.ferry.config;
 
 import com.gdou.ferry.common.ErrorCodes;
 import com.gdou.ferry.common.LoginUser;
+import com.gdou.ferry.entity.UserStatus;
 import com.gdou.ferry.repository.UserRepository;
 import org.springframework.security.core.userdetails.UserDetails;
 import jakarta.servlet.http.HttpServletResponse;
@@ -9,7 +10,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AccountExpiredException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -77,7 +82,35 @@ public class SecurityConfig {
                                                            PasswordEncoder passwordEncoder) {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder);
+        // 先校验口令再校验账号状态，防止未提供正确密码时通过 403 枚举禁用或待审核账号。
+        provider.setPreAuthenticationChecks(user -> {});
+        provider.setPostAuthenticationChecks(SecurityConfig::checkAccountStatusAfterPassword);
         return provider;
+    }
+
+    static void checkAccountStatusAfterPassword(UserDetails user) {
+        if (!user.isAccountNonLocked()) {
+            throw new LockedException("账号已被锁定");
+        }
+        if (!user.isAccountNonExpired()) {
+            throw new AccountExpiredException("账号已过期");
+        }
+        if (!user.isEnabled()) {
+            if (user instanceof LoginUser loginUser && loginUser.getStatus() != null) {
+                UserStatus status = loginUser.getStatus();
+                String message = switch (status) {
+                    case DISABLED -> "账号已被禁用";
+                    case PENDING -> "账号待审核，暂不可登录";
+                    case REJECTED -> "账号审核未通过，无法登录";
+                    case ACTIVE -> "账号当前不可登录";
+                };
+                throw new DisabledException(message);
+            }
+            throw new DisabledException("账号已被禁用");
+        }
+        if (!user.isCredentialsNonExpired()) {
+            throw new CredentialsExpiredException("密码已过期");
+        }
     }
 
     /** 显式装配全局 AuthenticationManager，确保登录走的就是上面这个 provider */

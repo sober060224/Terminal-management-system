@@ -95,7 +95,7 @@ public class AuthController {
             // 登录失败必须先退出已有身份，避免 401 后旧 Session 仍可访问接口。
             clearAuthenticationState(request, response);
             // 凭据类异常压成同一句话：口令错、用户不存在都不能区分，否则就成了账号枚举接口。
-            // 但「账号禁用」不是凭据问题，保留原异常交给 GlobalExceptionHandler 回 403 + 准确提示。
+            // 账号状态校验已在 SecurityConfig 中后置到密码通过后，此处保留 DisabledException 回 403 + 准确提示。
             if (ex instanceof DisabledException) {
                 throw ex;
             }
@@ -154,8 +154,10 @@ public class AuthController {
             throw new BizException("请先登录", HttpStatus.UNAUTHORIZED, ErrorCodes.NOT_LOGGED_IN);
         }
         User updated = userService.changePassword(loginUser.getId(), form.oldPassword(), form.newPassword());
-        // 当前 Session 按本人改密规格保留；同时刷新密码快照，避免下一次请求被过滤器误判为旧会话。
+        // 当前 Session 按本人改密规格保留；刷新凭据快照并主动清除旧 Remember Me Cookie，
+        // 避免会话到期后携带已作废签名静默失效。
         refreshSecurityContext(updated, request, response);
+        rememberMeServices.loginFail(request, response);
         return Result.ok("密码修改成功", null);
     }
 

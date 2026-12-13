@@ -253,7 +253,7 @@ Content-Type: application/json
 }
 ```
 
-- 账号已禁用 (403):
+- 账号不可登录 (403，仅在密码校验通过后返回，避免无密码枚举；`DISABLED` 返回 `账号已被禁用`，`PENDING` 返回 `账号待审核，暂不可登录`，`REJECTED` 返回 `账号审核未通过，无法登录`):
 ```json
 {
   "success": false,
@@ -393,7 +393,7 @@ Cookie: JSESSIONID=...
 }
 ```
 
-原密码错误时返回 400 `OLD_PASSWORD_INCORRECT`。修改成功后旧密码立即失效；当前 Session 保持有效，其他旧 Session 和旧 Remember Me 凭据在下一次请求时失效。
+原密码错误时返回 400 `OLD_PASSWORD_INCORRECT`。修改成功后旧密码立即失效；当前 Session 保持有效，响应同时清除当前浏览器的 `FERRY_REMEMBER_ME` Cookie（如需自动登录请重新勾选登录），其他旧 Session 和旧 Remember Me 凭据在下一次请求时失效。
 
 ---
 

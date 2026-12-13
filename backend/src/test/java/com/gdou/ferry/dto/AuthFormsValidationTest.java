@@ -37,6 +37,17 @@ class AuthFormsValidationTest {
         assertFalse(validator.validate(loginForm("a".repeat(21))).isEmpty());
     }
 
+    @Test
+    void registerNameMustNotExceedFiftyCharacters() {
+        AuthForms.RegisterRequest ok = new AuthForms.RegisterRequest(
+                "abcd", "123456", "测".repeat(50), "13800138000", "440100199001010015");
+        AuthForms.RegisterRequest tooLong = new AuthForms.RegisterRequest(
+                "abcd", "123456", "测".repeat(51), "13800138000", "440100199001010015");
+
+        assertTrue(validator.validate(ok).isEmpty());
+        assertFalse(validator.validate(tooLong).isEmpty());
+    }
+
     private AuthForms.RegisterRequest form(String username) {
         return new AuthForms.RegisterRequest(
                 username,

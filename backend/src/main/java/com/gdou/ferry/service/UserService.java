@@ -12,6 +12,8 @@ import com.gdou.ferry.entity.Role;
 import com.gdou.ferry.entity.User;
 import com.gdou.ferry.entity.UserStatus;
 import com.gdou.ferry.repository.UserRepository;
+import jakarta.persistence.PersistenceException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
 
@@ -58,12 +61,12 @@ public class UserService implements UserDetailsService {
         User user = new User();
         user.setUsername(normalizedUsername);
         user.setPassword(passwordEncoder.encode(password));
-        user.setName(name.trim());
+        user.setName(requiredName(name));
         user.setPhone(phone);
         user.setIdCard(requiredIdCard(idCard));
         user.setRole(Role.PASSENGER);
         user.setStatus(UserStatus.ACTIVE);
-        return userRepository.save(user);
+        return saveWithUniqueUsernameCheck(user);
     }
 
     @Transactional(readOnly = true)
@@ -96,7 +99,7 @@ public class UserService implements UserDetailsService {
         user.setIdCard(requiredIdCard(form.idCard()));
         user.setRole(role);
         user.setStatus(UserStatus.ACTIVE);
-        return userRepository.save(user);
+        return saveWithUniqueUsernameCheck(user);
     }
 
     /**
@@ -216,6 +219,42 @@ public class UserService implements UserDetailsService {
         } catch (IllegalArgumentException e) {
             throw validation("员工角色只允许 ADMIN 或 SELLER");
         }
+    }
+
+    /**
+     * 兜底并发注册/建号时的用户名唯一索引冲突，统一返回 409 USERNAME_EXISTS。
+     */
+    private User saveWithUniqueUsernameCheck(User user) {
+        try {
+            return userRepository.save(user);
+        } catch (DataIntegrityViolationException | PersistenceException ex) {
+            if (isDuplicateUsernameViolation(ex)) {
+                throw new BizException("用户名已存在", HttpStatus.CONFLICT, ex, ErrorCodes.USERNAME_EXISTS);
+            }
+            throw ex;
+        }
+    }
+
+    private boolean isDuplicateUsernameViolation(Throwable ex) {
+        Throwable current = ex;
+        for (int depth = 0; current != null && depth < 10; depth++) {
+            String message = current.getMessage();
+            String lower = message == null ? "" : message.toLowerCase(Locale.ROOT);
+            if (lower.contains("for key 'user.primary'") || lower.contains("for key 'primary'")) {
+                return false;
+            }
+            if (current instanceof SQLException sqlEx
+                    && (sqlEx.getErrorCode() == 1062 || "23505".equals(sqlEx.getSQLState()))) {
+                return true;
+            }
+            if (lower.contains("duplicate entry")
+                    || lower.contains("unique index")
+                    || lower.contains("unique constraint")) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private String requiredName(String name) {
