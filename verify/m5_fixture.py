@@ -153,31 +153,43 @@ def run_sql(sql):
     return completed.returncode, completed.stdout.strip(), completed.stderr.strip()
 
 
-def sql_rows(sql):
+SQL_END_SENTINEL = "__M5_SQL_END__"
+SQL_MAX_ATTEMPTS = 5
+
+
+def exec_sql(sql):
     code, out, err = run_sql(sql)
     if code != 0:
-        fail(f"mysql query failed ({code}): {err or out}")
-    rows = []
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        rows.append(tuple(line.split("\t")))
-    return rows
+        fail(f"mysql write failed ({code}): {err or out}")
+
+
+def sql_rows(sql):
+    body = sql.rstrip()
+    if not body.endswith(";"):
+        body = body + ";"
+    guarded_sql = f"{body}\nSELECT '{SQL_END_SENTINEL}';"
+    last_err = ""
+    for attempt in range(1, SQL_MAX_ATTEMPTS + 1):
+        code, out, err = run_sql(guarded_sql)
+        if code != 0:
+            fail(f"mysql query failed ({code}): {err or out}")
+        lines = [line for line in out.splitlines() if line.strip()]
+        if lines and lines[-1] == SQL_END_SENTINEL:
+            return [tuple(line.split("\t")) for line in lines[:-1]]
+        last_err = err
+        if attempt < SQL_MAX_ATTEMPTS:
+            time.sleep(0.05 * attempt)
+    fail(f"mysql query stdout missing end sentinel after {SQL_MAX_ATTEMPTS} attempts (err={last_err!r}): {sql}")
 
 
 def sql_scalar(sql):
-    rows = sql_rows(sql)
-    if not rows or not rows[0]:
-        fail(f"query returned no scalar: {sql}")
-    return rows[0][0]
-
-
-def insert_id(sql):
-    rows = sql_rows(sql + "\nSELECT LAST_INSERT_ID();")
-    try:
-        return int(rows[-1][0])
-    except Exception as exc:
-        raise RuntimeError(f"failed to read LAST_INSERT_ID: {rows!r}") from exc
+    for attempt in range(1, SQL_MAX_ATTEMPTS + 1):
+        rows = sql_rows(sql)
+        if rows and rows[0]:
+            return rows[0][0]
+        if attempt < SQL_MAX_ATTEMPTS:
+            time.sleep(0.05 * attempt)
+    fail(f"query returned no scalar after {SQL_MAX_ATTEMPTS} attempts: {sql}")
 
 
 def table_counts():
@@ -239,7 +251,7 @@ def insert_user(username, password_hash, role, status, name):
     STATE["sensitivePhones"].append(phone)
     STATE["sensitiveIdCards"].append(id_card)
     STATE["usernames"].add(username)
-    sql_rows(
+    exec_sql(
         f"INSERT INTO user (username, password, role, name, phone, id_card, status, auth_version) "
         f"VALUES ({sql_quote(username)}, {sql_quote(password_hash)}, {sql_quote(role)}, "
         f"{sql_quote(name)}, {sql_quote(phone)}, {sql_quote(id_card)}, {sql_quote(status)}, 0);"
@@ -250,7 +262,7 @@ def insert_user(username, password_hash, role, status, name):
 
 
 def insert_route(name, start_port, end_port, duration):
-    sql_rows(
+    exec_sql(
         f"INSERT INTO route (route_name, start_port, end_port, duration_min, description, status, deleted) "
         f"VALUES ({sql_quote(name)}, {sql_quote(start_port)}, {sql_quote(end_port)}, {duration}, NULL, '正常', 0);"
     )
@@ -260,7 +272,7 @@ def insert_route(name, start_port, end_port, duration):
 
 
 def insert_ship(name, total_seats, ship_type):
-    sql_rows(
+    exec_sql(
         f"INSERT INTO ship (ship_name, total_seats, ship_type, description, status, deleted) "
         f"VALUES ({sql_quote(name)}, {total_seats}, {sql_quote(ship_type)}, NULL, '正常', 0);"
     )
@@ -270,7 +282,7 @@ def insert_ship(name, total_seats, ship_type):
 
 
 def insert_schedule(route_id, ship_id, depart, arrive, price, status):
-    sql_rows(
+    exec_sql(
         f"INSERT INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, sold_seats, status, deleted) "
         f"VALUES ({route_id}, {ship_id}, {sql_quote(sql_dt(depart))}, {sql_quote(sql_dt(arrive))}, "
         f"{price:.2f}, 4, 0, {sql_quote(status)}, 0);"
@@ -288,11 +300,18 @@ def insert_order(schedule_id, passenger_id, seller_id, amount, status, create_ti
     seller = "NULL" if seller_id is None else str(seller_id)
     pay = "NULL" if pay_time is None else sql_quote(sql_dt(pay_time))
     expire = "NULL" if expire_at is None else sql_quote(sql_dt(expire_at))
-    order_id = insert_id(
+    exec_sql(
         f"INSERT INTO orders (schedule_id, passenger_id, seller_id, total_amount, status, create_time, pay_time, expire_at) "
         f"VALUES ({schedule_id}, {passenger_id}, {seller}, {amount:.2f}, {sql_quote(status)}, "
         f"{sql_quote(sql_dt(create_time))}, {pay}, {expire});"
     )
+    raw_order_id = sql_scalar(
+        f"SELECT MAX(id) FROM orders WHERE schedule_id={schedule_id} AND passenger_id={passenger_id} "
+        f"AND status={sql_quote(status)} AND create_time={sql_quote(sql_dt(create_time))};"
+    )
+    if raw_order_id == "\\N":
+        fail(f"inserted order not found for schedule={schedule_id} passenger={passenger_id}")
+    order_id = int(raw_order_id)
     STATE["orderIds"].add(order_id)
     return order_id
 
@@ -307,15 +326,15 @@ def new_ticket_identity(index):
 
 def set_seat_state(seat_id, order_id, ticket_status):
     if ticket_status in ("已支付", "已检票", "已完成"):
-        sql_rows(
+        exec_sql(
             f"UPDATE seat SET seat_status='已售', order_id={order_id}, lock_until=NULL WHERE id={seat_id};"
         )
     elif ticket_status == "待支付":
-        sql_rows(
+        exec_sql(
             f"UPDATE seat SET seat_status='锁定', order_id={order_id}, lock_until=(SELECT expire_at FROM orders WHERE id={order_id}) WHERE id={seat_id};"
         )
     else:
-        sql_rows(
+        exec_sql(
             f"UPDATE seat SET seat_status='可选', order_id=NULL, lock_until=NULL WHERE id={seat_id};"
         )
 
@@ -339,13 +358,20 @@ def insert_ticket(
     refund_time_sql = "NULL" if refund_time is None else sql_quote(sql_dt(refund_time))
     changed_from_sql = "NULL" if changed_from_ticket_id is None else str(changed_from_ticket_id)
     changed_at_sql = "NULL" if changed_at is None else sql_quote(sql_dt(changed_at))
-    ticket_id = insert_id(
+    exec_sql(
         f"INSERT INTO ticket (order_id, schedule_id, seat_id, passenger_name, id_card, phone, price, status, "
         f"refund_amount, refund_reason, refund_time, changed_from_ticket_id, changed_at) "
         f"VALUES ({order_id}, {schedule_id}, {seat_id}, {sql_quote(passenger_name)}, {sql_quote(id_card)}, "
         f"{sql_quote(phone)}, {price:.2f}, {sql_quote(status)}, {refund_amount_sql}, {reason_sql}, "
         f"{refund_time_sql}, {changed_from_sql}, {changed_at_sql});"
     )
+    raw_ticket_id = sql_scalar(
+        f"SELECT MAX(id) FROM ticket WHERE order_id={order_id} AND schedule_id={schedule_id} "
+        f"AND seat_id={seat_id} AND id_card={sql_quote(id_card)};"
+    )
+    if raw_ticket_id == "\\N":
+        fail(f"inserted ticket not found for order={order_id} seat={seat_id}")
+    ticket_id = int(raw_ticket_id)
     STATE["ticketIds"].add(ticket_id)
     set_seat_state(seat_id, order_id, status)
     return ticket_id
@@ -415,7 +441,7 @@ def build_fixture():
         cancelled = schedule(high_route_id, luxury_ship_id, at(4, 9, 0), 90, 150.00, "已取消")
         draft = schedule(high_route_id, luxury_ship_id, at(2, 15, 0), 90, 150.00, "待发布")
         deleted = schedule(low_route_id, fast_ship_id, at(7, 20, 0), 120, 150.00, "售票中")
-        sql_rows(f"UPDATE schedule SET deleted=id WHERE id={deleted};")
+        exec_sql(f"UPDATE schedule SET deleted=id WHERE id={deleted};")
 
         seats = seat_map({morning, afternoon, evening, cancelled, draft, deleted})
 

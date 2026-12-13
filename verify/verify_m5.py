@@ -1298,10 +1298,16 @@ def run_checks(fixture):
             expected_time_slots(date_from, date_to, only_low),
         )
         actual_page = occupancy.get("schedules") or {}
+        expected_occ_rows = expected_occupancy_schedules(date_from, date_to, "asc", only_low)
+        check(
+            f"occupancy schedules total onlyLow={only_low}",
+            as_int(actual_page.get("total")),
+            len(expected_occ_rows),
+        )
         check(
             f"occupancy schedules onlyLow={only_low}",
             canon_schedule_occupancy(actual_page.get("items")),
-            expected_occupancy_schedules(date_from, date_to, "asc", only_low),
+            expected_occ_rows[: min(100, len(expected_occ_rows))],
         )
         check(
             f"occupancy low flag onlyLow={only_low}",
@@ -1315,10 +1321,17 @@ def run_checks(fixture):
         "/api/admin/reports/occupancy",
         {**date_params, "sort": "desc", "onlyLowOccupancy": False, "page": 1, "size": 100},
     )
+    actual_desc_page = occupancy_desc.get("schedules") or {}
+    expected_occ_desc_rows = expected_occupancy_schedules(date_from, date_to, "desc", False)
+    check(
+        "occupancy desc schedules total",
+        as_int(actual_desc_page.get("total")),
+        len(expected_occ_desc_rows),
+    )
     check(
         "occupancy desc ordering",
-        canon_schedule_occupancy((occupancy_desc.get("schedules") or {}).get("items")),
-        expected_occupancy_schedules(date_from, date_to, "desc", False),
+        canon_schedule_occupancy(actual_desc_page.get("items")),
+        expected_occ_desc_rows[: min(100, len(expected_occ_desc_rows))],
     )
     low_rows = expected_occupancy_schedules(date_from, date_to, "asc", True)
     low_ids = {item["scheduleId"] for item in low_rows}

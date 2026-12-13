@@ -155,28 +155,131 @@ try {
         check(`chart ${index + 1} height > 80`, Boolean(box && box.height > 80), true)
     }
 
-    const lowRow = page.locator('.occupancy-table .el-table__row.low-occupancy-row')
-        .filter({ hasText: fixture.lowRouteName })
-        .first()
-    await lowRow.waitFor({ timeout: 15000 })
+    const waitOccupancySettled = async (expectedPage = null) => {
+        await page.waitForFunction((targetPage) => {
+            const table = document.querySelector('.occupancy-table')
+            if (!table) return false
+            const masks = [...table.querySelectorAll('.el-loading-mask')]
+            if (masks.some((mask) => getComputedStyle(mask).display !== 'none')) return false
+            if (table.querySelectorAll('.el-table__row').length === 0) return false
+            if (targetPage !== null) {
+                const active = document.querySelector('.occupancy-pagination .el-pager li.is-active')
+                if (active && (active.textContent || '').trim() !== String(targetPage)) return false
+            }
+            return true
+        }, expectedPage, { timeout: 15000 })
+    }
+
+    const getCurrentOccupancyPage = async () => {
+        const active = page.locator('.occupancy-pagination .el-pager li.is-active').first()
+        if (await active.count() === 0) return 1
+        const parsed = Number((await active.innerText()).trim())
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 1
+    }
+
+    const ensureOccupancyPageSize50 = async (contextLabel) => {
+        await waitOccupancySettled()
+        const pagination = page.locator('.occupancy-pagination')
+        await pagination.waitFor({ state: 'visible', timeout: 15000 })
+        const sizeLabelPattern = /^\s*50(\s*条\/页|\/page)?\s*$/
+        const sizeTrigger = pagination.locator('.el-pagination__sizes .el-select__wrapper, .el-pagination__sizes .el-select').first()
+        await sizeTrigger.waitFor({ state: 'visible', timeout: 10000 })
+        const currentText = ((await sizeTrigger.innerText()) || '').trim()
+        if (sizeLabelPattern.test(currentText)) return
+        const sizeWait = waitApi('GET', '/api/admin/reports/occupancy', (url) => url.searchParams.get('size') === '50')
+        await sizeTrigger.click()
+        const option50 = page.locator('.el-select-dropdown:visible .el-select-dropdown__item')
+            .filter({ hasText: sizeLabelPattern })
+            .first()
+        await option50.waitFor({ state: 'visible', timeout: 10000 })
+        await option50.click()
+        const sizeResp = await sizeWait
+        check(`occupancy size=50 HTTP 200 (${contextLabel})`, sizeResp.status(), 200)
+        await sizeResp.finished()
+        await waitOccupancySettled(1)
+    }
+
+    const goToOccupancyFirstPage = async () => {
+        const currentPage = await getCurrentOccupancyPage()
+        if (currentPage === 1) return
+        const firstBtn = page.locator('.occupancy-pagination .el-pager li.number').filter({ hasText: /^1$/ }).first()
+        const firstWait = waitApi('GET', '/api/admin/reports/occupancy', (url) => url.searchParams.get('page') === '1')
+        await firstBtn.click()
+        const firstResp = await firstWait
+        check('occupancy page 1 HTTP 200', firstResp.status(), 200)
+        await firstResp.finished()
+        await waitOccupancySettled(1)
+    }
+
+    const goToNextOccupancyPage = async () => {
+        const nextBtn = page.locator('.occupancy-pagination button.btn-next').first()
+        if (await nextBtn.count() === 0 || await nextBtn.isDisabled()) return false
+        const nextPage = (await getCurrentOccupancyPage()) + 1
+        const nextWait = waitApi('GET', '/api/admin/reports/occupancy', (url) => url.searchParams.get('page') === String(nextPage))
+        await nextBtn.click()
+        const nextResp = await nextWait
+        check(`occupancy page ${nextPage} HTTP 200`, nextResp.status(), 200)
+        await nextResp.finished()
+        await waitOccupancySettled(nextPage)
+        return true
+    }
+
+    const findOccupancyRow = async (label, buildLocator, { maxPages = 50, forbidText = null } = {}) => {
+        await waitOccupancySettled()
+        const assertForbiddenAbsent = async (pageNo) => {
+            if (!forbidText) return
+            const tableText = await page.locator('.occupancy-table').innerText()
+            check(`${label} forbids unexpected row on page ${pageNo}`, tableText.includes(forbidText), false)
+        }
+        const initialPage = await getCurrentOccupancyPage()
+        await assertForbiddenAbsent(initialPage)
+        const onCurrent = buildLocator()
+        if (await onCurrent.count() > 0) {
+            return onCurrent.first()
+        }
+        if (initialPage !== 1) {
+            await goToOccupancyFirstPage()
+        }
+        for (let step = 0; step < maxPages; step += 1) {
+            const pageNo = await getCurrentOccupancyPage()
+            await assertForbiddenAbsent(pageNo)
+            const candidate = buildLocator()
+            if (await candidate.count() > 0) {
+                return candidate.first()
+            }
+            const moved = await goToNextOccupancyPage()
+            if (!moved) break
+        }
+        throw new Error(`occupancy row not found within ${maxPages} pages: ${label}`)
+    }
+
+    await ensureOccupancyPageSize50('initial')
+
+    const lowRow = await findOccupancyRow('low route 25.00% row', () =>
+        page.locator('.occupancy-table .el-table__row.low-occupancy-row')
+            .filter({ hasText: fixture.lowRouteName })
+            .filter({ hasText: '25.00%' })
+    )
     checkContains('low route row has warning label', await lowRow.innerText(), '低上座率预警')
     const lowCellBackground = await lowRow.locator('td.el-table__cell').first()
         .evaluate((cell) => getComputedStyle(cell).backgroundColor.replace(/\s+/g, ''))
     check('low route cell background', lowCellBackground, 'rgb(254,240,240)')
 
-    const highRow = page.locator('.occupancy-table .el-table__row')
-        .filter({ hasText: fixture.highRouteName })
-        .first()
-    await highRow.waitFor({ timeout: 15000 })
-    check('high route row normal class', (await highRow.getAttribute('class') || '').split(/\s+/).includes('low-occupancy-row'), false)
-    checkContains('high route row normal label', await highRow.innerText(), '正常')
-
-    const boundaryRow = page.locator('.occupancy-table .el-table__row')
-        .filter({ hasText: '50.00%' })
-        .first()
-    await boundaryRow.waitFor({ timeout: 15000 })
+    const boundaryRow = await findOccupancyRow('low route 50.00% boundary row', () =>
+        page.locator('.occupancy-table .el-table__row')
+            .filter({ hasText: fixture.lowRouteName })
+            .filter({ hasText: '50.00%' })
+    )
     check('50% row boundary not low', (await boundaryRow.getAttribute('class') || '').split(/\s+/).includes('low-occupancy-row'), false)
     checkContains('50% row normal label', await boundaryRow.innerText(), '正常')
+
+    const highRow = await findOccupancyRow('high route 100.00% row', () =>
+        page.locator('.occupancy-table .el-table__row')
+            .filter({ hasText: fixture.highRouteName })
+            .filter({ hasText: '100.00%' })
+    )
+    check('high route row normal class', (await highRow.getAttribute('class') || '').split(/\s+/).includes('low-occupancy-row'), false)
+    checkContains('high route row normal label', await highRow.innerText(), '正常')
     await snap('m5-01-admin-overview.png')
 
     // 2. Granularity, presets and dashboard interactions.
@@ -199,19 +302,31 @@ try {
     const thirtyDayResponses = await Promise.all(thirtyDayWaits)
     check('thirty-day preset requests HTTP 200', thirtyDayResponses.map((response) => response.status()), [200, 200, 200, 200, 200])
     await waitAdminData()
+    await ensureOccupancyPageSize50('after-30d-preset')
 
     const sortWait = waitApi('GET', '/api/admin/reports/occupancy', (url) => url.searchParams.get('sort') === 'desc')
     await page.locator('.occupancy-sort').getByText('高上座率优先', { exact: true }).click()
-    check('occupancy desc request HTTP 200', (await sortWait).status(), 200)
+    const sortResp = await sortWait
+    check('occupancy desc request HTTP 200', sortResp.status(), 200)
+    await sortResp.finished()
+    await waitOccupancySettled()
 
     const lowOnlyWait = waitApi('GET', '/api/admin/reports/occupancy', (url) => url.searchParams.get('onlyLowOccupancy') === 'true')
     await page.locator('.low-only-switch').click()
-    check('occupancy low-only request HTTP 200', (await lowOnlyWait).status(), 200)
-    await page.waitForFunction(({ lowName, highName }) => {
-        const table = document.querySelector('.occupancy-table')
-        const text = table ? table.innerText : ''
-        return text.includes(lowName) && !text.includes(highName)
-    }, { lowName: fixture.lowRouteName, highName: fixture.highRouteName }, { timeout: 15000 })
+    const lowOnlyResp = await lowOnlyWait
+    check('occupancy low-only request HTTP 200', lowOnlyResp.status(), 200)
+    const lowOnlyBody = await lowOnlyResp.json()
+    const lowOnlyItemsText = JSON.stringify((lowOnlyBody && lowOnlyBody.data && lowOnlyBody.data.schedules && lowOnlyBody.data.schedules.items) || [])
+    check('occupancy low-only response excludes high route', lowOnlyItemsText.includes(fixture.highRouteName), false)
+    await waitOccupancySettled(1)
+    const lowOnlyRow = await findOccupancyRow(
+        'low-only 25.00% row',
+        () => page.locator('.occupancy-table .el-table__row.low-occupancy-row')
+            .filter({ hasText: fixture.lowRouteName })
+            .filter({ hasText: '25.00%' }),
+        { maxPages: 50, forbidText: fixture.highRouteName }
+    )
+    checkContains('low-only row has warning label', await lowOnlyRow.innerText(), '低上座率预警')
     await snap('m5-02-admin-occupancy-low.png')
 
     const lowOffWait = waitApi('GET', '/api/admin/reports/occupancy', (url) => url.searchParams.get('onlyLowOccupancy') === 'false')
