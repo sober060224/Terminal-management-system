@@ -1954,7 +1954,7 @@ DELETE /api/admin/schedules/{id}
 - `byRoute`：`routeId`、`routeName`、`orderCount`、`netRevenue`、`shareRate`；按净收入倒序。
 - `byShipType`：`shipType`、`orderCount`、`netRevenue`、`shareRate`；按净收入倒序。
 - `refundReasons`：`reason`、`refundedTickets`、`refundLoss`；按退票损失、退票数、原因升序排列。
-- `refundRate = refundedTickets * 100 / issuedTickets`，分母为 0 时返回 `0.00`。
+- `refundRate = refundedTickets * 100 / issuedTickets`，分母为 0 时返回 `0.00`。因 `refundedTickets` 按 `refund_time` 归属、`issuedTickets` 按 `pay_time` 归属，窄查询区间内可能包含早于该区间支付订单的退票记录，此时 `refundRate` 允许高于 `100.00`。
 
 ```json
 {

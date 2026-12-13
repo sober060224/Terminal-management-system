@@ -165,6 +165,7 @@ public class ReportService {
     public ExportResult export(
             String type, LocalDate dateFrom, LocalDate dateTo, String granularity) {
         String normalizedType = normalizeExportType(type);
+        String normalizedGranularity = normalizeGranularity(granularity);
         if ("sellers".equals(normalizedType)) {
             ReportViews.SellerRankingView ranking = sellers(dateFrom, dateTo);
             String scope = ranking.filtered()
@@ -175,15 +176,31 @@ public class ReportService {
                     reportCsvExporter.sellers(ranking));
         }
 
-        String normalizedGranularity = normalizeGranularity(granularity);
         DateWindow window = resolveDefaultWindow(dateFrom, dateTo);
         String filename = "ferry-report-" + normalizedType + "-"
                 + window.dateFrom() + "_" + window.dateTo() + ".csv";
         return switch (normalizedType) {
-            case "sales" -> new ExportResult(filename,
-                    reportCsvExporter.sales(buildSales(window, normalizedGranularity, null)));
-            case "occupancy" -> new ExportResult(filename,
-                    reportCsvExporter.occupancy(buildOccupancy(window, "asc", false, null)));
+            case "sales" -> {
+                List<ReportViews.ScheduleSalesItem> items = reportQueryRepository
+                        .salesSchedules(window.startAt(), window.endExclusive()).stream()
+                        .map(this::toScheduleSalesItem)
+                        .toList();
+                yield new ExportResult(filename, reportCsvExporter.sales(new ReportViews.SalesReportView(
+                        window.dateFrom(), window.dateTo(), normalizedGranularity,
+                        List.of(), List.of(),
+                        new PageView<>(items.size(), 1, Math.max(1, items.size()), items))));
+            }
+            case "occupancy" -> {
+                List<ReportViews.ScheduleOccupancyItem> items = reportQueryRepository
+                        .occupancySchedules(window.startAt(), window.endExclusive(), "asc", false).stream()
+                        .map(this::toScheduleOccupancyItem)
+                        .toList();
+                yield new ExportResult(filename, reportCsvExporter.occupancy(new ReportViews.OccupancyReportView(
+                        window.dateFrom(), window.dateTo(), "asc", false,
+                        0, 0, 0, ZERO, 0,
+                        new PageView<>(items.size(), 1, Math.max(1, items.size()), items),
+                        List.of(), List.of())));
+            }
             case "revenue" -> new ExportResult(filename,
                     reportCsvExporter.revenue(buildRevenue(window, normalizedGranularity)));
             default -> throw validation("type 仅支持 sales、occupancy、revenue、sellers");
@@ -254,12 +271,7 @@ public class ReportService {
         }
 
         List<ReportViews.ScheduleOccupancyItem> scheduleItems = rows.stream()
-                .map(row -> new ReportViews.ScheduleOccupancyItem(
-                        row.scheduleId(), row.routeId(), row.routeName(), row.shipId(),
-                        row.shipName(), row.shipType(), row.departTime(), row.status(),
-                        row.totalSeats(), row.validTickets(),
-                        rate(row.validTickets(), row.totalSeats()),
-                        isLowOccupancy(row.validTickets(), row.totalSeats())))
+                .map(this::toScheduleOccupancyItem)
                 .toList();
 
         List<ReportViews.RouteOccupancyItem> byRoute =
@@ -394,6 +406,16 @@ public class ReportService {
                 row.shipType(), row.departTime(), row.status(), row.totalSeats(),
                 row.validTickets(), row.issuedTickets(), row.refundedTickets(),
                 money(row.orderNetRevenue()), rate(row.validTickets(), row.totalSeats()),
+                isLowOccupancy(row.validTickets(), row.totalSeats()));
+    }
+
+    private ReportViews.ScheduleOccupancyItem toScheduleOccupancyItem(
+            ReportQueryRepository.OccupancyScheduleRow row) {
+        return new ReportViews.ScheduleOccupancyItem(
+                row.scheduleId(), row.routeId(), row.routeName(), row.shipId(),
+                row.shipName(), row.shipType(), row.departTime(), row.status(),
+                row.totalSeats(), row.validTickets(),
+                rate(row.validTickets(), row.totalSeats()),
                 isLowOccupancy(row.validTickets(), row.totalSeats()));
     }
 

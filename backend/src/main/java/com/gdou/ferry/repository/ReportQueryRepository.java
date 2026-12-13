@@ -190,16 +190,7 @@ public class ReportQueryRepository {
                        COALESCE(SUM(s.valid_tickets), 0),
                        COALESCE(SUM(s.issued_tickets), 0),
                        COALESCE(SUM(s.refunded_tickets), 0),
-                       COALESCE((SELECT SUM(o.total_amount)
-                                   FROM orders o
-                                   JOIN schedule os ON os.id = o.schedule_id
-                                  WHERE os.route_id = s.route_id
-                                    AND os.deleted = 0
-                                    AND os.status <> '已取消'
-                                    AND os.depart_time >= :startAt
-                                    AND os.depart_time < :endExclusive
-                                    AND o.pay_time IS NOT NULL
-                                    AND o.status <> '已取消'), 0)
+                       COALESCE(SUM(s.order_net_revenue), 0)
                   FROM (
                 """ + SCHEDULE_METRICS + """
                   ) s
@@ -227,6 +218,10 @@ public class ReportQueryRepository {
             LocalDateTime startAt, LocalDateTime endExclusive, PageQuery pageQuery) {
         long total = count("SELECT COUNT(*) FROM (" + SCHEDULE_METRICS + ") s",
                 startAt, endExclusive);
+        long offset = (long) (pageQuery.page() - 1) * pageQuery.size();
+        if (offset >= total) {
+            return new PageSlice<>(total, List.of());
+        }
         Query query = windowQuery("""
                 SELECT s.schedule_id, s.route_id, s.route_name, s.ship_id, s.ship_name,
                        s.ship_type, s.depart_time, s.schedule_status, s.total_seats,
@@ -236,7 +231,7 @@ public class ReportQueryRepository {
                   ) s
                  ORDER BY s.depart_time DESC, s.schedule_id DESC
                 """, startAt, endExclusive);
-        query.setFirstResult((pageQuery.page() - 1) * pageQuery.size());
+        query.setFirstResult(Math.toIntExact(offset));
         query.setMaxResults(pageQuery.size());
         return new PageSlice<>(total, mapSalesSchedules(query.getResultList()));
     }
@@ -276,6 +271,10 @@ public class ReportQueryRepository {
         String where = lowOccupancyWhere(onlyLowOccupancy);
         long total = count("SELECT COUNT(*) FROM (" + SCHEDULE_METRICS + ") s" + where,
                 startAt, endExclusive);
+        long offset = (long) (pageQuery.page() - 1) * pageQuery.size();
+        if (offset >= total) {
+            return new PageSlice<>(total, List.of());
+        }
         Query query = windowQuery("""
                 SELECT s.schedule_id, s.route_id, s.route_name, s.ship_id, s.ship_name,
                        s.ship_type, s.depart_time, s.schedule_status, s.total_seats, s.valid_tickets
@@ -283,7 +282,7 @@ public class ReportQueryRepository {
                 """ + SCHEDULE_METRICS + """
                   ) s
                 """ + where + occupancyOrderBy(sort), startAt, endExclusive);
-        query.setFirstResult((pageQuery.page() - 1) * pageQuery.size());
+        query.setFirstResult(Math.toIntExact(offset));
         query.setMaxResults(pageQuery.size());
         return new PageSlice<>(total, mapOccupancySchedules(query.getResultList()));
     }
@@ -554,12 +553,14 @@ public class ReportQueryRepository {
                          WHERE o2.seller_id = u.id
                            AND o2.pay_time >= :startAt
                            AND o2.pay_time < :endExclusive
+                           AND o2.status <> '已取消'
                            AND t2.status IN ('已支付', '已检票', '已完成', '已退票')),
                        (SELECT COUNT(*) FROM ticket t4
                           JOIN orders o4 ON o4.id = t4.order_id
                          WHERE o4.seller_id = u.id
                            AND o4.pay_time >= :startAt
                            AND o4.pay_time < :endExclusive
+                           AND o4.status <> '已取消'
                            AND t4.status IN ('已支付', '已检票', '已完成')),
                        (SELECT COALESCE(SUM(o3.total_amount), 0)
                           FROM orders o3
@@ -613,12 +614,14 @@ public class ReportQueryRepository {
                          WHERE o2.seller_id = u.id
                            AND o2.pay_time >= :startAt
                            AND o2.pay_time < :endExclusive
+                           AND o2.status <> '已取消'
                            AND t2.status IN ('已支付', '已检票', '已完成', '已退票')),
                        (SELECT COUNT(*) FROM ticket t4
                           JOIN orders o4 ON o4.id = t4.order_id
                          WHERE o4.seller_id = u.id
                            AND o4.pay_time >= :startAt
                            AND o4.pay_time < :endExclusive
+                           AND o4.status <> '已取消'
                            AND t4.status IN ('已支付', '已检票', '已完成')),
                        (SELECT COALESCE(SUM(o3.total_amount), 0)
                           FROM orders o3
@@ -740,8 +743,8 @@ public class ReportQueryRepository {
 
     private static String occupancyOrderBy(String sort) {
         return "desc".equalsIgnoreCase(sort)
-                ? " ORDER BY CASE WHEN s.total_seats <= 0 THEN 0.0 ELSE (s.valid_tickets * 1.0 / s.total_seats) END DESC, s.valid_tickets DESC, s.depart_time DESC, s.id DESC"
-                : " ORDER BY CASE WHEN s.total_seats <= 0 THEN 0.0 ELSE (s.valid_tickets * 1.0 / s.total_seats) END ASC, s.valid_tickets ASC, s.depart_time DESC, s.id DESC";
+                ? " ORDER BY CASE WHEN s.total_seats <= 0 THEN 0.0 ELSE (s.valid_tickets * 1.000000 / s.total_seats) END DESC, s.valid_tickets DESC, s.depart_time DESC, s.id DESC"
+                : " ORDER BY CASE WHEN s.total_seats <= 0 THEN 0.0 ELSE (s.valid_tickets * 1.000000 / s.total_seats) END ASC, s.valid_tickets ASC, s.depart_time DESC, s.id DESC";
     }
 
     private static long toLong(Object value) {
@@ -778,6 +781,9 @@ public class ReportQueryRepository {
     }
 
     private static LocalDate toLocalDate(Object value) {
+        if (value == null) {
+            return null;
+        }
         if (value instanceof LocalDate date) {
             return date;
         }
@@ -793,10 +799,13 @@ public class ReportQueryRepository {
         if (value instanceof CharSequence text) {
             return LocalDate.parse(text.toString().substring(0, 10));
         }
-        return null;
+        throw new IllegalStateException("不支持的日期类型: " + value.getClass().getName());
     }
 
     private static LocalDateTime toLocalDateTime(Object value) {
+        if (value == null) {
+            return null;
+        }
         if (value instanceof LocalDateTime dateTime) {
             return dateTime;
         }
@@ -806,7 +815,7 @@ public class ReportQueryRepository {
         if (value instanceof CharSequence text) {
             return LocalDateTime.parse(text.toString().replace(' ', 'T'));
         }
-        return null;
+        throw new IllegalStateException("不支持的日期时间类型: " + value.getClass().getName());
     }
 
     public record OverviewAggregate(

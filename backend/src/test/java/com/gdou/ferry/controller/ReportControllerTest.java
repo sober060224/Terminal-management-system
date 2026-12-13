@@ -11,7 +11,6 @@ import com.gdou.ferry.service.ReportService;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.RecordComponent;
-import java.util.Arrays;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,9 +35,6 @@ class ReportControllerTest {
             for (RecordComponent component : nested.getRecordComponents()) {
                 assertFalse(forbidden.contains(component.getName()),
                         nested.getSimpleName() + " 暴露了敏感字段 " + component.getName());
-                assertFalse(Arrays.stream(nested.getRecordComponents())
-                                .anyMatch(value -> forbidden.contains(value.getName())),
-                        nested.getSimpleName() + " 暴露了敏感字段");
             }
         }
     }
@@ -190,6 +186,22 @@ class ReportApiSecurityTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(
                 new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF},
                 new byte[]{body[0], body[1], body[2]});
+
+        for (String exportType : new String[]{"occupancy", "revenue", "sellers"}) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                            "/api/admin/reports/export")
+                            .param("type", exportType)
+                            .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(admin)))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                            .contentTypeCompatibleWith("text/csv"));
+        }
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/api/admin/reports/export")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(admin)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("\"code\":\"VALIDATION_ERROR\"")));
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
                         "/api/seller/performance?sellerId=99")

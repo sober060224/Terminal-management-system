@@ -1,5 +1,6 @@
 package com.gdou.ferry.service;
 
+import com.gdou.ferry.dto.PageQuery;
 import com.gdou.ferry.repository.ReportQueryRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,7 +55,7 @@ class ReportJpaRepositoryTest {
         assertEquals(5, overview.paidOrderCount());
         assertEquals(new BigDecimal("425.00"), overview.netRevenue());
         assertEquals(8, overview.validTickets());
-        assertEquals(12, overview.issuedTickets());
+        assertEquals(13, overview.issuedTickets());
         assertEquals(3, overview.refundedTickets());
         assertEquals(new BigDecimal("65.00"), overview.refundLoss());
         assertEquals(4, overview.scheduleCount());
@@ -76,6 +77,7 @@ class ReportJpaRepositoryTest {
         assertEquals(1, byReason.get("普通原因").refundedTickets());
         assertEquals(new BigDecimal("5.00"), byReason.get("普通原因").refundLoss());
         assertFalse(byReason.containsKey("改签"));
+        assertFalse(byReason.containsKey("跨边界退票"));
     }
 
     @Test
@@ -122,6 +124,8 @@ class ReportJpaRepositoryTest {
         assertTrue(shipTypes.stream().anyMatch(row -> row.shipType().equals("高速船")
                 && row.netRevenue().compareTo(new BigDecimal("50.00")) == 0));
         assertTrue(salesRoutes.stream().anyMatch(row -> row.routeName().equals("Deleted Route")));
+        assertEquals(new BigDecimal("425.00"),
+                salesRoutes.stream().map(row -> row.orderNetRevenue()).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2));
         assertTrue(schedules.stream().anyMatch(row -> row.scheduleId() == 102L
                 && row.routeName().equals("Deleted Route") && row.shipName().equals("Deleted Ship")));
         assertEquals(repository.revenueTotals(START, END).netRevenue().setScale(2),
@@ -143,12 +147,67 @@ class ReportJpaRepositoryTest {
         assertTrue(all.containsKey(4L));
         assertTrue(all.containsKey(2L));
         assertTrue(all.containsKey(3L));
-        assertEquals(3, all.get(1L).totalOrders());
-        assertEquals(10, all.get(1L).totalTickets());
-        assertEquals(new BigDecimal("275.00"), all.get(1L).totalRevenue());
+        assertEquals(5, all.get(1L).totalOrders());
+        assertEquals(12, all.get(1L).totalTickets());
+        assertEquals(9, all.get(1L).validTickets());
+        assertEquals(new BigDecimal("355.00"), all.get(1L).totalRevenue());
         assertEquals(0, all.get(4L).totalRevenue().compareTo(BigDecimal.ZERO));
         assertEquals(all.keySet(), filtered.keySet());
+        assertEquals(4, filtered.get(1L).totalOrders());
+        assertEquals(10, filtered.get(1L).totalTickets());
+        assertEquals(7, filtered.get(1L).validTickets());
         assertEquals(new BigDecimal("275.00"), filtered.get(1L).totalRevenue());
+
+        var singleAll = repository.sellerPerformanceAll(1L);
+        var singleFiltered = repository.sellerPerformanceFiltered(1L, START, END);
+        var daily = repository.sellerDailyTrend(1L, START, END);
+        assertEquals(all.get(1L).totalRevenue(), singleAll.totalRevenue());
+        assertEquals(filtered.get(1L).totalTickets(), singleFiltered.totalTickets());
+        assertEquals(filtered.get(1L).validTickets(), singleFiltered.validTickets());
+        assertEquals(1, daily.size());
+        assertEquals(LocalDate.of(2026, 12, 2), daily.getFirst().date());
+        assertEquals(3, daily.getFirst().paidOrderCount());
+        assertEquals(10, daily.getFirst().issuedTickets());
+        assertEquals(7, daily.getFirst().validTickets());
+        assertEquals(new BigDecimal("275.00"), daily.getFirst().netRevenue());
+    }
+
+    @Test
+    void 趋势航线上座率及分页大页码溢出保护返回准确结果() {
+        var salesTrend = repository.salesTrend(START, END);
+        var revenueTrend = repository.revenueTrend(START, END);
+        var occByRoute = repository.occupancyByRoute(START, END, false).stream()
+                .collect(Collectors.toMap(ReportQueryRepository.RouteOccupancyRow::routeId, Function.identity()));
+
+        assertEquals(1, salesTrend.size());
+        assertEquals(8, salesTrend.getFirst().validTickets());
+        assertEquals(13, salesTrend.getFirst().issuedTickets());
+        assertEquals(3, salesTrend.getFirst().refundedTickets());
+        assertEquals(new BigDecimal("425.00"), salesTrend.getFirst().netRevenue());
+
+        assertEquals(1, revenueTrend.size());
+        assertEquals(new BigDecimal("425.00"), revenueTrend.getFirst().netRevenue());
+        assertEquals(new BigDecimal("65.00"), revenueTrend.getFirst().refundLoss());
+        assertEquals(3, revenueTrend.getFirst().refundedTickets());
+
+        assertEquals(2, occByRoute.size());
+        assertEquals(3, occByRoute.get(10L).scheduleCount());
+        assertEquals(1020, occByRoute.get(10L).totalSeats());
+        assertEquals(7, occByRoute.get(10L).validTickets());
+        assertEquals(2, occByRoute.get(10L).lowOccupancyCount());
+
+        var salesPage = repository.salesSchedules(START, END, new PageQuery(1, 2));
+        var salesOverflow = repository.salesSchedules(START, END, new PageQuery(200_000_000, 20));
+        var occPage = repository.occupancySchedules(START, END, "asc", false, new PageQuery(1, 2));
+        var occOverflow = repository.occupancySchedules(START, END, "desc", false, new PageQuery(200_000_000, 20));
+        assertEquals(4, salesPage.total());
+        assertEquals(2, salesPage.items().size());
+        assertEquals(4, salesOverflow.total());
+        assertTrue(salesOverflow.items().isEmpty());
+        assertEquals(4, occPage.total());
+        assertEquals(2, occPage.items().size());
+        assertEquals(4, occOverflow.total());
+        assertTrue(occOverflow.items().isEmpty());
     }
 
     private void insertFixture() {
@@ -166,26 +225,32 @@ class ReportJpaRepositoryTest {
         insertSchedule(100, 10, 30, "2026-12-02 08:00:00", 1000, "售票中", 0);
         insertSchedule(101, 10, 30, "2026-12-02 14:00:00", 10, "已完成", 0);
         insertSchedule(102, 20, 40, "2026-12-02 20:00:00", 10, "售票中", 0);
-        insertSchedule(103, 10, 30, "2026-12-03 08:00:00", 100, "已取消", 0);
+        insertSchedule(103, 10, 30, "2026-12-02 11:00:00", 100, "已取消", 0);
         insertSchedule(104, 10, 30, "2026-12-02 08:00:00", 100, "售票中", 104);
         insertSchedule(105, 10, 30, "2026-12-02 10:00:00", 10, "售票中", 0);
+        insertSchedule(106, 10, 30, "2026-12-03 00:00:00", 100, "售票中", 0);
 
         insertOrder(200, 100, 5, 1, 210, "已支付", "2026-12-02 08:00:00", "2026-12-02 09:00:00");
         insertOrder(201, 101, 5, 2, 100, "已支付", "2026-12-02 08:00:00", "2026-12-02 09:00:00");
         insertOrder(202, 102, 5, 3, 50, "已支付", "2026-12-02 08:00:00", "2026-12-02 09:00:00");
         insertOrder(204, 100, 5, 1, 10, "已支付", "2026-12-02 08:00:00", "2026-12-02 09:00:00");
         insertOrder(210, 105, 5, 1, 55, "已支付", "2026-12-02 08:00:00", "2026-12-02 09:00:00");
+        insertOrder(211, 106, 5, 1, 80, "已支付", "2026-12-01 22:00:00", "2026-12-01 23:59:59");
+        insertOrder(212, 106, 5, 1, 90, "已取消", "2026-12-02 08:30:00", "2026-12-02 09:30:00");
 
         insertTicket(300, 200, 100, 1, 100, "已支付", null, null, null);
         insertTicket(301, 200, 100, 2, 50, "已退票", 50, null, "2026-12-02 10:00:00");
         insertTicket(302, 200, 100, 3, 60, "已检票", null, null, null);
-        insertTicket(303, 201, 101, 4, 100, "已退票", 0, "改签", "2026-12-03 09:00:00");
+        insertTicket(303, 201, 101, 4, 100, "已退票", 20, "改签", "2026-12-02 12:30:00");
         insertTicket(304, 202, 102, 5, 50, "已支付", null, null, null);
         insertTicket(305, 204, 100, 6, 4, "已退票", 10, "", "2026-12-02 11:00:00");
         insertTicket(306, 204, 100, 7, 6, "已退票", 5, "普通原因", "2026-12-02 12:00:00");
+        insertTicket(307, 201, 101, 8, 30, "已退票", 30, "跨边界退票", "2026-12-03 00:00:00");
         for (int i = 0; i < 5; i++) {
-            insertTicket(310 + i, 210, 105, 10 + i, 11, "已支付", null, null, null);
+            insertTicket(310 + i, 210, 105, 10 + i, 11, i == 0 ? "已完成" : "已支付", null, null, null);
         }
+        insertTicket(315, 211, 106, 15, 80, "已支付", null, null, null);
+        insertTicket(316, 212, 106, 16, 90, "已支付", null, null, null);
     }
     private void insertUser(int id, String username, String role, String name, String status) {
         jdbc.update("INSERT INTO user (id, username, password, role, name, phone, id_card, status, auth_version, create_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

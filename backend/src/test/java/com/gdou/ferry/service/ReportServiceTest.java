@@ -31,7 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class ReportServiceTest {
@@ -109,12 +109,15 @@ class ReportServiceTest {
         assertEquals(0, day.trend().get(1).validTickets());
 
         ReportViews.SalesReportView week = service.sales(
-                LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 12), "week", new PageQuery(1, 20));
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 12), "week", new PageQuery(1, 20));
         assertEquals(List.of("2026-W49", "2026-W50"),
                 week.trend().stream().map(ReportViews.SalesTrendItem::bucket).toList());
-        assertEquals(LocalDate.of(2026, 11, 30), week.trend().get(0).startDate());
+        assertEquals(LocalDate.of(2026, 12, 1), week.trend().get(0).startDate());
         assertEquals(LocalDate.of(2026, 12, 6), week.trend().get(0).endDate());
+        assertEquals(3, week.trend().get(0).validTickets());
+        assertEquals(LocalDate.of(2026, 12, 7), week.trend().get(1).startDate());
         assertEquals(LocalDate.of(2026, 12, 12), week.trend().get(1).endDate());
+        assertEquals(0, week.trend().get(1).validTickets());
 
         ReportViews.SalesReportView month = service.sales(
                 LocalDate.of(2026, 11, 15), LocalDate.of(2027, 1, 10), "month", new PageQuery(1, 20));
@@ -185,22 +188,50 @@ class ReportServiceTest {
 
     @Test
     void CSV导出带BOM并对公式前缀文本加单引号() {
-        ReportViews.ScheduleSalesItem schedule = new ReportViews.ScheduleSalesItem(
-                1L, 2L, "=CMD()", 3L, "船,号", "普通船",
-                LocalDateTime.of(2026, 12, 1, 8, 0), "售票中", 10, 1, 1, 0,
-                new BigDecimal("10.00"), new BigDecimal("10.00"), true);
+        List<ReportViews.ScheduleSalesItem> schedules = List.of(
+                new ReportViews.ScheduleSalesItem(
+                        1L, 2L, "=CMD()", 3L, "+1", "-1",
+                        LocalDateTime.of(2026, 12, 1, 8, 0), "@SUM", 10, 1, 1, 0,
+                        new BigDecimal("10.00"), new BigDecimal("10.00"), true),
+                new ReportViews.ScheduleSalesItem(
+                        2L, 3L, "\t制表", 4L, "\r回车", "船,\"A\"\n线",
+                        LocalDateTime.of(2026, 12, 2, 9, 0), "售票中", 20, 2, 2, 0,
+                        new BigDecimal("20.50"), new BigDecimal("10.00"), true));
         ReportViews.SalesReportView view = new ReportViews.SalesReportView(
-                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 1), "day",
-                List.of(), List.of(), new PageView<>(1, 1, 20, List.of(schedule)));
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2), "day",
+                List.of(), List.of(), new PageView<>(2, 1, 20, schedules));
 
         byte[] bytes = new ReportCsvExporter().sales(view);
 
         assertArrayEquals(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF},
                 new byte[]{bytes[0], bytes[1], bytes[2]});
         String text = new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8);
-        assertTrue(text.contains("'=CMD()"));
-        assertTrue(text.contains("\"船,号\""));
+        assertTrue(text.contains("'=CMD(),3,'+1,'-1,2026-12-01T08:00:00,'@SUM,10,1,1,0,10.00,10.00,true"));
+        assertTrue(text.contains("'\t制表"));
+        assertTrue(text.contains("\"'\r回车\""));
+        assertTrue(text.contains("\"船,\"\"A\"\"\n线\""));
+        assertFalse(text.contains(",'10.00"));
+        assertFalse(text.contains(",'2026-12-01"));
         assertTrue(text.contains("\r\n"));
+    }
+
+    @Test
+    void 销售与上座率导出直查班次且全类型统一校验趋势粒度() {
+        assertValidation(() -> service.export("sellers", null, null, "year"));
+
+        when(repository.salesSchedules(any(), any())).thenReturn(List.of());
+        when(exporter.sales(any())).thenReturn(new byte[]{1});
+        service.export("sales", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2), "day");
+        verify(repository).salesSchedules(
+                LocalDateTime.of(2026, 12, 1, 0, 0), LocalDateTime.of(2026, 12, 3, 0, 0));
+        verifyNoMoreInteractions(repository);
+
+        when(repository.occupancySchedules(any(), any(), eq("asc"), eq(false))).thenReturn(List.of());
+        when(exporter.occupancy(any())).thenReturn(new byte[]{2});
+        service.export("occupancy", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2), "day");
+        verify(repository).occupancySchedules(
+                LocalDateTime.of(2026, 12, 1, 0, 0), LocalDateTime.of(2026, 12, 3, 0, 0), "asc", false);
+        verifyNoMoreInteractions(repository);
     }
 
     private ReportViews.SalesTrendItem salesDay(LocalDate date, long valid, long issued) {
