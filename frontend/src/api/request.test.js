@@ -140,3 +140,41 @@ describe('401 重定向标志位复位', () => {
         expect(window.location.hash).toBe('#/login?redirect=%2Fprofile')
     })
 })
+
+describe('Blob 错误响应解析', () => {
+    function rejectWithBlob(status, blob) {
+        request.defaults.adapter = (config) => {
+            const err = new Error(`Request failed with status code ${status}`)
+            err.config = config
+            err.response = { status, data: blob }
+            return Promise.reject(err)
+        }
+    }
+
+    it('导出接口返回 JSON Blob 错误时透传后端 message 与状态码', async () => {
+        const blob = new Blob(
+            [JSON.stringify({ success: false, message: '查询日期跨度不能超过 366 天', code: 'VALIDATION_ERROR' })],
+            { type: 'application/json' }
+        )
+        rejectWithBlob(400, blob)
+        const err = await request.get('/admin/reports/export', { responseType: 'blob' }).catch((e) => e)
+        expect(err.message).toBe('查询日期跨度不能超过 366 天')
+        expect(err.status).toBe(400)
+    })
+
+    it('导出接口返回非 JSON Blob 错误时回退到友好状态提示', async () => {
+        const blob = new Blob(['<html>Internal Error</html>'], { type: 'text/html' })
+        rejectWithBlob(500, blob)
+        const err = await request.get('/admin/reports/export', { responseType: 'blob' }).catch((e) => e)
+        expect(err.message).toBe('服务器处理失败，请稍后重试')
+        expect(err.status).toBe(500)
+    })
+
+    it('导出接口返回空白 message 的 JSON Blob 时回退到友好状态提示', async () => {
+        const blob = new Blob([JSON.stringify({ success: false, message: '   ' })], { type: 'application/json' })
+        rejectWithBlob(400, blob)
+        const err = await request.get('/admin/reports/export', { responseType: 'blob' }).catch((e) => e)
+        expect(err.message).toBe('请求参数有误，请检查后重试')
+        expect(err.status).toBe(400)
+    })
+})

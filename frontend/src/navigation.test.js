@@ -11,9 +11,11 @@ describe('navigation', () => {
             { path: '/admin/ships', title: '船舶管理', icon: 'Ship' },
             { path: '/admin/schedules', title: '班次管理', icon: 'Calendar' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
+            { path: '/admin/reports', title: '统计报表', icon: 'DataAnalysis' },
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
             { path: '/seller/check-in', title: '检票核验', icon: 'CircleCheck' },
             { path: '/seller/check-ins', title: '检票记录', icon: 'Tickets' },
+            { path: '/seller/performance', title: '个人业绩', icon: 'TrendCharts' },
             { path: '/', title: '查询班次', icon: 'Van' },
             { path: '/admin/presets', title: '常用乘客', icon: 'Avatar' }
         ])
@@ -25,6 +27,7 @@ describe('navigation', () => {
             { path: '/seller/orders', title: '代售订单', icon: 'Document' },
             { path: '/seller/check-in', title: '检票核验', icon: 'CircleCheck' },
             { path: '/seller/check-ins', title: '检票记录', icon: 'Tickets' },
+            { path: '/seller/performance', title: '个人业绩', icon: 'TrendCharts' },
             { path: '/seller/presets', title: '常用乘客', icon: 'Avatar' }
         ])
     })

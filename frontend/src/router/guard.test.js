@@ -71,3 +71,40 @@ describe('模块四检票路由', () => {
         expect(sellerRoot?.redirect).toBe('/seller/sell')
     })
 })
+
+describe('模块五报表路由', () => {
+    it('管理端统计报表仅允许 ADMIN，并保持 /admin 默认重定向', () => {
+        const route = router.getRoutes().find(item => item.name === 'admin-reports')
+        expect(route).toBeTruthy()
+        expect(route.path).toBe('/admin/reports')
+        expect(route.meta.roles).toEqual(['ADMIN'])
+        expect(checkAccess(to(route.path, route.meta), store('ADMIN'))).toBe(true)
+
+        const sellerBlocked = checkAccess(to(route.path, route.meta), store('SELLER'))
+        expect(sellerBlocked.path).toBe('/seller')
+        const passengerBlocked = checkAccess(to(route.path, route.meta), store('PASSENGER'))
+        expect(passengerBlocked.path).toBe('/')
+        const guest = checkAccess(to(route.path, route.meta), store(null))
+        expect(guest).toEqual({ path: '/login', query: { redirect: '/admin/reports' } })
+
+        const adminRoot = router.getRoutes().find(item => item.path === '/admin' && item.redirect)
+        expect(adminRoot?.redirect).toBe('/admin/users')
+    })
+
+    it('售票端个人业绩允许 SELLER / ADMIN，并保持 /seller 默认重定向', () => {
+        const route = router.getRoutes().find(item => item.name === 'seller-performance')
+        expect(route).toBeTruthy()
+        expect(route.path).toBe('/seller/performance')
+        expect(route.meta.roles).toEqual(expect.arrayContaining(['SELLER', 'ADMIN']))
+        expect(checkAccess(to(route.path, route.meta), store('SELLER'))).toBe(true)
+        expect(checkAccess(to(route.path, route.meta), store('ADMIN'))).toBe(true)
+
+        const passengerBlocked = checkAccess(to(route.path, route.meta), store('PASSENGER'))
+        expect(passengerBlocked.path).toBe('/')
+        const guest = checkAccess(to(route.path, route.meta), store(null))
+        expect(guest).toEqual({ path: '/login', query: { redirect: '/seller/performance' } })
+
+        const sellerRoot = router.getRoutes().find(item => item.path === '/seller' && item.redirect)
+        expect(sellerRoot?.redirect).toBe('/seller/sell')
+    })
+})

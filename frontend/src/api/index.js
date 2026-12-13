@@ -87,3 +87,17 @@ export const sellerCheckInApi = {
     records: (params) => request.get('/seller/check-ins', { params }),
     summary: (scheduleId) => request.get('/seller/check-ins/summary', { params: { scheduleId } })
 }
+
+// 模块五：统计报表与个人业绩（PR #47 冻结契约：docs/api.md 第 12 节）
+export const adminReportApi = {
+    overview: (params) => request.get('/admin/reports/overview', { params }),
+    sales: (params) => request.get('/admin/reports/sales', { params }),
+    occupancy: (params) => request.get('/admin/reports/occupancy', { params }),
+    revenue: (params) => request.get('/admin/reports/revenue', { params }),
+    sellers: (params) => request.get('/admin/reports/sellers', { params }),
+    exportCsv: (params) => request.get('/admin/reports/export', { params, responseType: 'blob' })
+}
+
+export const sellerPerformanceApi = {
+    mine: (params) => request.get('/seller/performance', { params })
+}
