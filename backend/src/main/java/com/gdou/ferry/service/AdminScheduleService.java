@@ -43,7 +43,7 @@ import java.util.List;
  * <p>并发与锁：全局锁顺序 <b>route → ship → schedule → orders → ticket → seat</b>。
  * 区间重叠判定与配置读取都在 ship / route 行锁内完成，所以两个管理员同时排同一艘船
  * 也无法排出重叠班次（PR #8 审阅 P2-2 / P2-3，见 {@link ConfigLock}）。
- * 数据库唯一键只能拦「同船同刻」，区间不重叠只能靠应用层（PLAN.md §6）。
+ * 数据库唯一键只能拦「同船同刻」，区间不重叠只能靠应用层（docs/archive/PLAN.md §6）。
  */
 @Service
 public class AdminScheduleService {
@@ -430,7 +430,7 @@ public class AdminScheduleService {
     // ------------------------------------------------------------------ 内部
 
     /**
-     * 到达时间 = 发船时间 + 航程时长；跨零点时加 1 天（PLAN.md §1.1，不支持跨两日）。
+     * 到达时间 = 发船时间 + 航程时长；跨零点时加 1 天（docs/archive/PLAN.md §1.1，不支持跨两日）。
      */
     static LocalDateTime arriveTime(LocalDateTime depart, int durationMin) {
         LocalDateTime arrive = depart.plusMinutes(durationMin);

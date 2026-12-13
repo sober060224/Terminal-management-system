@@ -33,7 +33,7 @@ import java.util.Set;
 /**
  * 模块三核心：下单、支付、取消、退票、改签。
  *
- * 金额口径（PLAN.md D7 / ADR-0004 修订）：
+ * 金额口径（docs/archive/PLAN.md D7 / ADR-0004 修订）：
  * orders.total_amount = 该订单当前实收现金净额：下单时写入票面合计，退票时递减实退额，
  * 改签时加减差价（新票价 − 原票价）；统计收入直接 SUM(orders.total_amount)。
  *

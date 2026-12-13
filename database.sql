@@ -1,5 +1,5 @@
 -- 轮渡码头客运管理系统 数据库脚本
--- 设计见 PLAN.md §1
+-- 设计见 docs/archive/PLAN.md §1
 -- 执行: mysql -u root -p --default-character-set=utf8mb4 < database.sql
 
 DROP DATABASE IF EXISTS ferry_system;

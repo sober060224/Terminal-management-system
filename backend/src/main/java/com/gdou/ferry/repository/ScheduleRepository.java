@@ -47,7 +47,7 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
      * 同船时间区间重叠检查（需求 2.3-1）。
      *
      * <p>数据库的 {@code uk_ship_depart (ship_id, depart_time)} 只能拦住「完全相同时刻」，
-     * 区间重叠表达不了（PLAN.md §6 已登记为已知风险），所以在应用层用
+     * 区间重叠表达不了（docs/archive/PLAN.md §6 已登记为已知风险），所以在应用层用
      * {@code NOT (arriveTime <= depart AND departTime >= arrive)} 判定，
      * 即两个半开区间 [depart, arrive) 有交集就冲突。excludeId 用于改班次时排除自身。
      */
