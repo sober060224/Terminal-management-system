@@ -86,3 +86,28 @@ body {
     color: #909399;
     font-size: 13px;
 }
+
+@media print {
+    .layout {
+        height: auto !important;
+        display: block !important;
+    }
+
+    .layout .aside,
+    .layout .header,
+    .no-print {
+        display: none !important;
+    }
+
+    .layout .main {
+        padding: 0 !important;
+        background: #fff !important;
+        overflow: visible !important;
+    }
+
+    .card {
+        box-shadow: none;
+        border: 1px solid #dcdfe6;
+        break-inside: avoid;
+    }
+}
