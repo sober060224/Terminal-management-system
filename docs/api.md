@@ -1760,3 +1760,314 @@ DELETE /api/admin/schedules/{id}
   "code": "CONFLICT"
 }
 ```
+
+## 12. 统计报表管理（模块五）
+
+模块五共 7 个接口：管理员 6 个报表接口位于 `/api/admin/reports`，个人业绩接口位于 `/api/seller/performance`。管理员接口权限为 `ADMIN`，个人业绩接口权限为 `SELLER` / `ADMIN`。所有 JSON 响应继续使用 `Result.ok(...)`，CSV 接口直接返回文件字节流。
+
+### 接口总览
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| `GET` | `/api/admin/reports/overview` | `ADMIN` | 概览指标 |
+| `GET` | `/api/admin/reports/sales` | `ADMIN` | 售票趋势、航线汇总与班次分页 |
+| `GET` | `/api/admin/reports/occupancy` | `ADMIN` | 上座率汇总、班次分页、航线与时段统计 |
+| `GET` | `/api/admin/reports/revenue` | `ADMIN` | 净收入、退票损失、趋势与收入构成 |
+| `GET` | `/api/admin/reports/sellers` | `ADMIN` | 售票员业绩排行 |
+| `GET` | `/api/admin/reports/export` | `ADMIN` | 报表 CSV 导出 |
+| `GET` | `/api/seller/performance` | `SELLER` / `ADMIN` | 当前登录人的全量、区间与每日业绩 |
+
+### 通用参数与统计口径
+
+- `dateFrom`、`dateTo`：可选 `yyyy-MM-dd`。必须同时传入或同时省略；开始日期不能晚于结束日期；含首尾日期最多 366 天。时间窗口统一按 `[dateFrom 00:00, dateTo 次日 00:00)` 的半开区间查询。
+- 默认区间：除售票员全量排行和个人业绩的 `allTime` 外，省略日期时默认 `dateTo = 今天`、`dateFrom = 今天减 29 天`。
+- `GET /api/admin/reports/sellers` 与 `export?type=sellers`：日期同时省略时读取全量 `v_seller_performance`；成对传入时按区间聚合。
+- `GET /api/seller/performance`：`allTime` 始终读取登录人的全量视图；`period` 和 `dailyTrend` 在日期省略时默认近 30 天。
+- 分页参数 `page` 从 1 开始，`size` 为 1–100；非法值返回 `400 VALIDATION_ERROR`。
+- `granularity` 仅支持 `day` / `week` / `month`，默认 `day`，忽略首尾空白与大小写；响应回传小写。周桶使用 ISO `YYYY-Www`，月桶使用 `YYYY-MM`，服务端补齐区间内连续零值桶。
+- `sort` 仅支持 `asc` / `desc`，默认 `asc`；上座率升序用于低上座率预警。
+- `type` 仅支持 `sales` / `occupancy` / `revenue` / `sellers`，缺失或非法返回 `400 VALIDATION_ERROR`。
+- 有效票状态为 `已支付 / 已检票 / 已完成`；历史开票状态为 `已支付 / 已检票 / 已完成 / 已退票`。上座率分子不使用冗余售出数。
+- 净收入按 `orders.pay_time` 归属日期，直接汇总 `orders.total_amount` 且排除 `已取消` 订单；退票数、退票损失和退票原因按 `ticket.refund_time` 归属日期，排除 `refund_reason = '改签'`，保留 `NULL` 和空串并归入 `未填写原因`。
+- 上座率为 `有效票数 * 100 / 总座位数`，按座位数加权并保留两位小数；低上座率严格判定为 `总座位数 > 0 且 有效票数 * 2 < 总座位数`。
+- 活跃班次排除逻辑删除与 `已取消`，关联航线/船舶使用 `LEFT JOIN` 且不按 `deleted = 0` 过滤，删除后仍保留历史名称；名称为空分别回退 `未知航线` / `未知船舶` / `未知船型`。
+- 早班为 00:00–11:59，午班为 12:00–17:59，晚班为 18:00–23:59；时段统计固定返回三行并补零。
+- 收入构成严格按订单主班次 `orders.schedule_id` 归属航线与船型；各分类净收入之和应与总净收入一致。
+
+### 报表概览
+
+`GET /api/admin/reports/overview`
+
+参数：`dateFrom`、`dateTo`（均可选，规则见通用参数）。
+
+响应 `data` 字段：`dateFrom`、`dateTo`、`paidOrderCount`、`validTickets`、`issuedTickets`、`refundedTickets`、`netRevenue`、`refundLoss`、`scheduleCount`、`totalSeats`、`scheduleValidTickets`、`averageOccupancyRate`、`lowOccupancyCount`。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "dateFrom": "2026-11-14",
+    "dateTo": "2026-12-13",
+    "paidOrderCount": 120,
+    "validTickets": 356,
+    "issuedTickets": 380,
+    "refundedTickets": 12,
+    "netRevenue": 12680.00,
+    "refundLoss": 560.00,
+    "scheduleCount": 24,
+    "totalSeats": 4800,
+    "scheduleValidTickets": 352,
+    "averageOccupancyRate": 7.33,
+    "lowOccupancyCount": 22
+  },
+  "code": null
+}
+```
+
+### 售票统计
+
+`GET /api/admin/reports/sales`
+
+参数：`dateFrom`、`dateTo`、`granularity`（默认 `day`）、`page`（默认 `1`）、`size`（默认 `20`）。
+
+响应 `data` 包含：
+
+- `trend`：`bucket`、`startDate`、`endDate`、`validTickets`、`issuedTickets`、`refundedTickets`、`netRevenue`。
+- `byRoute`：`routeId`、`routeName`、`scheduleCount`、`totalSeats`、`validTickets`、`issuedTickets`、`refundedTickets`、`orderNetRevenue`，按 `validTickets DESC, orderNetRevenue DESC, routeId ASC` 排序。
+- `schedules`：标准 `PageView`；项目字段为 `scheduleId`、`routeId`、`routeName`、`shipId`、`shipName`、`shipType`、`departTime`、`status`、`totalSeats`、`validTickets`、`issuedTickets`、`refundedTickets`、`orderNetRevenue`、`occupancyRate`、`lowOccupancy`，按发船时间与班次号倒序。班次订单净收入只统计该班次下已支付且未取消的订单，按 `orders.total_amount` 独立汇总。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "dateFrom": "2026-11-14",
+    "dateTo": "2026-12-13",
+    "granularity": "day",
+    "trend": [
+      {
+        "bucket": "2026-12-12",
+        "startDate": "2026-12-12",
+        "endDate": "2026-12-12",
+        "validTickets": 48,
+        "issuedTickets": 52,
+        "refundedTickets": 2,
+        "netRevenue": 2160.00
+      }
+    ],
+    "byRoute": [
+      {
+        "routeId": 3,
+        "routeName": "海安港-徐闻港",
+        "scheduleCount": 8,
+        "totalSeats": 1200,
+        "validTickets": 320,
+        "issuedTickets": 340,
+        "refundedTickets": 6,
+        "orderNetRevenue": 8320.00
+      }
+    ],
+    "schedules": {
+      "total": 1,
+      "page": 1,
+      "size": 20,
+      "items": [
+        {
+          "scheduleId": 18,
+          "routeId": 3,
+          "routeName": "海安港-徐闻港",
+          "shipId": 5,
+          "shipName": "海风号",
+          "shipType": "普通船",
+          "departTime": "2026-12-12T14:30:00",
+          "status": "售票中",
+          "totalSeats": 100,
+          "validTickets": 48,
+          "issuedTickets": 52,
+          "refundedTickets": 2,
+          "orderNetRevenue": 2160.00,
+          "occupancyRate": 48.00,
+          "lowOccupancy": true
+        }
+      ]
+    }
+  },
+  "code": null
+}
+```
+### 上座率统计
+
+`GET /api/admin/reports/occupancy`
+
+参数：`dateFrom`、`dateTo`、`sort`（默认 `asc`）、`onlyLowOccupancy`（默认 `false`）、`page`（默认 `1`）、`size`（默认 `20`）。
+
+`onlyLowOccupancy=true` 时，汇总指标、班次分页、航线统计和时段统计均只统计低于 50% 的班次。响应字段：
+
+- `scheduleCount`、`totalSeats`、`validTickets`、`averageOccupancyRate`、`lowOccupancyCount`：按座位数加权的汇总。
+- `schedules`：标准 `PageView`；项目字段为 `scheduleId`、`routeId`、`routeName`、`shipId`、`shipName`、`shipType`、`departTime`、`status`、`totalSeats`、`validTickets`、`occupancyRate`、`lowOccupancy`。
+- `byRoute`：`routeId`、`routeName`、`scheduleCount`、`totalSeats`、`validTickets`、`averageOccupancyRate`、`lowOccupancyCount`，按平均上座率倒序。
+- `byTimeSlot`：固定三条 `MORNING / 早班 / 00:00-11:59`、`AFTERNOON / 午班 / 12:00-17:59`、`EVENING / 晚班 / 18:00-23:59`，并返回 `scheduleCount`、`totalSeats`、`validTickets`、`averageOccupancyRate`、`lowOccupancyCount`。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "dateFrom": "2026-11-14",
+    "dateTo": "2026-12-13",
+    "sort": "asc",
+    "onlyLowOccupancy": false,
+    "scheduleCount": 24,
+    "totalSeats": 4800,
+    "validTickets": 352,
+    "averageOccupancyRate": 7.33,
+    "lowOccupancyCount": 22,
+    "schedules": { "total": 24, "page": 1, "size": 20, "items": [] },
+    "byRoute": [],
+    "byTimeSlot": [
+      {
+        "slot": "MORNING",
+        "label": "早班",
+        "timeRange": "00:00-11:59",
+        "scheduleCount": 8,
+        "totalSeats": 1600,
+        "validTickets": 120,
+        "averageOccupancyRate": 7.50,
+        "lowOccupancyCount": 7
+      }
+    ]
+  },
+  "code": null
+}
+```
+
+### 收入统计
+
+`GET /api/admin/reports/revenue`
+
+参数：`dateFrom`、`dateTo`、`granularity`（默认 `day`）。
+
+响应字段：`dateFrom`、`dateTo`、`granularity`、`paidOrderCount`、`issuedTickets`、`refundedTickets`、`netRevenue`、`refundLoss`、`refundRate`、`trend`、`byRoute`、`byShipType`、`refundReasons`。
+
+- `trend`：`bucket`、`startDate`、`endDate`、`netRevenue`、`refundLoss`、`refundedTickets`。
+- `byRoute`：`routeId`、`routeName`、`orderCount`、`netRevenue`、`shareRate`；按净收入倒序。
+- `byShipType`：`shipType`、`orderCount`、`netRevenue`、`shareRate`；按净收入倒序。
+- `refundReasons`：`reason`、`refundedTickets`、`refundLoss`；按退票损失、退票数、原因升序排列。
+- `refundRate = refundedTickets * 100 / issuedTickets`，分母为 0 时返回 `0.00`。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "dateFrom": "2026-12-01",
+    "dateTo": "2026-12-13",
+    "granularity": "day",
+    "paidOrderCount": 120,
+    "issuedTickets": 380,
+    "refundedTickets": 12,
+    "netRevenue": 12680.00,
+    "refundLoss": 560.00,
+    "refundRate": 3.16,
+    "trend": [],
+    "byRoute": [],
+    "byShipType": [],
+    "refundReasons": []
+  },
+  "code": null
+}
+```
+
+### 售票员业绩排行
+
+`GET /api/admin/reports/sellers`
+
+参数：`dateFrom`、`dateTo`。两者同时省略时返回全量 `v_seller_performance`（`filtered=false`）；成对传入时按区间聚合（`filtered=true`）。
+
+响应 `data`：`filtered`、`dateFrom`、`dateTo`、`items`。`items` 字段为 `sellerId`、`username`、`sellerName`、`role`、`status`、`totalOrders`、`totalTickets`、`validTickets`、`totalRevenue`，按 `totalRevenue DESC, totalTickets DESC, totalOrders DESC, sellerId ASC` 排序。身份字段只来自 `UserDirectoryService` 的安全引用；缺失时 `username` / `role` / `status` 为 `null`，显示名回退 `v_seller_performance.seller_name` 或 `用户#sellerId`。
+
+### 报表导出
+
+`GET /api/admin/reports/export`
+
+参数：`type`（必填：`sales` / `occupancy` / `revenue` / `sellers`）、`dateFrom`、`dateTo`、`granularity`（默认 `day`，用于收入报表）。
+
+成功返回 HTTP `200`：
+
+- `Content-Type: text/csv; charset=UTF-8`
+- `Content-Disposition: attachment; filename="ferry-report-<type>-<scope>.csv"`
+- `<scope>` 为 `dateFrom_dateTo`；全量 `sellers` 为 `all`。
+- 文件以 UTF-8 BOM 开头、CRLF 行尾，并遵循 RFC 4180 引号转义。
+- 文本单元格若以 `=`、`+`、`-`、`@`、制表符或回车开头，前置单引号防止表格公式注入；数字、金额、日期使用固定格式器，不加单引号。
+- `sales` / `occupancy` 导出该日期区间全部活跃班次，不受页面大小 20 截断；导出内容不包含手机号、身份证号或密码。
+
+常用表头：
+
+| `type` | 表头 |
+|---|---|
+| `sales` | `scheduleId,routeId,routeName,shipId,shipName,shipType,departTime,status,totalSeats,validTickets,issuedTickets,refundedTickets,orderNetRevenue,occupancyRate,lowOccupancy` |
+| `occupancy` | `scheduleId,routeId,routeName,shipId,shipName,shipType,departTime,status,totalSeats,validTickets,occupancyRate,lowOccupancy` |
+| `sellers` | `sellerId,username,sellerName,role,status,totalOrders,totalTickets,validTickets,totalRevenue` |
+| `revenue` | `metric,value` 摘要后接趋势、航线、船型、退票原因分区 |
+
+### 个人业绩
+
+`GET /api/seller/performance`
+
+参数：`dateFrom`、`dateTo`（可选，规则见通用参数）、`sellerId`（可选但传入即拒绝）、`userId`（可选但传入即拒绝）。登录人身份只取 `LoginUser.getId()`，管理员调用同样只读取本人代售业绩；不得信任请求中的身份参数。
+
+响应 `data` 字段：`sellerId`、`username`、`sellerName`、`role`、`status`、`filtered`、`allTime`、`period`、`dailyTrend`。
+
+- `allTime`：`totalOrders`、`totalTickets`、`validTickets`、`totalRevenue`，直查全量 `v_seller_performance`。
+- `period`：`dateFrom`、`dateTo`、`totalOrders`、`totalTickets`、`validTickets`、`totalRevenue`，按查询区间或默认近 30 天。
+- `dailyTrend`：覆盖 `period.dateFrom..period.dateTo` 每个日期，字段为 `date`、`paidOrderCount`、`issuedTickets`、`validTickets`、`netRevenue`，零值补桶。
+- 零业绩用户返回全 `0` / `0.00`，不返回 404。
+
+```json
+{
+  "success": true,
+  "message": "操作成功",
+  "data": {
+    "sellerId": 7,
+    "username": "seller-7",
+    "sellerName": "张三",
+    "role": "SELLER",
+    "status": "ACTIVE",
+    "filtered": false,
+    "allTime": {
+      "totalOrders": 0,
+      "totalTickets": 0,
+      "validTickets": 0,
+      "totalRevenue": 0.00
+    },
+    "period": {
+      "dateFrom": "2026-11-14",
+      "dateTo": "2026-12-13",
+      "totalOrders": 0,
+      "totalTickets": 0,
+      "validTickets": 0,
+      "totalRevenue": 0.00
+    },
+    "dailyTrend": []
+  },
+  "code": null
+}
+```
+
+### 错误响应
+
+| HTTP | `code` | 典型场景 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 日期半边/倒置/超过 366 天、非法 `granularity` / `sort` / `type`、分页越界、传入 `sellerId` / `userId` |
+| `401` | `NOT_LOGGED_IN` | 未登录或会话失效 |
+| `403` | `FORBIDDEN` | 非管理员访问 `/api/admin/reports/**`，或乘客访问 `/api/seller/performance` |
+
+```json
+{
+  "success": false,
+  "message": "dateFrom 与 dateTo 必须同时传入或同时省略",
+  "data": null,
+  "code": "VALIDATION_ERROR"
+}
+```
