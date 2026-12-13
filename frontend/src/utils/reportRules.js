@@ -101,7 +101,8 @@ export function buildExportFilename(type, range, today = new Date()) {
 export function formatMoney(value) {
     const number = Number(value)
     if (isEmptyValue(value) || !Number.isFinite(number)) return '¥0.00'
-    return number < 0 ? `-¥${Math.abs(number).toFixed(2)}` : `¥${number.toFixed(2)}`
+    const normalized = Math.abs(number) < 0.005 ? 0 : number
+    return normalized < 0 ? `-¥${Math.abs(normalized).toFixed(2)}` : `¥${normalized.toFixed(2)}`
 }
 
 export function formatPercent(value) {
@@ -170,11 +171,21 @@ export function buildSalesTrendOption(trend) {
 
 export function buildRouteSalesOption(byRoute) {
     const rows = Array.isArray(byRoute) ? byRoute : []
+    const rotate = rows.length > 4 ? 25 : 0
     return {
         tooltip: { trigger: 'axis' },
         legend: { data: ['有效票数', '金额（元）'] },
-        grid: { left: 56, right: 64, top: 46, bottom: 48 },
-        xAxis: { type: 'category', data: rows.map(item => item.routeName) },
+        grid: { left: 56, right: 64, top: 46, bottom: rotate ? 72 : 48 },
+        xAxis: {
+            type: 'category',
+            data: rows.map(item => item.routeName),
+            axisLabel: {
+                interval: 0,
+                rotate,
+                width: 110,
+                overflow: 'truncate'
+            }
+        },
         yAxis: [
             { type: 'value', name: '票数' },
             { type: 'value', name: '金额（元）' }
@@ -188,6 +199,8 @@ export function buildRouteSalesOption(byRoute) {
 
 export function buildTimeSlotOccupancyOption(byTimeSlot) {
     const rows = Array.isArray(byTimeSlot) ? byTimeSlot : []
+    const peak = rows.reduce((acc, item) => Math.max(acc, Number(item.averageOccupancyRate) || 0), 0)
+    const yMax = peak > 100 ? Math.ceil(peak / 10) * 10 : 100
     return {
         tooltip: { trigger: 'axis' },
         grid: { left: 52, right: 22, top: 32, bottom: 58 },
@@ -199,7 +212,7 @@ export function buildTimeSlotOccupancyOption(byTimeSlot) {
             type: 'value',
             name: '上座率',
             min: 0,
-            max: 100,
+            max: yMax,
             axisLabel: { formatter: '{value}%' }
         },
         series: [{

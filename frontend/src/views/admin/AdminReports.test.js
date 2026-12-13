@@ -369,6 +369,8 @@ describe('AdminReports 管理端统计报表', () => {
         expect(api.sellers).toHaveBeenLastCalledWith({})
         expect(wrapper.text()).toContain('默认近 30 天')
         expect(wrapper.find('.seller-scope-label').text()).toBe('累计全量')
+        expect(wrapper.findComponent('.seller-range').props('modelValue')).toBe('all')
+        expect(wrapper.find('.seller-range input[value="range"]').attributes('disabled')).toBeDefined()
     })
 
     it('班次翻页请求未返回时触发全量查询，不会让局部加载遮罩卡死', async () => {
@@ -472,5 +474,38 @@ describe('AdminReports 管理端统计报表', () => {
         await flushPromises()
 
         expect(download).not.toHaveBeenCalled()
+    })
+
+    it('清空日期后导出非售票员报表优先使用服务端返回区间命名', async () => {
+        const wrapper = mountPage()
+        await flushPromises()
+        api.overview.mockResolvedValueOnce({ data: { ...overview, dateFrom: '2026-10-01', dateTo: '2026-10-30' } })
+        api.sales.mockResolvedValueOnce({ data: { ...sales, dateFrom: '2026-10-02', dateTo: '2026-10-31' } })
+        api.occupancy.mockResolvedValueOnce({ data: { ...occupancy, dateFrom: null, dateTo: null } })
+        api.sellers.mockResolvedValueOnce({ data: { ...sellers, filtered: false, dateFrom: null, dateTo: null } })
+
+        wrapper.findComponent(ElDatePicker).vm.$emit('update:modelValue', null)
+        await nextTick()
+        await clickText(wrapper, '查询')
+        await nextTick()
+
+        await clickText(wrapper, '导出售票')
+        expect(api.exportCsv).toHaveBeenLastCalledWith({ type: 'sales', granularity: 'day' })
+        expect(download).toHaveBeenLastCalledWith(expect.any(Blob), 'ferry-report-sales-2026-10-02_2026-10-31.csv')
+
+        await clickText(wrapper, '导出上座率')
+        expect(api.exportCsv).toHaveBeenLastCalledWith({ type: 'occupancy', granularity: 'day' })
+        expect(download).toHaveBeenLastCalledWith(expect.any(Blob), 'ferry-report-occupancy-2026-10-01_2026-10-30.csv')
+    })
+
+    it('展示双时间口径 KPI 副文案与上座率导出范围提示', async () => {
+        const wrapper = mountPage()
+        await flushPromises()
+        await nextTick()
+
+        expect(wrapper.text()).toContain('按支付时间 · 历史开票')
+        expect(wrapper.text()).toContain('按发船时间 · 班次有效票数')
+        expect(wrapper.find('.occupancy-export-note').text()).toContain('不受下方排序与低上座率开关限制')
+        expect(findButton(wrapper, '导出上座率').attributes('title')).toContain('不受排序与低上座率开关限制')
     })
 })

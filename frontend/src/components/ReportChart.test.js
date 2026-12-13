@@ -172,4 +172,21 @@ describe('ReportChart 图表组件', () => {
         expect(echarts.init).not.toHaveBeenCalled()
         expect(echarts.chart.setOption).not.toHaveBeenCalled()
     })
+
+    it('打印前后事件触发 resize 并在卸载后解绑', async () => {
+        const wrapper = mountChart()
+        await flushPromises()
+        echarts.chart.resize.mockClear()
+
+        window.dispatchEvent(new Event('beforeprint'))
+        window.dispatchEvent(new Event('afterprint'))
+        expect(echarts.chart.resize).toHaveBeenCalledTimes(2)
+
+        wrapper.unmount()
+        wrappers = wrappers.filter(item => item !== wrapper)
+        echarts.chart.resize.mockClear()
+        window.dispatchEvent(new Event('beforeprint'))
+        window.dispatchEvent(new Event('afterprint'))
+        expect(echarts.chart.resize).not.toHaveBeenCalled()
+    })
 })

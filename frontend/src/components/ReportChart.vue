@@ -62,6 +62,8 @@ watch(
 onMounted(() => {
     if (!props.empty) applyOption()
     window.addEventListener('resize', handleWindowResize)
+    window.addEventListener('beforeprint', handleWindowResize)
+    window.addEventListener('afterprint', handleWindowResize)
     if (typeof ResizeObserver !== 'undefined' && chartRef.value) {
         resizeObserver = new ResizeObserver(() => chart?.resize())
         resizeObserver.observe(chartRef.value)
@@ -73,6 +75,8 @@ onBeforeUnmount(() => {
     resizeObserver?.disconnect()
     resizeObserver = null
     window.removeEventListener('resize', handleWindowResize)
+    window.removeEventListener('beforeprint', handleWindowResize)
+    window.removeEventListener('afterprint', handleWindowResize)
     chart?.dispose()
     chart = null
 })

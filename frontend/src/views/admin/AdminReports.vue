@@ -152,6 +152,9 @@ function queryCurrentRange() {
     }
     const params = buildDateParams(dateRange.value)
     appliedRange.value = params.dateFrom ? [params.dateFrom, params.dateTo] : []
+    if (appliedRange.value.length !== 2) {
+        sellerScope.value = 'all'
+    }
     salesPage.value = 1
     occupancyPage.value = 1
     loadAllReports()
@@ -367,7 +370,28 @@ function onOnlyLowChange() {
 }
 
 function onSellerScopeChange() {
+    if (sellerScope.value === 'range' && appliedRange.value.length !== 2) {
+        sellerScope.value = 'all'
+        return
+    }
     refreshSellers()
+}
+
+function resolveExportRange(type) {
+    if (type === 'sellers') {
+        return sellerScope.value === 'all' ? [] : [...appliedRange.value]
+    }
+    if (appliedRange.value.length === 2) {
+        return [...appliedRange.value]
+    }
+    const source = { sales: sales.value, occupancy: occupancy.value, revenue: revenue.value }[type]
+    if (source?.dateFrom && source?.dateTo) {
+        return [source.dateFrom, source.dateTo]
+    }
+    if (overview.value?.dateFrom && overview.value?.dateTo) {
+        return [overview.value.dateFrom, overview.value.dateTo]
+    }
+    return []
 }
 
 async function exportReport(type) {
@@ -375,6 +399,7 @@ async function exportReport(type) {
     exportingType.value = type
     try {
         const range = type === 'sellers' && sellerScope.value === 'all' ? [] : [...appliedRange.value]
+        const filenameRange = resolveExportRange(type)
         const params = {
             type,
             ...buildDateParams(range),
@@ -382,7 +407,7 @@ async function exportReport(type) {
         }
         const blob = await adminReportApi.exportCsv(params)
         if (!mounted) return
-        triggerCsvDownload(blob, buildExportFilename(type, range))
+        triggerCsvDownload(blob, buildExportFilename(type, filenameRange))
     } catch (error) {
         if (mounted) ElMessage.error(error?.message || '导出失败')
     } finally {
@@ -411,7 +436,7 @@ onBeforeUnmount(() => {
             <div class="toolbar export-toolbar">
                 <el-button @click="printPreview">打印预览</el-button>
                 <el-button :disabled="!!exportingType" :loading="exportingType === 'sales'" @click="exportReport('sales')">导出售票</el-button>
-                <el-button :disabled="!!exportingType" :loading="exportingType === 'occupancy'" @click="exportReport('occupancy')">导出上座率</el-button>
+                <el-button :disabled="!!exportingType" :loading="exportingType === 'occupancy'" title="导出当前日期区间内全部活跃班次，不受排序与低上座率开关限制" @click="exportReport('occupancy')">导出上座率</el-button>
                 <el-button :disabled="!!exportingType" :loading="exportingType === 'revenue'" @click="exportReport('revenue')">导出收入</el-button>
                 <el-button :disabled="!!exportingType" :loading="exportingType === 'sellers'" @click="exportReport('sellers')">导出售票员</el-button>
             </div>
@@ -454,7 +479,7 @@ onBeforeUnmount(() => {
             <div class="card kpi-card">
                 <span>有效票数</span>
                 <strong>{{ overview ? formatCount(overview.validTickets) : '—' }}</strong>
-                <small>历史开票 {{ overview ? formatCount(overview.issuedTickets) : '—' }}</small>
+                <small>按支付时间 · 历史开票 {{ overview ? formatCount(overview.issuedTickets) : '—' }}</small>
             </div>
             <div class="card kpi-card">
                 <span>退票数</span>
@@ -479,7 +504,7 @@ onBeforeUnmount(() => {
             <div class="card kpi-card">
                 <span>平均上座率</span>
                 <strong>{{ overview ? formatPercent(overview.averageOccupancyRate) : '—' }}</strong>
-                <small>有效票数 {{ overview ? formatCount(overview.scheduleValidTickets) : '—' }}</small>
+                <small>按发船时间 · 班次有效票数 {{ overview ? formatCount(overview.scheduleValidTickets) : '—' }}</small>
             </div>
             <div class="card kpi-card" :class="{ 'kpi-warning': Number(overview?.lowOccupancyCount) > 0 }">
                 <span>低上座率预警班次</span>
@@ -622,6 +647,7 @@ onBeforeUnmount(() => {
                 </div>
             </div>
 
+            <p class="muted occupancy-export-note no-print">注：「导出上座率」包含当前日期区间内全部活跃班次，不受下方排序与低上座率开关限制。</p>
             <el-table
                 v-loading="occupancyLoading"
                 :data="occupancy?.schedules?.items || []"
@@ -795,7 +821,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="toolbar section-tools no-print">
                     <el-radio-group v-model="sellerScope" class="seller-range" @change="onSellerScopeChange">
-                        <el-radio-button value="range">按所选区间</el-radio-button>
+                        <el-radio-button value="range" :disabled="appliedRange.length !== 2">按所选区间</el-radio-button>
                         <el-radio-button value="all">累计全量</el-radio-button>
                     </el-radio-group>
                 </div>
@@ -978,6 +1004,7 @@ onBeforeUnmount(() => {
     color: #303133;
 }
 
+.occupancy-export-note,
 .revenue-note {
     margin: -4px 0 0;
 }

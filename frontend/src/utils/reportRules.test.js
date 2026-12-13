@@ -74,6 +74,7 @@ describe('reportRules 格式化与业务判定', () => {
     it('格式化金额、百分比和整数计数', () => {
         expect(formatMoney(12680)).toBe('¥12680.00')
         expect(formatMoney(-50)).toBe('-¥50.00')
+        expect(formatMoney(-0.001)).toBe('¥0.00')
         expect(formatMoney(0)).toBe('¥0.00')
         expect(formatMoney('')).toBe('¥0.00')
         expect(formatMoney('abc')).toBe('¥0.00')
@@ -141,6 +142,19 @@ describe('reportRules 图表配置', () => {
         expect(option.yAxis[1].name).toBe('金额（元）')
         expect(option.series[1].yAxisIndex).toBe(1)
         expect(option.series[1].data).toEqual([3600])
+        expect(option.xAxis.axisLabel).toEqual(expect.objectContaining({
+            interval: 0,
+            rotate: 0,
+            overflow: 'truncate'
+        }))
+
+        const manyOption = buildRouteSalesOption([1, 2, 3, 4, 5].map(i => ({
+            routeName: `超长示例航线名称编号${i}`,
+            validTickets: i,
+            orderNetRevenue: i * 100
+        })))
+        expect(manyOption.xAxis.axisLabel.rotate).toBe(25)
+        expect(manyOption.grid.bottom).toBe(72)
     })
 
     it('构建时段上座率图并按低上座率设置红色柱', () => {
@@ -154,6 +168,11 @@ describe('reportRules 图表配置', () => {
         expect(option.series[0].data[0].itemStyle.color).toBe('#f56c6c')
         expect(option.series[0].data[1].itemStyle.color).toBe('#409eff')
         expect(option.series[0].data[2].itemStyle.color).toBe('#409eff')
+
+        const overflowOption = buildTimeSlotOccupancyOption([
+            { label: '早班', timeRange: '00:00-11:59', scheduleCount: 1, totalSeats: 100, validTickets: 124, averageOccupancyRate: 124 }
+        ])
+        expect(overflowOption.yAxis.max).toBe(130)
     })
 
     it('构建收入趋势、环形构成和售票员日趋势图', () => {
