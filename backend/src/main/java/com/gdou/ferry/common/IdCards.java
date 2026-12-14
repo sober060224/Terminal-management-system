@@ -22,6 +22,7 @@ public final class IdCards {
     private IdCards() {
     }
 
+    /** 仅做半角 trim 与大写转换，不折叠全角空格或全角数字。 */
     public static String normalize(String idCard) {
         return idCard == null ? "" : idCard.trim().toUpperCase(Locale.ROOT);
     }

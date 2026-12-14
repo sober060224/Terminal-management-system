@@ -414,6 +414,54 @@ describe('本人自动收录与资料同步', () => {
         expect(list.slice(1).map(p => p.id)).toEqual(DEFAULT_PRESETS.map(p => p.id))
     })
 
+    it('乘客重置清空自定义条目并清除 selfDismissed，紧接收录本人后仅剩一条', () => {
+        const user = makeUser({ username: 'reset-passenger' })
+        const options = presetOptionsFor(user)
+        expect(ensureSelfPreset(user).action).toBe('created')
+        expect(addPreset({
+            name: '家人甲',
+            idCard: VALID_ID,
+            phone: VALID_PHONE,
+            category: '家人'
+        }, options).persisted).toBe(true)
+        expect(deletePreset('self', options).persisted).toBe(true)
+        expect(readV3(options).selfDismissed).toBe(true)
+        expect(readV3(options).list).toHaveLength(1)
+
+        expect(resetPresets(options)).toEqual({ ok: true, list: [], persisted: true })
+        expect(readV3(options)).toEqual({ v: 3, selfDismissed: false, list: [] })
+        expect(loadPresets(options)).toEqual([])
+
+        expect(ensureSelfPreset(user)).toEqual({ ok: true, action: 'created', persisted: true })
+        const list = loadPresets(options)
+        expect(list).toHaveLength(1)
+        expect(list[0]).toMatchObject({
+            id: 'self',
+            name: '本人甲',
+            idCard: '44010019900101100X',
+            category: SELF_CATEGORY
+        })
+    })
+
+    it('管理端重置回默认 8 条并置顶本人', () => {
+        const user = makeUser({ username: 'reset-admin', role: 'ADMIN' })
+        const options = presetOptionsFor(user)
+        expect(ensureSelfPreset(user).action).toBe('created')
+        expect(resetPresets(options).list).toEqual(DEFAULT_PRESETS)
+        expect(readV3(options).selfDismissed).toBe(false)
+        expect(ensureSelfPreset(user).action).toBe('created')
+
+        const list = loadPresets(options)
+        expect(list).toHaveLength(9)
+        expect(list[0]).toMatchObject({
+            id: 'self',
+            name: '本人甲',
+            idCard: '44010019900101100X',
+            category: SELF_CATEGORY
+        })
+        expect(list.slice(1).map(p => p.id)).toEqual(DEFAULT_PRESETS.map(p => p.id))
+    })
+
     it('同身份证提升为自己，并按 syncFields 决定是否覆盖姓名与手机号', () => {
         const base = DEFAULT_PRESETS[0]
         const user = makeUser({
@@ -527,7 +575,7 @@ describe('本人自动收录与资料同步', () => {
             const family = loadPresets(aliceOptions).find(p => p.name === '阿甲')
             expect(deletePreset(family.id, aliceOptions).persisted).toBe(false)
             expect(resetPresets(aliceOptions).persisted).toBe(false)
-            expect(loadPresets(aliceOptions).length).toBe(8)
+            expect(loadPresets(aliceOptions)).toEqual([])
             expect(loadPresets(bobOptions).map(p => p.name)).toEqual(['阿乙'])
         })
         resetPresets(aliceOptions)

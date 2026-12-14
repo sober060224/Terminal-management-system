@@ -158,9 +158,20 @@ async function removeRow(row) {
 }
 
 async function restoreDefaults() {
+    const canSelf = canBeSelfPreset(userStore.profile)
+    let confirmText
+    if (presetOptions.value.defaultEmpty) {
+        confirmText = canSelf
+            ? '确认恢复默认吗？将清空自定义条目并仅保留本人信息。'
+            : '确认清空当前常用乘客吗？当前自定义条目会被覆盖。'
+    } else {
+        confirmText = canSelf
+            ? `确认恢复为默认的 ${DEFAULT_PRESETS.length} 位常用乘客并保留本人信息吗？当前自定义条目会被覆盖。`
+            : `确认恢复为默认的 ${DEFAULT_PRESETS.length} 位常用乘客吗？当前自定义条目会被覆盖。`
+    }
     try {
         await ElMessageBox.confirm(
-            `确认恢复为默认的 ${DEFAULT_PRESETS.length} 位常用乘客吗？当前自定义条目会被覆盖。`,
+            confirmText,
             '恢复默认',
             { type: 'warning', confirmButtonText: '恢复默认', cancelButtonText: '取消' }
         )
@@ -168,8 +179,10 @@ async function restoreDefaults() {
         return
     }
     const reset = resetPresets(presetOptions.value)
+    const ensured = ensureSelfPreset(userStore.profile)
+    const persisted = reset.persisted && ensured.persisted
     reload()
-    if (reset.persisted) {
+    if (persisted) {
         ElMessage.success('已恢复默认常用乘客')
     } else {
         ElMessage.warning(`已恢复默认常用乘客，但${NOT_PERSISTED}`)

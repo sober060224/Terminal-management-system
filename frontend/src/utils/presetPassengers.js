@@ -361,9 +361,9 @@ export function deletePreset(id, options = {}) {
     return { ok: true, persisted: writeRecord(list, selfDismissed, options) }
 }
 
-/** 恢复为默认 8 人，返回 { ok, list, persisted }。 */
+/** 按角色恢复默认列表（乘客为空，其他角色为默认 8 人），返回 { ok, list, persisted }。 */
 export function resetPresets(options = {}) {
-    const list = sortPresets(DEFAULT_PRESETS.map(p => ({ ...p })))
+    const list = fallbackList(options)
     const persisted = writeRecord(list, false, options)
     return { ok: true, list: list.map(p => ({ ...p })), persisted }
 }

@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage, ElSelect } from 'element-plus'
 import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import PresetPassengerSelect from '../../components/PresetPassengerSelect.vue'
 
 // 代售页只在切班次时拉座位；用可控 Promise 卡住请求，复现「座位还没回来」的窗口
 const push = vi.hoisted(() => vi.fn())
@@ -90,5 +91,35 @@ describe('SellerSell 代售页的座位加载态', () => {
         expect(wrapper.find('.seat-map').exists()).toBe(false)
         expect(wrapper.text()).not.toContain('座位加载中')
         error.mockRestore()
+    })
+
+    it('选座并填入常用乘客后禁用该证件号，删行后清空', async () => {
+        api.seats.mockResolvedValue({
+            data: { seats: [{ seatId: 11, seatNo: 'A1', state: '可选' }] }
+        })
+        const wrapper = mountPage()
+        await flushPromises()
+        await pick(wrapper, S1)
+
+        const seatButton = wrapper.findAll('.seat-map button.seat')
+            .find(button => button.text().includes('A1'))
+        expect(seatButton).toBeTruthy()
+        await seatButton.trigger('click')
+
+        wrapper.findComponent(PresetPassengerSelect).vm.$emit('fill', {
+            name: '乘客甲',
+            idCard: '44010019900101100X',
+            phone: '13800138000'
+        }, () => {})
+        await flushPromises()
+
+        expect(wrapper.findComponent(PresetPassengerSelect).props('disabledIdCards'))
+            .toContain('44010019900101100X')
+        const removeButton = wrapper.findAll('button')
+            .find(button => button.text().trim() === '删除')
+        expect(removeButton).toBeTruthy()
+        await removeButton.trigger('click')
+        await flushPromises()
+        expect(wrapper.findComponent(PresetPassengerSelect).props('disabledIdCards')).toEqual([])
     })
 })

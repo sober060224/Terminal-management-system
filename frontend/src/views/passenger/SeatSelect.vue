@@ -172,7 +172,10 @@ onBeforeUnmount(() => {
 
         <div class="section-title">乘客信息（最多 5 张票）</div>
         <div class="preset-bar">
-            <PresetPassengerSelect @fill="fillPreset" />
+            <PresetPassengerSelect
+                :disabled-id-cards="passengers.map(p => p.idCard)"
+                @fill="fillPreset"
+            />
         </div>
         <el-table :data="passengers" border size="small" empty-text="点击上方座位开始填写">
             <el-table-column prop="seatNo" label="座位号" width="90" />
