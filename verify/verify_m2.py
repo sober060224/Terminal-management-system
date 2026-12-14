@@ -110,6 +110,7 @@ ID_CHECK = "10X98765432"
 def next_id_card():
     global _ID_SEQ
     _ID_SEQ = (_ID_SEQ + 1) % 100000
+    # 号池容量：每前缀日位 01 至 28 × 序号 000 至 999 = 28,000 个唯一号，序号每间隔 28,000 会回绕复用。
     body = "440100199001%02d%03d" % (_ID_SEQ // 1000 % 28 + 1, _ID_SEQ % 1000)
     return body + ID_CHECK[sum(int(d) * w for d, w in zip(body, ID_WEIGHTS)) % 11]
 
@@ -195,6 +196,7 @@ def find_order(client, order_id):
     status, body = client.get_json("/api/orders/mine")
     if status != 200:
         raise SystemExit(f"我的订单失败: {status} {_short(body)}")
+    # 分页接口默认按 OrderQueryService.myOrders（NEWEST_FIRST）排序，新下的单在第 1 页，只查第 1 页足够。
     for order in (body.get("data") or {}).get("items") or []:
         if order.get("id") == order_id:
             return order

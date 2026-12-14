@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 
 /**
  * 手机号校验：11 位，1 开头且第二位为 3 至 9。
+ * 前端对应实现见 frontend/src/utils/presetPassengers.js（PHONE_PATTERN / normalizePhone），修改规则须同步两端。
  */
 public final class Phones {
 
