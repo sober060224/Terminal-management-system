@@ -36,6 +36,14 @@ class ProfileFormsTest {
     }
 
     @Test
+    void updateProfileRejectsPhoneOutsideSupportedSegments() {
+        ProfileForms.UpdateProfileRequest form = new ProfileForms.UpdateProfileRequest(
+                null, "12012345678", null, null, null, null, null);
+
+        assertFalse(validator.validate(form).isEmpty());
+    }
+
+    @Test
     void emptyUpdateHasNoEditableField() {
         assertFalse(new ProfileForms.UpdateProfileRequest(null, null, null, null, null, null, null).hasAnyField());
     }

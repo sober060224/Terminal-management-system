@@ -2,10 +2,14 @@ package com.gdou.ferry.common;
 
 import org.springframework.http.HttpStatus;
 
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.util.Locale;
+
 /**
- * 身份证号校验（GB 11643 18 位，末位校验位）。
+ * 身份证号校验（GB 11643 18 位格式、末位校验位与合法出生日期）。
  *
- * 只校验格式与校验位，不做联网实名核验；服务端在下单入口统一调用，前端只提示长度。
+ * 校验 1900-01-01 至当日的公历出生日期，不做联网实名核验。
  */
 public final class IdCards {
 
@@ -15,6 +19,10 @@ public final class IdCards {
     private static final char[] CHECK_CODES = {'1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'};
 
     private IdCards() {
+    }
+
+    public static String normalize(String idCard) {
+        return idCard == null ? "" : idCard.trim().toUpperCase(Locale.ROOT);
     }
 
     public static boolean valid(String idCard) {
@@ -39,10 +47,28 @@ public final class IdCards {
                 return -1;
             }
         }
+        if (!hasValidBirthDate(digits)) {
+            return -1;
+        }
         int sum = 0;
         for (int i = 0; i < 17; i++) {
             sum += (digits.charAt(i) - '0') * WEIGHTS[i];
         }
         return CHECK_CODES[sum % 11] == Character.toUpperCase(idCard.charAt(17)) ? 0 : -1;
+    }
+
+    private static boolean hasValidBirthDate(String digits) {
+        int year = Integer.parseInt(digits.substring(6, 10));
+        int month = Integer.parseInt(digits.substring(10, 12));
+        int day = Integer.parseInt(digits.substring(12, 14));
+        if (year < 1900) {
+            return false;
+        }
+        try {
+            LocalDate birthDate = LocalDate.of(year, month, day);
+            return !birthDate.isAfter(LocalDate.now());
+        } catch (DateTimeException e) {
+            return false;
+        }
     }
 }

@@ -1,8 +1,9 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { authApi } from '../api'
+import { createIdCardRules, createPhoneRules, normalizeIdCard, normalizePhone } from '../utils/presetPassengers'
 
 const router = useRouter()
 const formRef = ref(null)
@@ -23,13 +24,6 @@ function validateConfirmPassword(_rule, value, callback) {
     callback()
 }
 
-function validateIdCardLength(_rule, value, callback) {
-    const text = (value || '').trim()
-    if (!text) return callback(new Error('请输入身份证号'))
-    if (text.length !== 18) return callback(new Error('身份证号必须为18位'))
-    callback()
-}
-
 const rules = {
     username: [
         { required: true, whitespace: true, message: '请输入用户名', trigger: 'blur' },
@@ -39,14 +33,15 @@ const rules = {
         { required: true, message: '请输入密码', trigger: 'blur' },
         { min: 6, max: 50, message: '密码长度为6-50字符', trigger: 'blur' }
     ],
-    confirmPassword: [{ required: true, validator: validateConfirmPassword, trigger: 'blur' }],
+    confirmPassword: [{ required: true, validator: validateConfirmPassword, trigger: ['blur', 'change'] }],
     name: [{ required: true, whitespace: true, message: '请输入姓名', trigger: 'blur' }],
-    phone: [
-        { required: true, message: '请输入手机号', trigger: 'blur' },
-        { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
-    ],
-    idCard: [{ required: true, validator: validateIdCardLength, trigger: 'blur' }]
+    phone: createPhoneRules(),
+    idCard: createIdCardRules()
 }
+
+watch(() => form.password, () => {
+    if (form.confirmPassword) formRef.value?.validateField('confirmPassword').catch(() => {})
+})
 
 async function submit() {
     errorText.value = ''
@@ -58,8 +53,8 @@ async function submit() {
             username: form.username,
             password: form.password,
             name: form.name,
-            phone: form.phone,
-            idCard: form.idCard
+            phone: normalizePhone(form.phone),
+            idCard: normalizeIdCard(form.idCard)
         })
         ElMessage.success('注册成功，请登录')
         router.push('/login')
@@ -91,10 +86,10 @@ async function submit() {
                     <el-input v-model="form.name" placeholder="真实姓名"/>
                 </el-form-item>
                 <el-form-item label="手机号" prop="phone">
-                    <el-input v-model="form.phone" placeholder="11 位手机号"/>
+                    <el-input v-model="form.phone" placeholder="11 位手机号" maxlength="11" @blur="form.phone = normalizePhone(form.phone)"/>
                 </el-form-item>
                 <el-form-item label="身份证号" prop="idCard">
-                    <el-input v-model="form.idCard" placeholder="18 位身份证"/>
+                    <el-input v-model="form.idCard" placeholder="18 位身份证" maxlength="18" @blur="form.idCard = normalizeIdCard(form.idCard)"/>
                 </el-form-item>
                 <el-alert v-if="errorText" :title="errorText" type="error" :closable="false" show-icon/>
                 <el-button type="primary" class="submit" :loading="loading" @click="submit">

@@ -56,13 +56,78 @@ class UserServiceTest {
         when(userRepository.existsByUsername("newbie")).thenReturn(false);
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User saved = userService.register("newbie", "123456", "新乘客", "13800000000", "440100199505055557");
+        User saved = userService.register("newbie", "123456", "新乘客", "13800000000", "440100199505055559");
 
         assertEquals("newbie", saved.getUsername());
         assertEquals(Role.PASSENGER, saved.getRole());
         assertEquals(UserStatus.ACTIVE, saved.getStatus());
         assertNotEquals("123456", saved.getPassword());
         assertTrue(encoder.matches("123456", saved.getPassword()));
+    }
+
+    @Test
+    void registerNormalizesLowercaseXAndPhoneWhitespace() {
+        when(userRepository.existsByUsername("newbie")).thenReturn(false);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        User saved = userService.register(
+                "newbie", "123456", "新乘客", " 13800000000 ", " 44010019900101100x ");
+
+        assertEquals("13800000000", saved.getPhone());
+        assertEquals("44010019900101100X", saved.getIdCard());
+    }
+
+    @Test
+    void registerRejectsUnsupportedPhoneAndInvalidIdCardChecksum() {
+        when(userRepository.existsByUsername("newbie")).thenReturn(false);
+
+        BizException phoneError = assertThrows(BizException.class,
+                () -> userService.register("newbie", "123456", "新乘客",
+                        "12012345678", "440100199001010015"));
+        BizException idCardError = assertThrows(BizException.class,
+                () -> userService.register("newbie", "123456", "新乘客",
+                        "13800000000", "440101199001011234"));
+
+        assertEquals(ErrorCodes.VALIDATION_ERROR, phoneError.getCode());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, idCardError.getCode());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void createUserRejectsUnsupportedPhoneAndInvalidIdCardChecksum() {
+        when(userRepository.existsByUsername("staff1")).thenReturn(false);
+        when(userRepository.existsByUsername("staff2")).thenReturn(false);
+
+        BizException phoneError = assertThrows(BizException.class,
+                () -> userService.createUser(new AdminUserForms.CreateUserRequest(
+                        "staff1", "123456", "员工", "12012345678", "440100199001010015", "SELLER")));
+        BizException idCardError = assertThrows(BizException.class,
+                () -> userService.createUser(new AdminUserForms.CreateUserRequest(
+                        "staff2", "123456", "员工", "13800000000", "440101199001011234", "SELLER")));
+
+        assertEquals(HttpStatus.BAD_REQUEST, phoneError.getStatus());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, phoneError.getCode());
+        assertEquals(HttpStatus.BAD_REQUEST, idCardError.getStatus());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, idCardError.getCode());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void updateUserRejectsUnsupportedPhoneAndInvalidIdCardChecksum() {
+        User target = user(2L, Role.SELLER, UserStatus.ACTIVE);
+        when(userRepository.findForUpdateByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE)).thenReturn(List.of());
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(target));
+
+        BizException phoneError = assertThrows(BizException.class,
+                () -> userService.updateUser(2L, new AdminUserForms.UpdateUserRequest(
+                        null, "12012345678", null, null, null, null, null)));
+        BizException idCardError = assertThrows(BizException.class,
+                () -> userService.updateUser(2L, new AdminUserForms.UpdateUserRequest(
+                        null, "13900000000", "440101199001011234", null, null, null, null)));
+
+        assertEquals(ErrorCodes.VALIDATION_ERROR, phoneError.getCode());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, idCardError.getCode());
+        verify(userRepository, never()).save(any(User.class));
     }
 
     @Test
@@ -157,12 +222,12 @@ class UserServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         User saved = userService.updateUser(2L, new AdminUserForms.UpdateUserRequest(
-                "新姓名", "13900000000", "440100199001010026", Role.ADMIN,
+                "新姓名", "13900000000", "440100199001010023", Role.ADMIN,
                 null, null, null));
 
         assertEquals("新姓名", saved.getName());
         assertEquals("13900000000", saved.getPhone());
-        assertEquals("440100199001010026", saved.getIdCard());
+        assertEquals("440100199001010023", saved.getIdCard());
         assertEquals(Role.ADMIN, saved.getRole());
         assertEquals(originalUsername, saved.getUsername());
         assertEquals(originalPassword, saved.getPassword());
@@ -234,12 +299,26 @@ class UserServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         User saved = userService.updateProfile(2L,
-                new ProfileForms.UpdateProfileRequest("新姓名", "13900000000", null, null, null, null, null));
+                new ProfileForms.UpdateProfileRequest("新姓名", " 13900000000 ", null, null, null, null, null));
 
         assertEquals("新姓名", saved.getName());
         assertEquals("13900000000", saved.getPhone());
         assertEquals(originalRole, saved.getRole().name());
         assertEquals(originalIdCard, saved.getIdCard());
+    }
+
+    @Test
+    void updateProfileRejectsUnsupportedPhoneSegment() {
+        User seller = user(2L, Role.SELLER, UserStatus.ACTIVE);
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(seller));
+
+        BizException exception = assertThrows(BizException.class,
+                () -> userService.updateProfile(2L,
+                        new ProfileForms.UpdateProfileRequest(null, "12012345678", null, null, null, null, null)));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals(ErrorCodes.VALIDATION_ERROR, exception.getCode());
+        verify(userRepository, never()).save(any(User.class));
     }
 
     @Test
@@ -302,7 +381,7 @@ class UserServiceTest {
 
         BizException e = assertThrows(BizException.class,
                 () -> userService.register("newbie", "123456", "张".repeat(51),
-                        "13800000000", "440100199505055557"));
+                        "13800000000", "440100199505055559"));
 
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
         assertEquals(ErrorCodes.VALIDATION_ERROR, e.getCode());
@@ -318,7 +397,7 @@ class UserServiceTest {
 
         BizException e = assertThrows(BizException.class,
                 () -> userService.register("raceuser", "123456", "并发乘客",
-                        "13800000000", "440100199505055557"));
+                        "13800000000", "440100199505055559"));
 
         assertEquals(HttpStatus.CONFLICT, e.getStatus());
         assertEquals(ErrorCodes.USERNAME_EXISTS, e.getCode());
@@ -349,7 +428,7 @@ class UserServiceTest {
 
         DataIntegrityViolationException thrown = assertThrows(DataIntegrityViolationException.class,
                 () -> userService.register("badrow", "123456", "异常行",
-                        "13800000000", "440100199505055557"));
+                        "13800000000", "440100199505055559"));
 
         assertSame(origin, thrown);
     }

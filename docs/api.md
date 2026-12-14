@@ -146,8 +146,8 @@ Content-Type: application/json
 | `username` | string | 是 | 登录账号，唯一，4-20字符 |
 | `password` | string | 是 | 密码，6-50字符 |
 | `name` | string | 是 | 真实姓名 |
-| `phone` | string | 是 | 手机号，11位数字 |
-| `idCard` | string | 是 | 身份证号，18位 |
+| `phone` | string | 是 | 手机号，11位，1开头且第二位为3-9 |
+| `idCard` | string | 是 | 身份证号，18位，校验GB 11643校验位与合法公历出生日期，末位自动转大写 |
 
 **成功响应** (200)
 
@@ -230,7 +230,7 @@ Content-Type: application/json
     "role": "ADMIN",
     "name": "系统管理员",
     "phone": "13900139000",
-    "idCard": "440100199001011001",
+    "idCard": "44010019900101100X",
     "status": "ACTIVE",
     "createTime": "2026-11-20T21:18:25"
   },
@@ -296,7 +296,7 @@ Cookie: JSESSIONID=...
     "role": "ADMIN",
     "name": "系统管理员",
     "phone": "13900139000",
-    "idCard": "440100199001011001",
+    "idCard": "44010019900101100X",
     "status": "ACTIVE",
     "createTime": "2026-11-20T21:18:25"
   },

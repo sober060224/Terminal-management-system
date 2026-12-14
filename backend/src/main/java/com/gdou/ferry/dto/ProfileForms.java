@@ -1,5 +1,6 @@
 package com.gdou.ferry.dto;
 
+import com.gdou.ferry.common.Phones;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Null;
 import jakarta.validation.constraints.Pattern;
@@ -17,7 +18,7 @@ public final class ProfileForms {
             @Size(min = 1, max = 50, message = "姓名长度为1-50字符")
             String name,
 
-            @Pattern(regexp = "^1\\d{10}$", message = "手机号格式不正确")
+            @Pattern(regexp = Phones.PATTERN, message = "手机号格式不正确")
             String phone,
 
             @Null(message = "用户名不可自行修改")

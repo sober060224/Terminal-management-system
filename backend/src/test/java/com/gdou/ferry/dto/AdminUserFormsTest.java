@@ -9,6 +9,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -50,6 +51,17 @@ class AdminUserFormsTest {
                 new AdminUserForms.StatusRequest("DISABLED").parsedStatus());
         assertEquals(UserStatus.PENDING, new AdminUserForms.StatusRequest("PENDING").parsedStatus());
         assertNull(new AdminUserForms.StatusRequest("UNKNOWN").parsedStatus());
+    }
+
+    @Test
+    void createAndUpdateRejectPhoneOutsideSupportedSegments() {
+        AdminUserForms.CreateUserRequest create = new AdminUserForms.CreateUserRequest(
+                "staff1", "123456", "员工", "12012345678", "440100199001010015", "SELLER");
+        AdminUserForms.UpdateUserRequest update = new AdminUserForms.UpdateUserRequest(
+                null, "12012345678", null, null, null, null, null);
+
+        assertFalse(validator.validate(create).isEmpty());
+        assertFalse(validator.validate(update).isEmpty());
     }
 
     private AdminUserForms.CreateUserRequest create(String username) {

@@ -1,9 +1,10 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { authApi } from '../api'
 import { useUserStore } from '../store/user'
 import { formatDateTime } from '../utils/format'
+import { createPhoneRules, normalizePhone } from '../utils/presetPassengers'
 
 const store = useUserStore()
 const loading = ref(false)
@@ -46,10 +47,7 @@ function validateConfirmNewPassword(_rule, value, callback) {
 
 const profileRules = {
     name: [{ required: true, whitespace: true, message: '姓名不能为空', trigger: 'blur' }],
-    phone: [
-        { required: true, message: '请输入手机号', trigger: 'blur' },
-        { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
-    ]
+    phone: createPhoneRules()
 }
 
 const passwordRules = {
@@ -58,15 +56,19 @@ const passwordRules = {
         { required: true, message: '请输入新密码', trigger: 'blur' },
         { min: 6, max: 50, message: '新密码长度为6-50字符', trigger: 'blur' }
     ],
-    confirmPassword: [{ required: true, validator: validateConfirmNewPassword, trigger: 'blur' }]
+    confirmPassword: [{ required: true, validator: validateConfirmNewPassword, trigger: ['blur', 'change'] }]
 }
+
+watch(() => passwordForm.newPassword, () => {
+    if (passwordForm.confirmPassword) passwordFormRef.value?.validateField('confirmPassword').catch(() => {})
+})
 
 async function saveProfile() {
     const valid = await profileFormRef.value?.validate().catch(() => false)
     if (!valid) return
     saving.value = true
     try {
-        const res = await authApi.updateProfile({ name: form.name.trim(), phone: form.phone })
+        const res = await authApi.updateProfile({ name: form.name.trim(), phone: normalizePhone(form.phone) })
         store.profile = res.data
         fillProfile()
         ElMessage.success('资料修改成功')
@@ -130,7 +132,7 @@ onMounted(loadProfile)
                     <el-input v-model="form.name" maxlength="50" placeholder="请输入姓名" />
                 </el-form-item>
                 <el-form-item label="手机号" prop="phone">
-                    <el-input v-model="form.phone" maxlength="11" placeholder="请输入手机号" />
+                    <el-input v-model="form.phone" maxlength="11" placeholder="请输入手机号" @blur="form.phone = normalizePhone(form.phone)" />
                 </el-form-item>
                 <el-form-item>
                     <el-button type="primary" :loading="saving" @click="saveProfile">保存资料</el-button>

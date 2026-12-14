@@ -48,6 +48,14 @@ class AuthFormsValidationTest {
         assertFalse(validator.validate(tooLong).isEmpty());
     }
 
+    @Test
+    void registerRejectsPhoneOutsideSupportedSegments() {
+        AuthForms.RegisterRequest form = new AuthForms.RegisterRequest(
+                "abcd", "123456", "测试乘客", "12012345678", "440100199001010015");
+
+        assertFalse(validator.validate(form).isEmpty());
+    }
+
     private AuthForms.RegisterRequest form(String username) {
         return new AuthForms.RegisterRequest(
                 username,

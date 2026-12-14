@@ -1,5 +1,6 @@
 package com.gdou.ferry.dto;
 
+import com.gdou.ferry.common.Phones;
 import com.gdou.ferry.entity.Role;
 import com.gdou.ferry.entity.UserStatus;
 import jakarta.validation.constraints.NotBlank;
@@ -32,7 +33,7 @@ public final class AdminUserForms {
             String name,
 
             @NotBlank(message = "手机号不能为空")
-            @Pattern(regexp = "^1\\d{10}$", message = "手机号格式不正确")
+            @Pattern(regexp = Phones.PATTERN, message = "手机号格式不正确")
             String phone,
 
             @NotBlank(message = "身份证号不能为空")
@@ -48,7 +49,7 @@ public final class AdminUserForms {
             @Size(min = 1, max = 50, message = "姓名长度为1-50字符")
             String name,
 
-            @Pattern(regexp = "^1\\d{10}$", message = "手机号格式不正确")
+            @Pattern(regexp = Phones.PATTERN, message = "手机号格式不正确")
             String phone,
 
             @Size(min = 18, max = 18, message = "身份证号必须为18位")

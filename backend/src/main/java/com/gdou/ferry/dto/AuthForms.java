@@ -1,5 +1,6 @@
 package com.gdou.ferry.dto;
 
+import com.gdou.ferry.common.Phones;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -26,7 +27,7 @@ public class AuthForms {
             String name,
 
             @NotBlank(message = "手机号不能为空")
-            @Pattern(regexp = "^1\\d{10}$", message = "手机号格式不正确")
+            @Pattern(regexp = Phones.PATTERN, message = "手机号格式不正确")
             String phone,
 
             @NotBlank(message = "身份证号不能为空")

@@ -1,5 +1,6 @@
 package com.gdou.ferry.dto;
 
+import com.gdou.ferry.common.Phones;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -29,7 +30,7 @@ public class OrderForms {
             String idCard,
 
             @NotBlank(message = "乘船人手机号不能为空")
-            @Pattern(regexp = "^1[3-9]\\d{9}$", message = "手机号格式不正确")
+            @Pattern(regexp = Phones.PATTERN, message = "手机号格式不正确")
             String phone
     ) {}
 
