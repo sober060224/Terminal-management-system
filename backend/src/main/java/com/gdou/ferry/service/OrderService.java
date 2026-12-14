@@ -102,8 +102,9 @@ public class OrderService {
                 throw new BizException("座位号重复：" + seat.seatNo(),
                         HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR);
             }
-            IdCards.require(seat.idCard());
-            if (!idCards.add(seat.idCard())) {
+            String normalizedIdCard = IdCards.normalize(seat.idCard());
+            IdCards.require(normalizedIdCard);
+            if (!idCards.add(normalizedIdCard)) {
                 throw new BizException("同一订单内乘船人身份证号不能重复",
                         HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR);
             }
@@ -120,11 +121,12 @@ public class OrderService {
 
         LocalDateTime now = LocalDateTime.now(clock);
         for (OrderForms.SeatRequest seat : seats) {
+            String normalizedIdCard = IdCards.normalize(seat.idCard());
             Seat entity = seatRepository.findByScheduleIdAndSeatNo(scheduleId, seat.seatNo())
                     .orElseThrow(() -> new BizException("座位不存在：" + seat.seatNo(),
                             HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND));
             checkSeatFree(entity, now);
-            if (ticketRepository.existsActiveTicket(seat.idCard(), scheduleId, 0L)) {
+            if (ticketRepository.existsActiveTicket(normalizedIdCard, scheduleId, 0L)) {
                 throw new BizException("乘船人已购买本班次船票（一人一票）",
                         HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
             }
@@ -139,7 +141,7 @@ public class OrderService {
             ticket.setScheduleId(scheduleId);
             ticket.setSeatId(entity.getId());
             ticket.setPassengerName(seat.passengerName());
-            ticket.setIdCard(seat.idCard());
+            ticket.setIdCard(normalizedIdCard);
             ticket.setPhone(seat.phone());
             ticket.setPrice(schedule.getPrice());
             ticket.setStatus("待支付");

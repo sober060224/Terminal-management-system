@@ -3,7 +3,13 @@ import { reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { authApi } from '../api'
-import { createIdCardRules, createPhoneRules, normalizeIdCard, normalizePhone } from '../utils/presetPassengers'
+import {
+    createIdCardRules,
+    createPhoneRules,
+    ensureSelfPreset,
+    normalizeIdCard,
+    normalizePhone
+} from '../utils/presetPassengers'
 
 const router = useRouter()
 const formRef = ref(null)
@@ -49,14 +55,21 @@ async function submit() {
     if (!valid) return
     loading.value = true
     try {
-        await authApi.register({
+        const res = await authApi.register({
             username: form.username,
             password: form.password,
             name: form.name,
             phone: normalizePhone(form.phone),
             idCard: normalizeIdCard(form.idCard)
         })
-        ElMessage.success('注册成功，请登录')
+        const ensured = ensureSelfPreset(res.data, { force: true })
+        if (ensured.action !== 'skipped' && ensured.persisted) {
+            ElMessage.success('注册成功，已将本人加入常用乘客，请登录')
+        } else if (ensured.action !== 'skipped' && !ensured.persisted) {
+            ElMessage.warning('注册成功，但本机浏览器存储受限，未能自动加入常用乘客，请登录')
+        } else {
+            ElMessage.success('注册成功，请登录')
+        }
         router.push('/login')
     } catch (e) {
         errorText.value = e.message || '注册失败'

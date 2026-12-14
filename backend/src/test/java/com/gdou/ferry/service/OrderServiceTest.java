@@ -15,6 +15,7 @@ import com.gdou.ferry.repository.TicketRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -325,6 +326,55 @@ class OrderServiceTest {
                         "A1", "王乘客", "440100199004041001", "13800000001"))));
 
         assertTrue(ex.getMessage().contains("已发船"));
+    }
+
+    @Test
+    void 同单大小写混用同一身份证被拒绝() {
+        Schedule selling = schedule(FIXED_NOW.plusHours(2));
+        selling.setId(1L);
+        selling.setPrice(new BigDecimal("100.00"));
+        when(scheduleLock.lock(1L)).thenReturn(selling);
+
+        BizException ex = assertThrows(BizException.class, () -> service.createOrder(1L, 99L, null,
+                java.util.List.of(
+                        new com.gdou.ferry.dto.OrderForms.SeatRequest(
+                                "A1", "乘客甲", "44010019900101100x", "13800138001"),
+                        new com.gdou.ferry.dto.OrderForms.SeatRequest(
+                                "A2", "乘客乙", "44010019900101100X", "13800138002"))));
+
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertTrue(ex.getMessage().contains("不能重复"));
+        verify(ordersRepository, never()).save(any(Orders.class));
+    }
+
+    @Test
+    void 下单身份证末位小写x归一化为大写后判重与入库() {
+        Schedule selling = schedule(FIXED_NOW.plusHours(2));
+        selling.setId(1L);
+        selling.setPrice(new BigDecimal("100.00"));
+        Seat seat = new Seat();
+        seat.setId(11L);
+        seat.setScheduleId(1L);
+        seat.setSeatStatus("可选");
+
+        when(scheduleLock.lock(1L)).thenReturn(selling);
+        when(ordersRepository.save(any(Orders.class))).thenAnswer(invocation -> {
+            Orders saved = invocation.getArgument(0);
+            saved.setId(100L);
+            return saved;
+        });
+        when(seatRepository.findByScheduleIdAndSeatNo(1L, "A1")).thenReturn(Optional.of(seat));
+        when(ticketRepository.existsActiveTicket("44010019900101100X", 1L, 0L)).thenReturn(false);
+
+        Orders order = service.createOrder(1L, 99L, null, java.util.List.of(
+                new com.gdou.ferry.dto.OrderForms.SeatRequest(
+                        "A1", "乘客甲", "44010019900101100x", "13800138001")));
+
+        assertEquals(100L, order.getId());
+        verify(ticketRepository).existsActiveTicket("44010019900101100X", 1L, 0L);
+        ArgumentCaptor<Ticket> ticketCaptor = ArgumentCaptor.forClass(Ticket.class);
+        verify(ticketRepository).save(ticketCaptor.capture());
+        assertEquals("44010019900101100X", ticketCaptor.getValue().getIdCard());
     }
 
     @Test

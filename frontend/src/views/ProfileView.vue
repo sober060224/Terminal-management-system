@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import { authApi } from '../api'
 import { useUserStore } from '../store/user'
 import { formatDateTime } from '../utils/format'
-import { createPhoneRules, normalizePhone } from '../utils/presetPassengers'
+import { createPhoneRules, normalizePhone, syncSelfPreset } from '../utils/presetPassengers'
 
 const store = useUserStore()
 const loading = ref(false)
@@ -71,7 +71,12 @@ async function saveProfile() {
         const res = await authApi.updateProfile({ name: form.name.trim(), phone: normalizePhone(form.phone) })
         store.profile = res.data
         fillProfile()
-        ElMessage.success('资料修改成功')
+        const synced = syncSelfPreset(res.data)
+        if (synced.action === 'updated' && !synced.persisted) {
+            ElMessage.warning('资料修改成功，但常用乘客中的本人信息仅暂存在当前页面，刷新后会丢失')
+        } else {
+            ElMessage.success('资料修改成功')
+        }
     } catch (e) {
         ElMessage.error(e.message || '资料修改失败')
     } finally {

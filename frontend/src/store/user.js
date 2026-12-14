@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { authApi } from '../api'
+import { ensureSelfPreset } from '../utils/presetPassengers'
 
 const ROLE_NAMES = {
     ADMIN: '系统管理员',
@@ -34,6 +35,7 @@ export const useUserStore = defineStore('user', {
             }
             try {
                 this.profile = (await authApi.current()).data
+                ensureSelfPreset(this.profile)
                 this.loaded = true
             } catch (e) {
                 // 只有 401 是「确定未登录」，这个否定结果可以缓存（checked）；
@@ -48,6 +50,7 @@ export const useUserStore = defineStore('user', {
         async login(form) {
             try {
                 this.profile = (await authApi.login(form)).data
+                ensureSelfPreset(this.profile)
                 this.loaded = true
                 this.checked = true
                 return this.profile

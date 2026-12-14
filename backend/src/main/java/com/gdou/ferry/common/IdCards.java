@@ -10,6 +10,7 @@ import java.util.Locale;
  * 身份证号校验（GB 11643 18 位格式、末位校验位与合法出生日期）。
  *
  * 校验 1900-01-01 至当日的公历出生日期，不做联网实名核验。
+ * 前端对应实现见 frontend/src/utils/presetPassengers.js（isValidIdCard / hasValidBirthDate），修改规则须同步两端。
  */
 public final class IdCards {
 
@@ -21,6 +22,7 @@ public final class IdCards {
     private IdCards() {
     }
 
+    /** 仅做半角 trim 与大写转换，不折叠全角空格或全角数字。 */
     public static String normalize(String idCard) {
         return idCard == null ? "" : idCard.trim().toUpperCase(Locale.ROOT);
     }

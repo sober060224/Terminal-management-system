@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useUserStore } from './user'
 import { authApi } from '../api'
+import { deletePreset, loadPresets, presetOptionsFor, SELF_CATEGORY } from '../utils/presetPassengers'
 
 vi.mock('../api', () => ({
     authApi: {
@@ -17,6 +18,7 @@ describe('user store', () => {
     beforeEach(() => {
         setActivePinia(createPinia())
         vi.clearAllMocks()
+        window.localStorage.clear()
     })
 
     it('load() 会向服务端确认身份', async () => {
@@ -80,5 +82,50 @@ describe('user store', () => {
         store.clear()
         expect(store.loaded).toBe(false)
         expect(store.isLogin).toBe(false)
+    })
+
+    it('login() 返回合法资料时自动写入当前账号置顶的自己', async () => {
+        const profile = {
+            id: 9,
+            username: 'login_self',
+            role: 'PASSENGER',
+            name: '登录本人',
+            idCard: '44010019900101100X',
+            phone: '13800138000'
+        }
+        authApi.login.mockResolvedValue({ success: true, message: 'ok', data: profile })
+        const store = useUserStore()
+
+        await store.login({ username: profile.username, password: '123456' })
+
+        const list = loadPresets(presetOptionsFor(profile))
+        expect(list).toHaveLength(1)
+        expect(list[0]).toMatchObject({
+            id: 'self',
+            name: '登录本人',
+            idCard: '44010019900101100X',
+            category: SELF_CATEGORY
+        })
+    })
+
+    it('load() 自动收录本人，删除自己后再次加载不会重复回插', async () => {
+        const profile = {
+            id: 10,
+            username: 'load_self',
+            role: 'PASSENGER',
+            name: '加载本人',
+            idCard: '44010019900101100X',
+            phone: '13800138000'
+        }
+        authApi.current.mockResolvedValue({ success: true, message: 'ok', data: profile })
+        const store = useUserStore()
+        await store.load()
+        expect(loadPresets(presetOptionsFor(profile))[0].name).toBe('加载本人')
+        expect(deletePreset('self', presetOptionsFor(profile)).persisted).toBe(true)
+
+        setActivePinia(createPinia())
+        const nextStore = useUserStore()
+        await nextStore.load()
+        expect(loadPresets(presetOptionsFor(profile))).toEqual([])
     })
 })
