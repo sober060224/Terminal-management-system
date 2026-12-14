@@ -3,12 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { sellerCheckInApi } from '../../api'
+import { formatDateTime } from '../../utils/format'
 import {
     INPUT_MODES,
     SUCCESS_HINT_DURATION_MS,
     buildCheckInPayload,
     classifySubmitResult,
-    formatDateTime,
     formatScheduleLabel,
     formatSeller,
     hasVisibleElementOverlay,

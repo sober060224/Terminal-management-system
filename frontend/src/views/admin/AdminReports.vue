@@ -19,12 +19,12 @@ import {
     formatPercent,
     formatRoleLabel,
     formatSellerLabel,
-    formatTicketDateTime,
     hasNonEmptyChartData,
     isLowOccupancyRow,
     triggerCsvDownload,
     validateDateRange
 } from '../../utils/reportRules'
+import { formatDateTime } from '../../utils/format'
 
 const initialRange = buildPresetRange('30d')
 const dateRange = ref([...initialRange])
@@ -586,7 +586,7 @@ onBeforeUnmount(() => {
                 <el-table-column prop="shipName" label="船舶" min-width="110" />
                 <el-table-column prop="shipType" label="船型" min-width="100" />
                 <el-table-column label="发船时间" min-width="150">
-                    <template #default="{ row }">{{ formatTicketDateTime(row.departTime) }}</template>
+                    <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
                 </el-table-column>
                 <el-table-column label="状态" min-width="90">
                     <template #default="{ row }">
@@ -661,7 +661,7 @@ onBeforeUnmount(() => {
                 <el-table-column prop="shipName" label="船舶" min-width="110" />
                 <el-table-column prop="shipType" label="船型" min-width="100" />
                 <el-table-column label="发船时间" min-width="150">
-                    <template #default="{ row }">{{ formatTicketDateTime(row.departTime) }}</template>
+                    <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
                 </el-table-column>
                 <el-table-column label="总座位" min-width="85">
                     <template #default="{ row }">{{ formatCount(row.totalSeats) }}</template>

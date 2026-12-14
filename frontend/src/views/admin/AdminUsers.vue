@@ -5,6 +5,7 @@ import { adminUserApi } from '../../api'
 import { usePaging } from '../../composables/usePaging'
 import { useUserStore } from '../../store/user'
 import { changesOwnRole } from './adminUserRules'
+import { formatDateTime } from '../../utils/format'
 
 const store = useUserStore()
 
@@ -253,11 +254,6 @@ async function toggleStatus(row) {
     }
 }
 
-function formatTime(value) {
-    if (!value) return '—'
-    return String(value).replace('T', ' ').slice(0, 19)
-}
-
 onMounted(loadPage)
 </script>
 
@@ -303,7 +299,7 @@ onMounted(loadPage)
                     </template>
                 </el-table-column>
                 <el-table-column prop="createTime" label="创建时间" width="170">
-                    <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
+                    <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
                 </el-table-column>
                 <el-table-column label="操作" width="250" fixed="right">
                     <template #default="{ row }">

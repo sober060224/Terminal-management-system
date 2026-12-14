@@ -14,6 +14,7 @@ import {
     validateScheduleForm,
     validateBatchForm
 } from './scheduleRules'
+import { formatDateTime } from '../../utils/format'
 
 // 班次管理（docs/api.md §8.4）
 // 列表：GET /admin/schedules?routeId&shipId&dateFrom&dateTo&status&page&size
@@ -392,7 +393,8 @@ function openDetail(row) {
 function arriveText(row) {
     const arrive = effectiveArrive(row.departTime, row.arriveTime)
     if (!arrive) return '—'
-    return crossesMidnight(row.departTime, row.arriveTime) ? `${arrive}（+1天）` : arrive
+    const text = formatDateTime(arrive)
+    return crossesMidnight(row.departTime, row.arriveTime) ? `${text}（+1天）` : text
 }
 
 function statusType(status) {
@@ -489,7 +491,9 @@ onBeforeUnmount(() => {
                     </template>
                 </el-table-column>
                 <el-table-column prop="shipName" label="船舶" width="110" />
-                <el-table-column prop="departTime" label="发船时间" width="165" />
+                <el-table-column prop="departTime" label="发船时间" width="165">
+                    <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
+                </el-table-column>
                 <el-table-column label="到达时间" width="200">
                     <template #default="{ row }">
                         {{ arriveText(row) }}

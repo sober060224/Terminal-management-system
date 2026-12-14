@@ -3,10 +3,10 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { sellerCheckInApi } from '../../api'
 import { usePaging } from '../../composables/usePaging'
+import { formatDateTime } from '../../utils/format'
 import {
     RECORD_STATUS_OPTIONS,
     buildRecordQueryParams,
-    formatDateTime,
     formatScheduleLabel,
     formatSeller,
     hasVisibleElementOverlay,

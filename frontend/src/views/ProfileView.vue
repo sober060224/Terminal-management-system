@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { authApi } from '../api'
 import { useUserStore } from '../store/user'
+import { formatDateTime } from '../utils/format'
 
 const store = useUserStore()
 const loading = ref(false)
@@ -104,7 +105,7 @@ onMounted(loadProfile)
                 <el-descriptions-item label="姓名">{{ profile.name }}</el-descriptions-item>
                 <el-descriptions-item label="手机号">{{ profile.phone }}</el-descriptions-item>
                 <el-descriptions-item label="身份证号">{{ profile.idCard }}</el-descriptions-item>
-                <el-descriptions-item label="注册时间" :span="3">{{ profile.createTime || '—' }}</el-descriptions-item>
+                <el-descriptions-item label="注册时间" :span="3">{{ formatDateTime(profile.createTime) }}</el-descriptions-item>
             </el-descriptions>
             <el-empty v-else description="无法读取个人资料" />
         </div>

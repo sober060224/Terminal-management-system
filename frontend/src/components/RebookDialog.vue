@@ -3,6 +3,7 @@ import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { scheduleApi } from '../api'
 import SeatMap from './SeatMap.vue'
+import { formatMoneyNumber, parseMoney } from '../utils/format'
 
 // 改签对话框：选「同航线 + 售票中 + 距发船 1 小时以上」的目标班次，再选目标座位。
 // 失败时弹窗不关、已选班次与座位保留，用户换个座位就能重试（M-11）。
@@ -72,29 +73,15 @@ function abortPending() {
     seatsController = null
 }
 
-// 票价解析：缺失（null / undefined / ''）或非有限数一律返回 null；
-// 不能直接 Number()：Number(null) 与 Number('') 都是 0，会被误当成真实票价 0.00。
-function parseMoney(value) {
-    if (value === null || value === undefined || value === '') return null
-    const n = Number(value)
-    return Number.isFinite(n) ? n : null
-}
-
-// 金额统一两位小数；价格缺失时给「—」而不是 0.00
-function money(value) {
-    const n = parseMoney(value)
-    return n === null ? '—' : n.toFixed(2)
-}
-
 // 差额口径与后端 OrderService.rebookTicket 一致：目标班次票价 − 原票票价（OrderService.java:344）
 const diffText = computed(() => {
     if (!targetSchedule.value) return ''
     const target = parseMoney(targetSchedule.value.price)
     const origin = parseMoney(props.origin?.price)
-    if (target === null || origin === null) return `目标票价 ${money(targetSchedule.value.price)} 元`
+    if (target === null || origin === null) return `目标票价 ${formatMoneyNumber(targetSchedule.value.price)} 元`
     const diff = Number((target - origin).toFixed(2))
-    if (diff === 0) return `目标票价 ${money(target)} 元，与原票价相同，无需补退差额`
-    return `目标票价 ${money(target)} 元，${diff > 0 ? '应补差额' : '应退差额'} ${money(Math.abs(diff))} 元`
+    if (diff === 0) return `目标票价 ${formatMoneyNumber(target)} 元，与原票价相同，无需补退差额`
+    return `目标票价 ${formatMoneyNumber(target)} 元，${diff > 0 ? '应补差额' : '应退差额'} ${formatMoneyNumber(Math.abs(diff))} 元`
 })
 
 watch(visible, async (open) => {
@@ -187,7 +174,7 @@ async function confirm() {
         <template v-if="origin">
             <el-descriptions :column="2" border size="small" style="margin-bottom: 14px">
                 <el-descriptions-item label="原班次">{{ originLabel }}</el-descriptions-item>
-                <el-descriptions-item label="原票价">{{ money(origin.price) }} 元</el-descriptions-item>
+                <el-descriptions-item label="原票价">{{ formatMoneyNumber(origin.price) }} 元</el-descriptions-item>
             </el-descriptions>
 
             <div class="field">
@@ -204,7 +191,7 @@ async function confirm() {
                     <el-option
                         v-for="s in candidates"
                         :key="s.id"
-                        :label="`${s.routeName} ${s.departTime}（${s.shipName}） 票价 ${money(s.price)} 元`"
+                        :label="`${s.routeName} ${s.departTime}（${s.shipName}） 票价 ${formatMoneyNumber(s.price)} 元`"
                         :value="s"
                     />
                 </el-select>
