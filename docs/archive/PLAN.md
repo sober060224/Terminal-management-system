@@ -1,6 +1,6 @@
 # 轮渡码头客运管理系统 —— 实施计划（历史归档）
 
-> **归档说明**：本文件为项目初期的设计与实施计划基线。截至 2026-12-13，核心模块 M0–M5 已全部实现并合并至 `main`。日常启动、验收命令与当前目录结构请以 [../../README.md](../../README.md) 为准，接口与现行口径请以 [../api.md](../api.md) 和 [../deviations.md](../deviations.md) 为准。本文保留 `D1`–`D7`、`§0`、`§1`、`§1.1`、`§3`、`§4`、`§5`、`§6` 节号，供代码注释与 ADR 回溯使用；原初期职责分工、外部代码调研草稿与过期目录树已移出。
+> **归档说明**：本文件为项目初期的设计与实施计划基线。截至 2026-12-13，核心模块 M0–M5 已全部实现并合并至 `main`。日常启动、验收命令与当前目录结构请以 [../../README.md](../../README.md) 为准，接口与现行口径请以 [../api.md](../api.md) 和 [../deviations.md](../deviations.md) 为准。本文保留 `D1`–`D7`、`§0`、`§1`、`§1.1`、`§3`、`§4`、`§5`、`§6`、`§7` 节号，供代码注释、ADR 与外部参考许可留痕回溯使用；原初期职责分工与过期目录树已移出。
 
 原始需求见 [../reference/数据库实践-需求.html](../reference/数据库实践-需求.html)（V1.0）。术语统一见 [../reference/GLOSSARY.md](../reference/GLOSSARY.md)；不可逆决策见 `docs/adr/0001`–`0007`（索引见 [../README.md](../README.md)）。
 
@@ -122,3 +122,12 @@ KEY idx_checkin_ticket (ticket_id)
 | 统计报表口径漂移 | 统一归口至视图、报表聚合 SQL 与 `verify/verify-m5.cmd` SQL 对账校验 |
 | 前端三端工作量 | 单个 Vue 工程按布局区分三端，复用座位图、订单列表等组件 |
 | 联调字段不一致 | `docs/api.md` 作为唯一契约 |
+
+## 7. 外部参考与许可说明（历史调研留痕）
+
+以下精简记录保留自项目初期 `PLAN.md §7`，用于回溯第三方参考出处与开源许可边界：
+
+- **既有课程骨架参考**（同作者前置项目 `../Software_Construction/.../com/gdou/marinebio/`）：仅参考通用返回/异常/实体骨架与前端布局思路；安全配置（`SecurityConfig.java`、`AuthenticatedUserValidationFilter.java`）已按 Spring Boot 4.2.0 / Spring Security 7.2 独立重写。
+- **`lmf06/Station-ticketing-management-system`**（无公开开源许可）：仅参考购票、退票、改签与统计的业务流程思路，**未复制源码**。
+- **`srujanmalakpata/seatlock`**（MIT 许可）：立项阶段曾列为座位状态机候选参考；核对现行代码后，座位占用采用 ADR-0003 的 `seat.order_id` + `stateAt()` 惰性判定，`entity/Seat.java` 不含 `holdFor` / `releaseFrom`，`service/ScheduleLock.java` 与 `service/OrderExpiryJob.java` 均为项目自写实现，**未直接复制其源码**。
+- **`zhuatech-han/zhuatech-ticketdesk`**（非商用许可）：仅参考检票台账与失败原因记录形态，**未复制源码**。

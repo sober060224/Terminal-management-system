@@ -27,7 +27,7 @@
 |---|---|
 | [reference/GLOSSARY.md](reference/GLOSSARY.md) | 项目业务术语与统计口径统一表 |
 | [reference/数据库实践-需求.html](reference/数据库实践-需求.html) | 课程原始需求规格（V1.0） |
-| [archive/PLAN.md](archive/PLAN.md) | 初期实施计划（已归档；保留 `D1`–`D7`、`§0`、`§1`、`§1.1`、`§6` 编号供代码注释与 ADR 回溯） |
+| [archive/PLAN.md](archive/PLAN.md) | 初期实施计划（已归档；保留 `D1`–`D7`、`§0`、`§1`、`§1.1`、`§3`、`§4`、`§5`、`§6`、`§7` 编号供代码注释、ADR 与许可留痕回溯） |
 
 ## 其他目录文档
 

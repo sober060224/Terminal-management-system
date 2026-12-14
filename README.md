@@ -27,6 +27,8 @@ demo-seed.cmd
 
 > **注意**：`database.sql` 第 5 行包含无条件 `DROP DATABASE IF EXISTS ferry_system;`，导入会清空并重建同名库，请确认端口为 `3307`。若 `3306` 上另有系统 MySQL，`start.cmd` 仅告警且绝不连接。答辩前一键环境准备见 [prepare-defense-README.md](prepare-defense-README.md)。
 
+> **存量库索引提示**：PR #56 已从 `database.sql` 移除被 `user.username UNIQUE` 覆盖的冗余二级索引 `idx_username`；若本地库建于该变更之前且暂未重导 `database.sql` 或运行 `seed\reset-demo-db.cmd`，可手动执行一次 `ALTER TABLE user DROP INDEX idx_username;` 对齐。
+
 默认演示账号：管理员 `admin` / `admin123` · 售票员 `seller1` / `seller123` · 预置乘客账号密码 `123456`（见 `database.sql` 与 `demo-seed.sql`）。
 
 ## 已实现的功能
@@ -134,15 +136,35 @@ python verify\concurrency_cross_schedule_m3.py & REM 跨班次并发：同单两
 |---|---|---|
 | `FERRY_REMEMBER_ME_KEY` | Remember Me 签名密钥 | 必填；未设时拒绝启动 |
 | `FERRY_DEMO_MODE` | 设为 `1` 允许 `start.cmd` 复用内置开发密钥 | 未设（仅限临时演示机） |
-| `FERRY_MYSQL_HOME` | MySQL 安装根目录（查找 `bin\mysqld.exe`） | 依次查该变量 → `PATH` → 常见目录 |
+| `FERRY_MYSQL_HOME` | MySQL 安装根目录（查找 `bin\mysqld.exe`） | `start.cmd` 查该变量 → `PATH` → 常见目录 → `mysql-bin.ps1`；`mysql-bin.ps1` 查该变量 → `PATH` → Windows 服务 → 常见目录 |
 | `FERRY_MYSQL_BIN` | `mysql` 客户端完整路径 | `PATH` 中的 `mysql` |
 | `FERRY_SKIP_COMPILE` | 设为 `1` 时 `start.cmd` 跳过重编译 | 未设 |
 | `DB_PORT` | MySQL 端口 | `start.cmd` 固定 `3307`；脚本按环境变量 → `ferry-db.port` → `3307`；手动 `run.cmd` 默认 `3306` |
 | `DB_USERNAME` | MySQL 用户名 | `root` |
 | `DB_PASSWORD` | MySQL 密码 | 空（脚本通过 `MYSQL_PWD` 传递） |
 | `FERRY_IT_DB` | 设为 `1` 启用 3 个真实库集成测试 | 未设（跳过） |
-| `FERRY_CHROME` | 浏览器可执行文件完整路径 | Playwright 自带 Chromium |
+| `FERRY_CHROME` | 浏览器可执行文件完整路径 | 未设时回退 `CHROME_PATH`，否则使用 Playwright 自带 Chromium |
 | `FERRY_BASE` | 验收脚本访问的后端地址 | `http://localhost:8089` |
+| `MYSQL_DATA_DIR` | 自建 MySQL `3307` 数据目录（`start.cmd`、`stop.ps1`） | `<仓库路径>\temporary\mysql-local\data` |
+| `FERRY_ALLOW_3306` | `verify\verify-db.cmd` 与 `seed\reset-demo-db.cmd` 访问 `3306` 的第一道门禁开关 | 未设（须与 `FERRY_VERIFY_DB_OK=1` 同设才允许 `3306`） |
+| `FERRY_VERIFY_DB_OK` | `verify\verify-db.cmd` 与 `seed\reset-demo-db.cmd` 在 `3306` 建删/重置库的第二道门禁开关 | 未设（拒绝 `3306`） |
+| `FERRY_STOP_FORCE` | 设为 `1` 时 `stop.ps1` 跳过 `java.exe` 归属校验直接停止 `8089` 监听进程 | 未设（默认校验归属） |
+| `DB_HOST` | `seed\defense-seed.ps1` 目标主机守卫校验值 | 仅允许 `127.0.0.1`（传入其他值退出码 `2`） |
+| `DB_PASSWORD_ALLOW_EMPTY` | 设为 `1` 时允许 `seed\defense-seed.ps1` 在 `DB_PASSWORD` 为空时继续连接 | 未设（空密码时退出码 `2`） |
+
+### 验收脚本与夹具环境变量
+
+| 变量 | 用途 | 默认值 / 说明 |
+|---|---|---|
+| `DB_USER` | `verify\m3_teardown.py` 数据库用户名回退项 | `root`（优先级 `DB_USERNAME` → `DB_USER` → `root`） |
+| `FERRY_DB` | 验收与夹具脚本连接的目标库名（`fare_boundary_m3.py`、`m3_teardown.py`、`m4_fixture.py`、`m5_fixture.py`、`verify_m4.py`） | `ferry_system` |
+| `FERRY_ARTIFACTS` | 验收与重置脚本日志及截图输出根目录（`seed\reset-demo-db.cmd`、`verify\*.cmd`、`frontend\e2e\m2`–`m5-browser.mjs`） | 各脚本默认落在 `temporary\dbpractice-*` |
+| `FERRY_FIXTURE` | M3–M5 浏览器脚本读取的夹具 JSON 路径 | 由对应 `verify\verify-m*-browser.cmd` 自动注入 |
+| `FERRY_PAST_SCHEDULE_ID` | `verify\verify_m3.py` 校验已发船班次所用的班次 ID | 未设（`0`，由 `verify\verify-m3.cmd` 自动注入） |
+| `FERRY_ADMIN_USER` | `verify\m4_fixture.py` / `verify\verify_m4.py` 管理员登录账号 | `admin` |
+| `FERRY_ADMIN_PASS` | `verify\m4_fixture.py` / `verify\verify_m4.py` 管理员登录密码 | `admin123` |
+| `FERRY_SELLER_USER` | `verify\m4_fixture.py` / `verify\verify_m4.py` 售票员登录账号 | `seller1` |
+| `FERRY_SELLER_PASS` | `verify\m4_fixture.py` / `verify\verify_m4.py` 售票员登录密码 | `seller123` |
 
 ## 相关文档
 
