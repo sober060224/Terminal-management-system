@@ -147,7 +147,10 @@ function Stop-PortListener([int]$port) {
     }
 }
 
-foreach ($port in 8089, 3307) { Stop-PortListener $port }
+# All or nothing: the backend goes first, and MySQL is only touched once port 8089 is
+# confirmed free. Stopping MySQL while the backend stays alive would leave the system
+# half stopped - backend up, database gone, every page broken.
+Stop-PortListener 8089
 
 # Fallback: processes may be alive without holding the port yet.
 Get-CimInstance Win32_Process -Filter "Name='java.exe'" | ForEach-Object {
@@ -160,6 +163,18 @@ Get-CimInstance Win32_Process -Filter "Name='java.exe'" | ForEach-Object {
         Write-Host "[WARN] java.exe PID $($_.ProcessId) left alone (not started from this repo); run: taskkill /PID $($_.ProcessId) /F"
     }
 }
+
+Start-Sleep -Seconds 2
+
+if (Get-NetTCPConnection -State Listen -LocalPort 8089 -ErrorAction SilentlyContinue) {
+    Write-Host '[WARN] port 8089 is still listening'
+    Write-Host '[WARN] backend not stopped; MySQL on port 3307 left running (no half stop)'
+    Write-Host '[WARN] rerun with FERRY_STOP_FORCE=1, or: taskkill /PID <pid> /F, then run stop again'
+    exit 1
+}
+Write-Host 'port 8089 stopped'
+
+Stop-PortListener 3307
 
 # Same fallback for the workspace mysqld, matched on its data dir so that the
 # system MySQL80 service (other data dir, port 3306) is never touched. This also
@@ -174,16 +189,9 @@ Get-CimInstance Win32_Process -Filter "Name='mysqld.exe'" |
 
 Start-Sleep -Seconds 2
 
-$failed = $false
-foreach ($port in 8089, 3307) {
-    $still = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue
-    if ($still) {
-        Write-Host "[WARN] port $port is still listening"
-        $failed = $true
-    } else {
-        Write-Host "port $port stopped"
-    }
+if (Get-NetTCPConnection -State Listen -LocalPort 3307 -ErrorAction SilentlyContinue) {
+    Write-Host '[WARN] port 3307 is still listening'
+    exit 1
 }
-
-if ($failed) { exit 1 }
+Write-Host 'port 3307 stopped'
 exit 0
