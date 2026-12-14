@@ -29,7 +29,6 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,7 +42,7 @@ import java.util.List;
  * <p>并发与锁：全局锁顺序 <b>route → ship → schedule → orders → ticket → seat</b>。
  * 区间重叠判定与配置读取都在 ship / route 行锁内完成，所以两个管理员同时排同一艘船
  * 也无法排出重叠班次（PR #8 审阅 P2-2 / P2-3，见 {@link ConfigLock}）。
- * 数据库唯一键只能拦「同船同刻」，区间不重叠只能靠应用层（PLAN.md §6）。
+ * 数据库唯一键只能拦「同船同刻」，区间不重叠只能靠应用层（docs/archive/PLAN.md §6）。
  */
 @Service
 public class AdminScheduleService {
@@ -120,7 +119,7 @@ public class AdminScheduleService {
         Page<Schedule> result = scheduleRepository.search(
                 routeId, shipId, blankToNull(status),
                 dateFrom == null ? null : dateFrom.atStartOfDay(),
-                dateTo == null ? null : dateTo.atTime(LocalTime.MAX),
+                dateTo == null ? null : dateTo.plusDays(1).atStartOfDay(),
                 PageQuery.toPageable(page, size, Sort.by(Sort.Direction.ASC, "departTime")));
         // 分页头沿用归一化后的值（PageQuery 已把非法 page/size 拉回边界，PR #8 审阅 P2-6）
         return new PageView<>(result.getTotalElements(), result.getNumber() + 1, result.getSize(),
@@ -376,7 +375,7 @@ public class AdminScheduleService {
             seatRepository.releaseByOrder(ticket.getSeatId(), order.getId());
             order.setTotalAmount(order.getTotalAmount().subtract(ticket.getPrice()));
             if (ticketRepository.countByOrderIdAndStatusIn(order.getId(),
-                    List.of("已支付", "已检票", "已完成")) == 0) {
+                    OrderService.ACTIVE_TICKET_STATUSES) == 0) {
                 order.setStatus("已退票");
             }
             ordersRepository.save(order);
@@ -430,7 +429,7 @@ public class AdminScheduleService {
     // ------------------------------------------------------------------ 内部
 
     /**
-     * 到达时间 = 发船时间 + 航程时长；跨零点时加 1 天（PLAN.md §1.1，不支持跨两日）。
+     * 到达时间 = 发船时间 + 航程时长；跨零点时加 1 天（docs/archive/PLAN.md §1.1，不支持跨两日）。
      */
     static LocalDateTime arriveTime(LocalDateTime depart, int durationMin) {
         LocalDateTime arrive = depart.plusMinutes(durationMin);

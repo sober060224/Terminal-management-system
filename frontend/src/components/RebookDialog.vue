@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { scheduleApi } from '../api'
 import SeatMap from './SeatMap.vue'
@@ -62,24 +62,43 @@ const originLabel = computed(() => {
     return props.origin.departTime ? String(props.origin.departTime) : String(props.origin.scheduleId ?? '')
 })
 
+let schedulesController = null
+let seatsController = null
+
+function abortPending() {
+    schedulesController?.abort()
+    schedulesController = null
+    seatsController?.abort()
+    seatsController = null
+}
+
+// 票价解析：缺失（null / undefined / ''）或非有限数一律返回 null；
+// 不能直接 Number()：Number(null) 与 Number('') 都是 0，会被误当成真实票价 0.00。
+function parseMoney(value) {
+    if (value === null || value === undefined || value === '') return null
+    const n = Number(value)
+    return Number.isFinite(n) ? n : null
+}
+
 // 金额统一两位小数；价格缺失时给「—」而不是 0.00
 function money(value) {
-    const n = Number(value)
-    return value === null || value === undefined || value === '' || !Number.isFinite(n) ? '—' : n.toFixed(2)
+    const n = parseMoney(value)
+    return n === null ? '—' : n.toFixed(2)
 }
 
 // 差额口径与后端 OrderService.rebookTicket 一致：目标班次票价 − 原票票价（OrderService.java:344）
 const diffText = computed(() => {
     if (!targetSchedule.value) return ''
-    const target = Number(targetSchedule.value.price)
-    const origin = Number(props.origin?.price)
-    if (!Number.isFinite(target) || !Number.isFinite(origin)) return `目标票价 ${money(targetSchedule.value.price)} 元`
+    const target = parseMoney(targetSchedule.value.price)
+    const origin = parseMoney(props.origin?.price)
+    if (target === null || origin === null) return `目标票价 ${money(targetSchedule.value.price)} 元`
     const diff = Number((target - origin).toFixed(2))
     if (diff === 0) return `目标票价 ${money(target)} 元，与原票价相同，无需补退差额`
     return `目标票价 ${money(target)} 元，${diff > 0 ? '应补差额' : '应退差额'} ${money(Math.abs(diff))} 元`
 })
 
 watch(visible, async (open) => {
+    abortPending()
     if (open) {
         targetSchedule.value = null
         picked.value = null
@@ -89,21 +108,47 @@ watch(visible, async (open) => {
 })
 
 async function loadSchedules() {
+    schedulesController?.abort()
+    const controller = new AbortController()
+    schedulesController = controller
     try {
-        const res = await scheduleApi.list()
+        const res = await scheduleApi.list({ signal: controller.signal })
+        if (schedulesController !== controller) return
         schedules.value = res.data || []
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || schedulesController !== controller) return
         schedules.value = []
         ElMessage.error(e.message || '加载班次失败')
+    } finally {
+        if (schedulesController === controller) {
+            schedulesController = null
+        }
     }
 }
 
 async function onPickSchedule(s) {
+    seatsController?.abort()
+    const controller = new AbortController()
+    seatsController = controller
     targetSchedule.value = s
     picked.value = null
-    const res = await scheduleApi.seats(s.id)
-    seats.value = (res.data && res.data.seats) || []
+    seats.value = []
+    try {
+        const res = await scheduleApi.seats(s.id, { signal: controller.signal })
+        if (seatsController !== controller) return
+        seats.value = (res.data && res.data.seats) || []
+    } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || seatsController !== controller) return
+        seats.value = []
+        ElMessage.error(e.message || '加载座位失败')
+    } finally {
+        if (seatsController === controller) {
+            seatsController = null
+        }
+    }
 }
+
+onBeforeUnmount(abortPending)
 
 async function confirm() {
     if (!targetSchedule.value) {

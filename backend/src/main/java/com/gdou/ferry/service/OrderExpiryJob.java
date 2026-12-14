@@ -1,9 +1,10 @@
 package com.gdou.ferry.service;
 
 import com.gdou.ferry.repository.OrdersRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.Clock;
@@ -13,6 +14,8 @@ import java.time.Clock;
  */
 @Service
 public class OrderExpiryJob {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderExpiryJob.class);
 
     private final OrdersRepository ordersRepository;
     private final OrderService orderService;
@@ -24,11 +27,16 @@ public class OrderExpiryJob {
         this.clock = clock;
     }
 
+    // 不加外层 @Transactional：跨 Bean 调用 orderService.cancelAsSystem(orderId) 各自开启独立事务，
+    // 避免单笔未预期运行时异常回滚整批并中断后续超时订单清理；失败订单交由下一轮定时清理处理。
     @Scheduled(fixedDelayString = "PT5M")
-    @Transactional
     public void expireStaleOrders() {
         for (Long orderId : ordersRepository.findIdsByStatusAndExpireAtBefore("待支付", LocalDateTime.now(clock))) {
-            orderService.cancelAsSystem(orderId);
+            try {
+                orderService.cancelAsSystem(orderId);
+            } catch (RuntimeException ex) {
+                log.warn("清理超时订单 {} 失败，已跳过等待下一轮定时清理", orderId, ex);
+            }
         }
     }
 }

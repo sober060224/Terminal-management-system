@@ -1,6 +1,22 @@
-# Windows scripts are stored as LF in the repository and checked out as CRLF. cmd.exe mis-parses a batch
-# file whose lines end in a bare LF (a `goto` / `call` can land on the wrong line),
-# so pinning eol=crlf makes the checked-out bytes identical on every machine and stops
-# a later editor from quietly mixing bare LF in again.
+# Store text files as LF in the repository by default.
+* text=auto eol=lf
+
+# Keep shell wrapper scripts LF on every platform.
+mvnw text eol=lf
+*.sh text eol=lf
+
+# Windows scripts are stored as LF in the repository and checked out as CRLF.
+# cmd.exe mis-parses a batch file whose lines end in a bare LF (a `goto` / `call`
+# can land on the wrong line), so pinning eol=crlf keeps checked-out bytes identical
+# on every machine and stops editors from quietly mixing bare LF in again.
 *.cmd text eol=crlf
+*.bat text eol=crlf
 *.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.jar binary
+*.zip binary

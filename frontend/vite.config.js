@@ -18,6 +18,16 @@ export default defineConfig({
         // 直接产出到后端托管的静态目录，源码改动即刻生效，不用手工拷 dist。
         outDir: '../backend/src/main/resources/static',
         emptyOutDir: true,
+        rollupOptions: {
+            output: {
+                manualChunks(id) {
+                    const normalized = id.replace(/\\/g, '/')
+                    if (normalized.includes('node_modules/echarts/') || normalized.includes('node_modules/zrender/')) {
+                        return 'echarts'
+                    }
+                }
+            }
+        },
         chunkSizeWarningLimit: 1500
     },
     test: {

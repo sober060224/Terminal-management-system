@@ -1,5 +1,6 @@
 package com.gdou.ferry.common;
 
+import com.gdou.ferry.entity.UserStatus;
 import jakarta.servlet.ServletException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,8 +71,8 @@ public class GlobalExceptionHandler {
         }
         if (e instanceof DisabledException) {
             String message = switch (e.getMessage()) {
-                case "账号待审核，暂不可登录", "账号审核未通过，无法登录", "账号当前不可登录" -> e.getMessage();
-                case null, default -> "账号已被禁用";
+                case UserStatus.MSG_PENDING, UserStatus.MSG_REJECTED, UserStatus.MSG_ACTIVE_UNAVAILABLE -> e.getMessage();
+                case null, default -> UserStatus.MSG_DISABLED;
             };
             log.warn("认证失败: {}", message);
             return ResponseEntity.status(HttpStatus.FORBIDDEN)

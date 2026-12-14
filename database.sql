@@ -1,5 +1,5 @@
 -- 轮渡码头客运管理系统 数据库脚本
--- 设计见 PLAN.md §1
+-- 设计见 docs/archive/PLAN.md §1
 -- 执行: mysql -u root -p --default-character-set=utf8mb4 < database.sql
 
 DROP DATABASE IF EXISTS ferry_system;
@@ -22,7 +22,6 @@ CREATE TABLE user (
     status ENUM('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED') NOT NULL DEFAULT 'ACTIVE',
     auth_version BIGINT NOT NULL DEFAULT 0 COMMENT '认证快照版本',
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_username (username),
     INDEX idx_id_card (id_card)
 ) ENGINE=InnoDB COMMENT='用户表';
 

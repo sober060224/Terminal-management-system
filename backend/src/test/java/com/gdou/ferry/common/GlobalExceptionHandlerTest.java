@@ -67,6 +67,18 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.FORBIDDEN, rejected.getStatusCode());
         assertEquals("账号审核未通过，无法登录", rejected.getBody().getMessage());
 
+        ResponseEntity<Result<Void>> unavailable = handler.handleAuthError(
+                new DisabledException("账号当前不可登录"));
+        assertEquals(HttpStatus.FORBIDDEN, unavailable.getStatusCode());
+        assertEquals(ErrorCodes.FORBIDDEN, unavailable.getBody().getCode());
+        assertEquals("账号当前不可登录", unavailable.getBody().getMessage());
+
+        ResponseEntity<Result<Void>> nullMessage = handler.handleAuthError(
+                new DisabledException(null));
+        assertEquals(HttpStatus.FORBIDDEN, nullMessage.getStatusCode());
+        assertEquals(ErrorCodes.FORBIDDEN, nullMessage.getBody().getCode());
+        assertEquals("账号已被禁用", nullMessage.getBody().getMessage());
+
         ResponseEntity<Result<Void>> fallback = handler.handleAuthError(
                 new DisabledException("User is disabled"));
         assertEquals(HttpStatus.FORBIDDEN, fallback.getStatusCode());

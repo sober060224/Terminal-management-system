@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminShipApi } from '../../api'
 
@@ -53,21 +53,31 @@ const rules = {
     description: [{ max: 200, message: '描述最多 200 个字符', trigger: 'blur' }]
 }
 
+let listController = null
+
 async function load() {
+    listController?.abort()
+    const controller = new AbortController()
+    listController = controller
     loading.value = true
     try {
         const res = await adminShipApi.list({
             page: page.value,
             size: size.value,
             name: filters.name.trim()
-        })
+        }, { signal: controller.signal })
+        if (listController !== controller) return
         const data = res.data || {}
         rows.value = data.items || []
         total.value = data.total || 0
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || listController !== controller) return
         ElMessage.error(e.message || '加载船舶失败')
     } finally {
-        loading.value = false
+        if (listController === controller) {
+            listController = null
+            loading.value = false
+        }
     }
 }
 
@@ -171,6 +181,10 @@ function statusType(status) {
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+    listController?.abort()
+    listController = null
+})
 </script>
 
 <template>

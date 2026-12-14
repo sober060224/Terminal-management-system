@@ -16,7 +16,7 @@ const routes = [
         meta: { public: true, title: '注册' }
     },
     {
-        // 乘客端首页就是根路径 '/'（PLAN.md 与 docs/api.md 都按这个约定）
+        // 乘客端首页就是根路径 '/'（docs/archive/PLAN.md 与 docs/api.md 都按这个约定）
         path: '/',
         component: () => import('../layouts/PassengerLayout.vue'),
         children: [
@@ -83,6 +83,12 @@ const routes = [
                 meta: { roles: ['ADMIN'], title: '全部订单' }
             },
             {
+                path: 'reports',
+                name: 'admin-reports',
+                component: () => import('../views/admin/AdminReports.vue'),
+                meta: { roles: ['ADMIN'], title: '统计报表' }
+            },
+            {
                 path: 'orders/:id',
                 name: 'admin-order-detail',
                 component: () => import('../views/OrderDetail.vue'),
@@ -143,6 +149,12 @@ const routes = [
                 name: 'seller-check-ins',
                 component: () => import('../views/seller/SellerCheckInRecords.vue'),
                 meta: { roles: ['SELLER', 'ADMIN'], title: '检票记录' }
+            },
+            {
+                path: 'performance',
+                name: 'seller-performance',
+                component: () => import('../views/seller/SellerPerformance.vue'),
+                meta: { roles: ['SELLER', 'ADMIN'], title: '个人业绩' }
             },
             {
                 path: 'profile',

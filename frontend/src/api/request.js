@@ -60,13 +60,22 @@ request.interceptors.response.use(
             return Promise.reject(withStatus(error, status))
         }
         const data = error.response && error.response.data
+        const fallback = !error.response
+            ? '网络异常，请稍后重试'
+            : (FRIENDLY[status] || '网络异常，请稍后重试')
+        // 下载类接口（responseType: 'blob'）返回 JSON 业务错误时，data 是 Blob，
+        // 需异步读取文本后再提取后端 message，避免被吞成通用状态文案。
+        if (error.response && isBlobLike(data)) {
+            return readBlobErrorMessage(data).then(msg =>
+                Promise.reject(withStatus(new Error(msg || fallback), status))
+            )
+        }
         // 没有任何响应（断网、后端没起）时 error.message 是 axios 的英文原文，
         // 对用户无意义；这时直接给中文兜底。有响应时后端 message 优先。
         const message = !error.response
             ? '网络异常，请稍后重试'
             : (data && typeof data === 'object' && data.message)
-            || FRIENDLY[status]
-            || '网络异常，请稍后重试'
+            || fallback
         return Promise.reject(withStatus(new Error(message), status))
     }
 )
@@ -96,6 +105,35 @@ request.interceptors.request.use(async (config) => {
 
 function hasCsrfCookie() {
     return document.cookie.split(';').some(c => c.trim().startsWith('XSRF-TOKEN='))
+}
+
+function isBlobLike(data) {
+    return Boolean(data && typeof data === 'object' && (
+        (typeof Blob !== 'undefined' && data instanceof Blob)
+        || (typeof data.text === 'function' && typeof data.size === 'number')
+    ))
+}
+
+async function readBlobErrorMessage(blob) {
+    try {
+        let text = ''
+        if (typeof blob.text === 'function') {
+            text = await blob.text()
+        } else if (typeof FileReader !== 'undefined') {
+            text = await new Promise((resolve, reject) => {
+                const reader = new FileReader()
+                reader.onload = () => resolve(String(reader.result || ''))
+                reader.onerror = () => reject(reader.error)
+                reader.readAsText(blob, 'utf-8')
+            })
+        }
+        const parsed = text ? JSON.parse(text) : null
+        return parsed && typeof parsed === 'object' && typeof parsed.message === 'string'
+            ? parsed.message.trim()
+            : ''
+    } catch {
+        return ''
+    }
 }
 
 // 调用方需要能区分「未登录」与「网络故障/后端 5xx」

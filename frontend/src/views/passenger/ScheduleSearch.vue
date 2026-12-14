@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { scheduleApi } from '../../api'
@@ -24,15 +24,25 @@ const emptyText = computed(() =>
     schedules.value.length ? '没有符合条件的班次' : '当前没有在售票的班次'
 )
 
+let listController = null
+
 async function load() {
+    listController?.abort()
+    const controller = new AbortController()
+    listController = controller
     loading.value = true
     try {
-        const res = await scheduleApi.list()
+        const res = await scheduleApi.list({ signal: controller.signal })
+        if (listController !== controller) return
         schedules.value = res.data || []
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || listController !== controller) return
         ElMessage.error(e.message || '加载班次失败')
     } finally {
-        loading.value = false
+        if (listController === controller) {
+            listController = null
+            loading.value = false
+        }
     }
 }
 
@@ -47,6 +57,10 @@ function reset() {
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+    listController?.abort()
+    listController = null
+})
 </script>
 
 <template>

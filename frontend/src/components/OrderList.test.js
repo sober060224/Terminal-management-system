@@ -284,6 +284,35 @@ describe('OrderList', () => {
         expect(dialog.text()).toContain('无需补退差额')
     })
 
+    it('票价缺失（null / 空串）时只显示可读金额，不凭空算出差额', async () => {
+        const { scheduleApi } = await import('../api')
+        scheduleApi.list.mockResolvedValueOnce({
+            data: [
+                { id: 2, routeId: 7, departTime: '2099-01-01 08:00', price: '128.50', routeName: 'A-B', shipName: '甲' },
+                { id: 3, routeId: 7, departTime: '2099-01-01 09:00', price: null, routeName: 'A-B', shipName: '乙' }
+            ]
+        })
+        const dialog = mount(RebookDialog, {
+            props: {
+                // 原票价为空串：Number('') 是 0，若不单独判空就会算出「应退差额 128.50 元」
+                modelValue: false,
+                origin: { id: 10, routeId: 7, scheduleId: 1, price: '', departTime: '2099-01-01 08:00' }
+            },
+            global: { plugins: [ElementPlus] }
+        })
+        await dialog.setProps({ modelValue: true })
+        await flushPromises()
+        await flushPromises()
+
+        await dialog.vm.onPickSchedule(dialog.vm.candidates[0])
+        expect(dialog.text()).toContain('目标票价 128.50 元')
+        expect(dialog.text()).not.toContain('差额')
+
+        await dialog.vm.onPickSchedule(dialog.vm.candidates[1])
+        expect(dialog.text()).toContain('目标票价 — 元')
+        expect(dialog.text()).not.toContain('差额')
+    })
+
     it('原票距发船不足 1 小时时，改签候选直接清空并给出原因', async () => {
         const dialog = mount(RebookDialog, {
             props: {

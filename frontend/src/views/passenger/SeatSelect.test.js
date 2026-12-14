@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // SeatSelect 在 onMounted 里同时拉班次详情与座位；用可控 Promise 卡住座位请求，
@@ -51,7 +51,7 @@ describe('SeatSelect 选座页的座位加载态', () => {
 
         const wrapper = mountPage()
         await flushPromises()
-        expect(api.seats).toHaveBeenCalledWith(5)
+        expect(api.seats).toHaveBeenCalledWith(5, { signal: expect.any(AbortSignal) })
         expect(wrapper.text()).not.toContain('该班次暂无座位')
         expect(wrapper.find('.seat-map').exists()).toBe(false)
 
@@ -67,5 +67,31 @@ describe('SeatSelect 选座页的座位加载态', () => {
         const wrapper = mountPage()
         await flushPromises()
         expect(wrapper.text()).toContain('该班次暂无座位')
+    })
+
+    it('卸载时中止在途请求且忽略 ERR_CANCELED 错误提示', async () => {
+        let rejectDetail
+        let rejectSeats
+        api.detail.mockReturnValue(new Promise((_, reject) => { rejectDetail = reject }))
+        api.seats.mockReturnValue(new Promise((_, reject) => { rejectSeats = reject }))
+        const errSpy = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+        try {
+            const wrapper = mountPage()
+            const detailSignal = api.detail.mock.calls[0][1].signal
+            const seatsSignal = api.seats.mock.calls[0][1].signal
+            expect(detailSignal).toBe(seatsSignal)
+            expect(detailSignal.aborted).toBe(false)
+
+            wrapper.unmount()
+            expect(detailSignal.aborted).toBe(true)
+
+            const canceled = Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' })
+            rejectDetail(canceled)
+            rejectSeats(canceled)
+            await flushPromises()
+            expect(errSpy).not.toHaveBeenCalled()
+        } finally {
+            errSpy.mockRestore()
+        }
     })
 })
