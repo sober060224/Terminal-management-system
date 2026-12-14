@@ -62,6 +62,23 @@ const originLabel = computed(() => {
     return props.origin.departTime ? String(props.origin.departTime) : String(props.origin.scheduleId ?? '')
 })
 
+// 金额统一两位小数；价格缺失时给「—」而不是 0.00
+function money(value) {
+    const n = Number(value)
+    return value === null || value === undefined || value === '' || !Number.isFinite(n) ? '—' : n.toFixed(2)
+}
+
+// 差额口径与后端 OrderService.rebookTicket 一致：目标班次票价 − 原票票价（OrderService.java:344）
+const diffText = computed(() => {
+    if (!targetSchedule.value) return ''
+    const target = Number(targetSchedule.value.price)
+    const origin = Number(props.origin?.price)
+    if (!Number.isFinite(target) || !Number.isFinite(origin)) return `目标票价 ${money(targetSchedule.value.price)} 元`
+    const diff = Number((target - origin).toFixed(2))
+    if (diff === 0) return `目标票价 ${money(target)} 元，与原票价相同，无需补退差额`
+    return `目标票价 ${money(target)} 元，${diff > 0 ? '应补差额' : '应退差额'} ${money(Math.abs(diff))} 元`
+})
+
 watch(visible, async (open) => {
     if (open) {
         targetSchedule.value = null
@@ -125,7 +142,7 @@ async function confirm() {
         <template v-if="origin">
             <el-descriptions :column="2" border size="small" style="margin-bottom: 14px">
                 <el-descriptions-item label="原班次">{{ originLabel }}</el-descriptions-item>
-                <el-descriptions-item label="原票价">{{ origin.price }}</el-descriptions-item>
+                <el-descriptions-item label="原票价">{{ money(origin.price) }} 元</el-descriptions-item>
             </el-descriptions>
 
             <div class="field">
@@ -142,11 +159,12 @@ async function confirm() {
                     <el-option
                         v-for="s in candidates"
                         :key="s.id"
-                        :label="`${s.routeName} ${s.departTime}（${s.shipName}）`"
+                        :label="`${s.routeName} ${s.departTime}（${s.shipName}） 票价 ${money(s.price)} 元`"
                         :value="s"
                     />
                 </el-select>
                 <div v-if="!candidates.length" class="empty-tip">{{ emptyText }}</div>
+                <div v-if="diffText" class="diff-tip">{{ diffText }}</div>
             </div>
 
             <div class="field">
@@ -183,5 +201,12 @@ async function confirm() {
     margin-top: 6px;
     font-size: 12px;
     color: #909399;
+}
+
+.diff-tip {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #e6a23c;
 }
 </style>

@@ -248,6 +248,42 @@ describe('OrderList', () => {
         expect(dialog.vm.candidates.map((s) => s.id)).toEqual([2])
     })
 
+    it('选中目标班次后显示目标票价与应补/应退差额', async () => {
+        const { scheduleApi } = await import('../api')
+        scheduleApi.list.mockResolvedValueOnce({
+            data: [
+                { id: 2, routeId: 7, departTime: '2099-01-01 08:00', price: '128.50', routeName: 'A-B', shipName: '甲' },
+                { id: 3, routeId: 7, departTime: '2099-01-01 09:00', price: '80', routeName: 'A-B', shipName: '乙' },
+                { id: 4, routeId: 7, departTime: '2099-01-01 10:00', price: '100.00', routeName: 'A-B', shipName: '丙' }
+            ]
+        })
+        const dialog = mount(RebookDialog, {
+            props: {
+                modelValue: false,
+                origin: { id: 10, routeId: 7, scheduleId: 1, price: '100.00', departTime: '2099-01-01 08:00' }
+            },
+            global: { plugins: [ElementPlus] }
+        })
+        await dialog.setProps({ modelValue: true })
+        await flushPromises()
+        await flushPromises()
+
+        // 候选列表每项都带票价
+        const labels = dialog.findAllComponents({ name: 'ElOption' }).map(o => o.props('label'))
+        expect(labels.every(l => /票价 \d+\.\d{2} 元/.test(l))).toBe(true)
+        expect(dialog.text()).toContain('原票价100.00 元')
+        expect(dialog.find('.diff-tip').exists()).toBe(false)
+
+        await dialog.vm.onPickSchedule(dialog.vm.candidates[0])
+        expect(dialog.text()).toContain('目标票价 128.50 元，应补差额 28.50 元')
+
+        await dialog.vm.onPickSchedule(dialog.vm.candidates[1])
+        expect(dialog.text()).toContain('目标票价 80.00 元，应退差额 20.00 元')
+
+        await dialog.vm.onPickSchedule(dialog.vm.candidates[2])
+        expect(dialog.text()).toContain('无需补退差额')
+    })
+
     it('原票距发船不足 1 小时时，改签候选直接清空并给出原因', async () => {
         const dialog = mount(RebookDialog, {
             props: {
