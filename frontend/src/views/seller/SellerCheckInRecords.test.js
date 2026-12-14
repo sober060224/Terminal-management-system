@@ -193,4 +193,24 @@ describe('SellerCheckInRecords 检票记录页', () => {
         await flushPromises()
         expect(push).not.toHaveBeenCalled()
     })
+
+    it('管理端布局下返回检票核验留在 /admin，F2 不跳售票台', async () => {
+        route.path = '/admin/check-ins'
+        try {
+            const wrapper = mountPage()
+            await flushPromises()
+
+            push.mockClear()
+            await wrapper.findAll('button').find(b => b.text().includes('返回检票核验')).trigger('click')
+            await flushPromises()
+            expect(push).toHaveBeenCalledWith({ path: '/admin/check-in', query: { scheduleId: '1' } })
+
+            push.mockClear()
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2' }))
+            await flushPromises()
+            expect(push).not.toHaveBeenCalled()
+        } finally {
+            route.path = '/seller/check-ins'
+        }
+    })
 })

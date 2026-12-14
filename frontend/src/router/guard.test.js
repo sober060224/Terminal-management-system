@@ -108,3 +108,42 @@ describe('模块五报表路由', () => {
         expect(sellerRoot?.redirect).toBe('/seller/sell')
     })
 })
+
+describe('管理员布局下的售票端业务路由', () => {
+    const ADMIN_SELLER_ROUTES = [
+        'admin-agent-orders',
+        'admin-check-in',
+        'admin-check-ins',
+        'admin-performance'
+    ]
+
+    it('四条路由均已注册在 /admin 下且只放行 ADMIN', () => {
+        for (const name of ADMIN_SELLER_ROUTES) {
+            const route = router.getRoutes().find(item => item.name === name)
+            expect(route, name).toBeTruthy()
+            expect(route.path.startsWith('/admin/'), name).toBe(true)
+            expect(route.meta.roles).toEqual(['ADMIN'])
+            expect(checkAccess(to(route.path, route.meta), store('ADMIN'))).toBe(true)
+        }
+    })
+
+    it('售票员与乘客被弹回各自首页，未登录带 redirect', () => {
+        for (const name of ADMIN_SELLER_ROUTES) {
+            const route = router.getRoutes().find(item => item.name === name)
+            expect(checkAccess(to(route.path, route.meta), store('SELLER')).path, name)
+                .toBe(LANDING.SELLER)
+            expect(checkAccess(to(route.path, route.meta), store('PASSENGER')).path, name)
+                .toBe(LANDING.PASSENGER)
+            expect(checkAccess(to(route.path, route.meta), store(null)), name)
+                .toEqual({ path: '/login', query: { redirect: route.path } })
+        }
+    })
+
+    it('售票端同名业务路由仍允许 SELLER 与 ADMIN 直访', () => {
+        for (const name of ['seller-orders', 'seller-check-in', 'seller-check-ins', 'seller-performance']) {
+            const route = router.getRoutes().find(item => item.name === name)
+            expect(route, name).toBeTruthy()
+            expect(route.meta.roles).toEqual(expect.arrayContaining(['SELLER', 'ADMIN']))
+        }
+    })
+})
