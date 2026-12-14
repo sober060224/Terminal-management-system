@@ -710,6 +710,14 @@ try:
         "/api/seller/check-ins", scheduleId=sched_a, page=1, size=101
     ))
     check("size=101 返回 400", status, 400)
+    status, _ = seller.get_json(url_with_query(
+        "/api/seller/check-ins", scheduleId=sched_a, page=0, size=10
+    ))
+    check("page=0 返回 400", status, 400)
+    status, _ = seller.get_json(url_with_query(
+        "/api/seller/check-ins", scheduleId=sched_a, page=1, size=0
+    ))
+    check("size=0 返回 400", status, 400)
 
     print("\n[14] summary equals database facts")
     status, body = seller.get_json(url_with_query(
