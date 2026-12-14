@@ -29,7 +29,6 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -120,7 +119,7 @@ public class AdminScheduleService {
         Page<Schedule> result = scheduleRepository.search(
                 routeId, shipId, blankToNull(status),
                 dateFrom == null ? null : dateFrom.atStartOfDay(),
-                dateTo == null ? null : dateTo.atTime(LocalTime.MAX),
+                dateTo == null ? null : dateTo.plusDays(1).atStartOfDay(),
                 PageQuery.toPageable(page, size, Sort.by(Sort.Direction.ASC, "departTime")));
         // 分页头沿用归一化后的值（PageQuery 已把非法 page/size 拉回边界，PR #8 审阅 P2-6）
         return new PageView<>(result.getTotalElements(), result.getNumber() + 1, result.getSize(),

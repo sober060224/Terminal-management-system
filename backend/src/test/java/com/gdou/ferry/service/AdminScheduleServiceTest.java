@@ -18,10 +18,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -566,6 +568,25 @@ class AdminScheduleServiceTest {
         BizException e = assertThrows(BizException.class, () -> service.delete(10L));
         assertEquals("已发船或已完成的班次不能删除", e.getMessage());
         verify(scheduleRepository, never()).save(any(Schedule.class));
+    }
+
+    @Test
+    void search将结束日期转为次日零点并按半开区间查询() {
+        when(scheduleRepository.search(eq(1L), eq(2L), eq("售票中"),
+                eq(LocalDateTime.of(2026, 12, 2, 0, 0)),
+                eq(LocalDateTime.of(2026, 12, 6, 0, 0)), any()))
+                .thenReturn(Page.empty());
+        when(scheduleRepository.search(eq(null), eq(null), eq(null), eq(null), eq(null), any()))
+                .thenReturn(Page.empty());
+        when(viewAssembler.toRows(List.of())).thenReturn(List.of());
+
+        service.search(1L, 2L, LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 5), "售票中", 1, 10);
+        service.search(null, null, null, null, "  ", 1, 10);
+
+        verify(scheduleRepository).search(eq(1L), eq(2L), eq("售票中"),
+                eq(LocalDateTime.of(2026, 12, 2, 0, 0)),
+                eq(LocalDateTime.of(2026, 12, 6, 0, 0)), any());
+        verify(scheduleRepository).search(eq(null), eq(null), eq(null), eq(null), eq(null), any());
     }
 
     // ------------------------------------------------------------------ 工具
