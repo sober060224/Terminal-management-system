@@ -990,7 +990,7 @@ GET /api/admin/schedules?routeId=&shipId=&dateFrom=&dateTo=&status=&page=1&size=
 |---|---|---|
 | `routeId` | number | 只看某航线 |
 | `shipId` | number | 只看某船舶 |
-| `dateFrom` / `dateTo` | `YYYY-MM-DD` | 按 `DATE(depart_time)` 过滤，两端都含 |
+| `dateFrom` / `dateTo` | `YYYY-MM-DD` | 按 `depart_time` 半开区间 `[dateFrom 00:00, dateTo 次日 00:00)` 过滤，两端日期都含 |
 | `status` | string | `待发布` / `售票中` / `已发船` / `已完成` / `已取消` |
 
 `data.items` 元素结构（`AdminScheduleRowView`）：
