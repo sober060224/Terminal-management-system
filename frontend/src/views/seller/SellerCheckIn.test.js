@@ -410,3 +410,40 @@ describe('SellerCheckIn 检票核验台', () => {
         expect(api.submit).toHaveBeenLastCalledWith({ scheduleId: 2, ticketId: 99 })
     })
 })
+
+    it('管理端布局下「查看本班次记录」留在 /admin，F2 不跳售票台', async () => {
+        route.path = '/admin/check-in'
+        try {
+            const wrapper = mountPage()
+            await flushPromises()
+
+            push.mockClear()
+            await clickText(wrapper, '查看本班次记录')
+            expect(push).toHaveBeenCalledWith({ path: '/admin/check-ins', query: { scheduleId: '1' } })
+
+            // 管理端没有代售开票页：F2 不能把人切回售票员布局
+            push.mockClear()
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2' }))
+            await flushPromises()
+            expect(push).not.toHaveBeenCalled()
+            expect(wrapper.find('.shortcut-tip').text()).not.toContain('F2')
+        } finally {
+            route.path = '/seller/check-in'
+        }
+    })
+
+    it('售票端布局下同一按钮仍去 /seller，F2 仍跳代售开票', async () => {
+        route.path = '/seller/check-in'
+        const wrapper = mountPage()
+        await flushPromises()
+
+        push.mockClear()
+        await clickText(wrapper, '查看本班次记录')
+        expect(push).toHaveBeenCalledWith({ path: '/seller/check-ins', query: { scheduleId: '1' } })
+
+        push.mockClear()
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2' }))
+        await flushPromises()
+        expect(push).toHaveBeenCalledWith('/seller/sell')
+        expect(wrapper.find('.shortcut-tip').text()).toContain('F2')
+    })

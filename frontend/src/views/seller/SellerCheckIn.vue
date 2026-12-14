@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { sellerCheckInApi } from '../../api'
 import { formatDateTime } from '../../utils/format'
+import { canGoSell, layoutPath } from '../../utils/layoutPaths'
 import {
     INPUT_MODES,
     SUCCESS_HINT_DURATION_MS,
@@ -49,6 +50,9 @@ const selectedSchedule = computed(() => {
         || summary.value?.schedule
         || null
 })
+
+// 管理端没有代售开票页，提示里别提 F2，免得按下去没反应
+const showSellShortcut = computed(() => canGoSell(route.path))
 
 const inputPlaceholder = computed(() => (
     mode.value === INPUT_MODES.ORDER ? '请输入订单号' : '请输入票号'
@@ -142,8 +146,9 @@ async function refreshSchedules() {
 }
 
 function goRecords() {
+    // 本页同时挂在 /seller/check-in 与 /admin/check-in：记录页要留在同一布局下
     router.push({
-        path: '/seller/check-ins',
+        path: layoutPath(route.path, '/check-ins'),
         query: selectedScheduleId.value ? { scheduleId: String(selectedScheduleId.value) } : {}
     })
 }
@@ -245,7 +250,8 @@ function handleShortcut(event) {
     if (!action) return
     event.preventDefault()
     if (action === 'GO_SELL') {
-        router.push('/seller/sell')
+        // 管理端没有代售开票页：跳 /seller/sell 会整页切成售票员布局，这里直接不响应
+        if (canGoSell(route.path)) router.push('/seller/sell')
     } else if (action === 'FOCUS_CHECKIN') {
         focusInput({ select: true })
     } else if (action === 'PREVIEW') {
@@ -359,7 +365,10 @@ onBeforeUnmount(() => {
                     @click="handleSubmit"
                 >确认检票</el-button>
             </div>
-            <div class="muted shortcut-tip">快捷键：Enter 预览 / 再次 Enter 确认检票，F2 跳转代售开票，F3 聚焦输入框</div>
+            <div class="muted shortcut-tip">
+                快捷键：Enter 预览 / 再次 Enter 确认检票，F3 聚焦输入框
+                <template v-if="showSellShortcut">，F2 跳转代售开票</template>
+            </div>
         </div>
 
         <el-alert

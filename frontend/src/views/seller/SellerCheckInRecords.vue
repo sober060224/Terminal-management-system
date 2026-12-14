@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { sellerCheckInApi } from '../../api'
 import { usePaging } from '../../composables/usePaging'
 import { formatDateTime } from '../../utils/format'
+import { canGoSell, layoutPath } from '../../utils/layoutPaths'
 import {
     RECORD_STATUS_OPTIONS,
     buildRecordQueryParams,
@@ -104,8 +105,9 @@ function onSizeChange(nextSize) {
 }
 
 function goCheckIn() {
+    // 本页同时挂在 /seller/check-ins 与 /admin/check-ins：回到同布局的检票核验页
     router.push({
-        path: '/seller/check-in',
+        path: layoutPath(route.path, '/check-in'),
         query: selectedScheduleId.value ? { scheduleId: String(selectedScheduleId.value) } : {}
     })
 }
@@ -122,7 +124,8 @@ function handleShortcut(event) {
     if (!action) return
     event.preventDefault()
     if (action === 'GO_SELL') {
-        router.push('/seller/sell')
+        // 管理端没有代售开票页，F2 跳过去会切回售票员布局，这里不响应
+        if (canGoSell(route.path)) router.push('/seller/sell')
     } else if (action === 'FOCUS_CHECKIN') {
         goCheckIn()
     }

@@ -12,13 +12,19 @@ describe('navigation', () => {
             { path: '/admin/schedules', title: '班次管理', icon: 'Calendar' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
             { path: '/admin/reports', title: '统计报表', icon: 'DataAnalysis' },
-            { path: '/seller/orders', title: '代售订单', icon: 'Document' },
-            { path: '/seller/check-in', title: '检票核验', icon: 'CircleCheck' },
-            { path: '/seller/check-ins', title: '检票记录', icon: 'Tickets' },
-            { path: '/seller/performance', title: '个人业绩', icon: 'TrendCharts' },
-            { path: '/', title: '查询班次', icon: 'Van' },
+            { path: '/admin/agent-orders', title: '代售订单', icon: 'Document' },
+            { path: '/admin/check-in', title: '检票核验', icon: 'CircleCheck' },
+            { path: '/admin/check-ins', title: '检票记录', icon: 'Tickets' },
+            { path: '/admin/performance', title: '个人业绩', icon: 'TrendCharts' },
             { path: '/admin/presets', title: '常用乘客', icon: 'Avatar' }
         ])
+    })
+
+    it('管理员菜单不指向售票员或乘客布局', () => {
+        for (const item of navigationFor('ADMIN')) {
+            expect(item.path.startsWith('/seller')).toBe(false)
+            expect(item.path).not.toBe('/')
+        }
     })
 
     it('售票员只看到售票入口', () => {
