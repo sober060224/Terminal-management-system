@@ -8,6 +8,14 @@ const WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
 const CHECK_CODES = '10X98765432'
 const ID_CARD_PATTERN = /^[0-9]{17}[0-9Xx]$/
 
+export function normalizePhone(phone) {
+    return typeof phone === 'string' ? phone.trim() : ''
+}
+
+export function normalizeIdCard(idCard) {
+    return typeof idCard === 'string' ? idCard.trim().toUpperCase() : ''
+}
+
 /** 返回校验位字符（'0'~'9' 或 'X'）；前 17 位含非数字或长度不对时返回 null。 */
 export function checksumOf(body) {
     if (typeof body !== 'string' || !/^[0-9]{17}$/.test(body)) return null
@@ -19,18 +27,58 @@ export function checksumOf(body) {
 /** GB 11643：前 17 位数字加权求和 mod 11 查表，与末位（x 视同 X）比对。 */
 export function isValidIdCard(idCard) {
     if (typeof idCard !== 'string') return false
-    const id = idCard.trim()
+    const id = normalizeIdCard(idCard)
     if (!ID_CARD_PATTERN.test(id)) return false
-    return checksumOf(id.slice(0, 17)) === id[17].toUpperCase()
+    const body = id.slice(0, 17)
+    return hasValidBirthDate(body) && checksumOf(body) === id[17].toUpperCase()
+}
+
+function hasValidBirthDate(body) {
+    const year = Number(body.slice(6, 10))
+    const month = Number(body.slice(10, 12))
+    const day = Number(body.slice(12, 14))
+    if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) return false
+    const date = new Date(year, month - 1, day)
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return false
+    const today = new Date()
+    return date <= new Date(today.getFullYear(), today.getMonth(), today.getDate())
 }
 
 export const PHONE_PATTERN = /^1[3-9][0-9]{9}$/
 
+export function createPhoneRules(requiredMessage = '请输入手机号') {
+    return [
+        { required: true, message: requiredMessage, trigger: 'blur' },
+        {
+            validator: (_rule, value, callback) => (
+                PHONE_PATTERN.test(normalizePhone(value))
+                    ? callback()
+                    : callback(new Error('手机号格式不正确，应为 11 位，1 开头且第二位为 3 至 9'))
+            ),
+            trigger: 'blur'
+        }
+    ]
+}
+
+export function createIdCardRules(requiredMessage = '请输入身份证号') {
+    return [
+        { required: true, message: requiredMessage, trigger: 'blur' },
+        {
+            validator: (_rule, value, callback) => (
+                isValidIdCard(value)
+                    ? callback()
+                    : callback(new Error('身份证号格式不正确，请核对前 17 位与校验位'))
+            ),
+            trigger: 'blur'
+        }
+    ]
+}
+
 /** 校验并整理一条乘客信息；通过返回 { value } 可直接入库，否则返回 { error } 点名出错字段。 */
 export function validatePreset(p, existing = []) {
     const name = (p.name || '').trim()
-    const idCard = (p.idCard || '').trim().toUpperCase()
-    const phone = (p.phone || '').trim()
+    const idCard = normalizeIdCard(p.idCard)
+    const phone = normalizePhone(p.phone)
     if (!name) return { error: '姓名不能为空' }
     if (!isValidIdCard(idCard)) return { error: '身份证号格式不正确，请核对前 17 位与校验位' }
     if (existing.some(e => e.idCard.toUpperCase() === idCard)) return { error: '该身份证号已在常用乘客中' }

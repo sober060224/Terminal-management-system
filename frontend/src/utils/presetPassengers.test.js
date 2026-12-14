@@ -3,11 +3,15 @@ import {
     addPreset,
     applyPresetFill,
     checksumOf,
+    createIdCardRules,
+    createPhoneRules,
     DEFAULT_PRESETS,
     deletePreset,
     filterPresets,
     isValidIdCard,
     loadPresets,
+    normalizeIdCard,
+    normalizePhone,
     resetPresets,
     STORAGE_KEY,
     updatePreset,
@@ -43,6 +47,16 @@ const VALID_PHONE = DEFAULT_PRESETS[0].phone
 
 function blankRow() {
     return { passengerName: '', idCard: '', phone: '' }
+}
+
+function idWithChecksum(body17) {
+    return body17 + checksumOf(body17)
+}
+
+function ruleError(rule, value) {
+    let error
+    rule.validator({}, value, next => { error = next })
+    return error
 }
 
 describe('presetPassengers store', () => {
@@ -161,6 +175,41 @@ describe('presetPassengers store', () => {
         const ok = validatePreset({ name: '校验对', idCard: id, phone: VALID_PHONE })
         expect(ok.error).toBeUndefined()
         expect(ok.value.idCard).toBe(body + x)
+    })
+
+    it('标准化手机号与身份证号', () => {
+        expect(normalizePhone(' 13800138000 ')).toBe('13800138000')
+        expect(normalizePhone(null)).toBe('')
+        expect(normalizeIdCard(' 44010019900101100x ')).toBe('44010019900101100X')
+        expect(normalizeIdCard(undefined)).toBe('')
+    })
+
+    it('校验身份证出生日期并允许闰年', () => {
+        expect(isValidIdCard(idWithChecksum('44010020000229001'))).toBe(true)
+        expect(isValidIdCard(idWithChecksum('44010020010229001'))).toBe(false)
+        expect(isValidIdCard(idWithChecksum('44010019900230001'))).toBe(false)
+        expect(isValidIdCard(idWithChecksum('44010019901301001'))).toBe(false)
+    })
+
+    it('拒绝明天的出生日期', () => {
+        const tomorrow = new Date()
+        tomorrow.setDate(tomorrow.getDate() + 1)
+        const yyyy = String(tomorrow.getFullYear())
+        const mm = String(tomorrow.getMonth() + 1).padStart(2, '0')
+        const dd = String(tomorrow.getDate()).padStart(2, '0')
+        expect(isValidIdCard(idWithChecksum('440100' + yyyy + mm + dd + '001'))).toBe(false)
+    })
+
+    it('共享手机号与身份证校验规则回调', () => {
+        const phoneRule = createPhoneRules()[1]
+        expect(ruleError(phoneRule, ' 13800138000 ')).toBeUndefined()
+        expect(ruleError(phoneRule, '12012345678').message)
+            .toBe('手机号格式不正确，应为 11 位，1 开头且第二位为 3 至 9')
+
+        const idCardRule = createIdCardRules()[1]
+        expect(ruleError(idCardRule, ' 44010019900101100x ')).toBeUndefined()
+        expect(ruleError(idCardRule, '440101199001011234').message)
+            .toBe('身份证号格式不正确，请核对前 17 位与校验位')
     })
 
     it('重复的身份证号不能保存', () => {

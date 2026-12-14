@@ -6,6 +6,7 @@ import { usePaging } from '../../composables/usePaging'
 import { useUserStore } from '../../store/user'
 import { changesOwnRole } from './adminUserRules'
 import { formatDateTime } from '../../utils/format'
+import { createIdCardRules, createPhoneRules, normalizeIdCard, normalizePhone } from '../../utils/presetPassengers'
 
 const store = useUserStore()
 const formRef = ref(null)
@@ -122,13 +123,6 @@ function openEdit(row) {
     nextTick(() => formRef.value?.clearValidate())
 }
 
-function validateIdCardLength(_rule, value, callback) {
-    const text = (value || '').trim()
-    if (!text) return callback(new Error('请输入身份证号'))
-    if (text.length !== 18) return callback(new Error('身份证号必须为18位'))
-    callback()
-}
-
 const formRules = computed(() => ({
     username: dialogMode.value === 'create'
         ? [
@@ -143,11 +137,8 @@ const formRules = computed(() => ({
         ]
         : [],
     name: [{ required: true, whitespace: true, message: '姓名不能为空', trigger: 'blur' }],
-    phone: [
-        { required: true, message: '请输入手机号', trigger: 'blur' },
-        { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
-    ],
-    idCard: [{ required: true, validator: validateIdCardLength, trigger: 'blur' }],
+    phone: createPhoneRules(),
+    idCard: createIdCardRules(),
     role: [{ required: true, message: '请选择角色', trigger: 'change' }]
 }))
 
@@ -162,8 +153,8 @@ async function save() {
                 username: form.username.trim(),
                 password: form.password,
                 name: form.name.trim(),
-                phone: form.phone,
-                idCard: form.idCard.trim(),
+                phone: normalizePhone(form.phone),
+                idCard: normalizeIdCard(form.idCard),
                 role: form.role
             })
             ElMessage.success('用户创建成功')
@@ -181,8 +172,8 @@ async function save() {
             }
             const result = await adminUserApi.update(form.id, {
                 name: form.name.trim(),
-                phone: form.phone,
-                idCard: form.idCard.trim(),
+                phone: normalizePhone(form.phone),
+                idCard: normalizeIdCard(form.idCard),
                 role: form.role
             })
             if (store.profile && form.id === store.profile.id && result.data) {
@@ -353,10 +344,10 @@ onMounted(loadPage)
                     <el-input v-model="form.name" maxlength="50" />
                 </el-form-item>
                 <el-form-item label="手机号" prop="phone">
-                    <el-input v-model="form.phone" maxlength="11" />
+                    <el-input v-model="form.phone" maxlength="11" @blur="form.phone = normalizePhone(form.phone)" />
                 </el-form-item>
                 <el-form-item label="身份证号" prop="idCard">
-                    <el-input v-model="form.idCard" maxlength="18" />
+                    <el-input v-model="form.idCard" maxlength="18" @blur="form.idCard = normalizeIdCard(form.idCard)" />
                 </el-form-item>
                 <el-form-item label="角色" prop="role">
                     <el-select v-model="form.role" class="full-width">

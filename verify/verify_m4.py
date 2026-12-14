@@ -63,7 +63,7 @@ def check(label, actual, expected):
 def next_id_card():
     global _ID_SEQ
     _ID_SEQ = (_ID_SEQ + 1) % 100000
-    body = "440100199001%05d" % _ID_SEQ
+    body = "440100199001%02d%03d" % (_ID_SEQ // 1000 % 28 + 1, _ID_SEQ % 1000)
     return body + ID_CHECK[sum(int(d) * w for d, w in zip(body, ID_WEIGHTS)) % 11]
 
 
