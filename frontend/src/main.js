@@ -9,6 +9,7 @@ import {
     Calendar,
     CircleCheck,
     CirclePlus,
+    Compass,
     DataAnalysis,
     Document,
     Guide,
@@ -17,8 +18,7 @@ import {
     Ship,
     Tickets,
     TrendCharts,
-    UserFilled,
-    Van
+    UserFilled
 } from '@element-plus/icons-vue'
 import App from './App.vue'
 import router from './router'
@@ -34,6 +34,7 @@ const REGISTERED_ICONS = {
     Calendar,
     CircleCheck,
     CirclePlus,
+    Compass,
     DataAnalysis,
     Document,
     Guide,
@@ -42,8 +43,7 @@ const REGISTERED_ICONS = {
     Ship,
     Tickets,
     TrendCharts,
-    UserFilled,
-    Van
+    UserFilled
 }
 for (const [name, comp] of Object.entries(REGISTERED_ICONS)) {
     app.component(name, comp)
