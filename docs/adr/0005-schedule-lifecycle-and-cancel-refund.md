@@ -1,7 +1,7 @@
 # ADR-0005：班次生命周期与取消退票的实施口径
 
 - 状态：已采纳（模块二，2026-11-25）
-- 相关：ADR-0002（悲观锁与锁顺序）、ADR-0003（座位状态惰性判断）、`PLAN.md` D7、`docs/deviations.md` §15–§18
+- 相关：ADR-0002（悲观锁与锁顺序）、ADR-0003（座位状态惰性判断）、`docs/archive/PLAN.md` D7、`docs/deviations.md` §15–§18
 
 ## 背景
 
@@ -69,7 +69,7 @@
 - 应用层用 `NOT (arrive <= :depart OR depart >= :arrive)` 判定两个半开区间有交集，
   新增与编辑都过这一关；批量生成逐日判定，冲突日跳过并回报原因。
 
-理由：见 `PLAN.md` §6。MySQL 8 没有区间排他约束（PostgreSQL 的 `EXCLUDE USING gist` 才有）；
+理由：见 `docs/archive/PLAN.md` §6。MySQL 8 没有区间排他约束（PostgreSQL 的 `EXCLUDE USING gist` 才有）；
 在答辩里这反而是个能讲清楚的加分点。
 
 > **修订（PR #8 审阅 P2-2 / P2-3）**：只有"应用层查一次"仍不够——两个管理员同时给同一艘船排

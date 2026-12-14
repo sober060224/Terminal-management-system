@@ -462,7 +462,7 @@ axios.defaults.xsrfHeaderName = 'X-XSRF-TOKEN';
 
 ## 7. 模块三：班次、座位与订单（M3）
 
-> 口径约定（与 `GLOSSARY.md`、`docs/adr/0004` 一致）：
+> 口径约定（与 `docs/reference/GLOSSARY.md`、`docs/adr/0004` 一致）：
 > - `ticket.refund_amount` = **实际退回给乘客的现金**。退票按档位算；改签补差价记 0，退差额记差额。
 > - `orders.total_amount` = **该订单当前的实收/应收金额**。下单时写入票面合计（支付不改金额），退票时递减实退额，改签时加减差价（改为新票票面合计）。
 > - 部分退票、改签窗口与手续费基准班次这三处与需求文档字面有出入，登记在 `docs/deviations.md`。
@@ -808,7 +808,7 @@ hash 路由。同一份「订单 + 票」列表组件按角色挂在不同布局
 
 ## 8. 模块二：航线与班次管理（M2）
 
-> 对应需求 `数据库实践-需求.html` 模块二（2.2 功能1–4、2.3 业务规则、2.4 状态流转）。
+> 对应需求 `docs/reference/数据库实践-需求.html` 模块二（2.2 功能1–4、2.3 业务规则、2.4 状态流转）。
 > 全部接口前缀 `/api/admin/**`，**仅 `ADMIN`** 可访问；其他角色 403，未登录 401。
 > 座位图沿用第 7.2 节的 `GET /api/schedules/{id}/seats`（任何已登录用户可读），模块二不另开接口。
 
@@ -1155,7 +1155,7 @@ POST /api/admin/schedules/{id}/cancel
 
 `message` 为 `班次已取消并完成退款`。
 
-> 需求 2.3-3 的「系统通知」在本期降级：不建通知表（`PLAN.md` D7）。
+> 需求 2.3-3 的「系统通知」在本期降级：不建通知表（`docs/archive/PLAN.md` D7）。
 > 乘客在「我的船票 / 订单详情」看到的票带 `refundReason = 班次取消`，前端据此显示「班次已取消，已全额退款」，
 > 口径登记在 `docs/deviations.md`。
 

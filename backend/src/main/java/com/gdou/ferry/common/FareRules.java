@@ -8,7 +8,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
- * 退票手续费规则（模块三口径，见 PLAN.md D7）：
+ * 退票手续费规则（模块三口径，见 docs/archive/PLAN.md D7）：
  * 距发船超过 2 小时全额退，不足等于 2 小时扣 20%，发船后不退。
  */
 public final class FareRules {

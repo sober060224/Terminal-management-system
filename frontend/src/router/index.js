@@ -16,7 +16,7 @@ const routes = [
         meta: { public: true, title: '注册' }
     },
     {
-        // 乘客端首页就是根路径 '/'（PLAN.md 与 docs/api.md 都按这个约定）
+        // 乘客端首页就是根路径 '/'（docs/archive/PLAN.md 与 docs/api.md 都按这个约定）
         path: '/',
         component: () => import('../layouts/PassengerLayout.vue'),
         children: [

@@ -1,23 +1,34 @@
-# Java
+# Build outputs
 backend/target/
-
-# Node
 frontend/node_modules/
-
-# 打包产物由 `npm run build` 生成，重新构建即可
+frontend/dist/
 backend/src/main/resources/static/
 
+# Local runtime & verification outputs
 temporary/*
 !temporary/README.md
 
 # Python
 __pycache__/
+*.py[cod]
 
+# Local documents, diagrams & captures
 *.docx
-
-# 图表源文件与截图
 *.png
 *.drawio
 
-# 代理/工具运行目录
+# Environment overrides
+.env
+.env.local
+.env.*.local
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local agent tooling
 .pi/

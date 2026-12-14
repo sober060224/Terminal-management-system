@@ -35,7 +35,7 @@ import java.util.List;
 @Service
 public class RouteService {
 
-    /** 「未完成班次」= 还在卖票或还没发布的班次（PLAN.md §1.1）。 */
+    /** 「未完成班次」= 还在卖票或还没发布的班次（docs/archive/PLAN.md §1.1）。 */
     static final List<String> UNFINISHED_STATUSES = List.of("待发布", "售票中");
 
     private final RouteRepository routeRepository;
