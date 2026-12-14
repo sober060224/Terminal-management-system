@@ -116,12 +116,12 @@ def main():
             "password": "123456",
             "name": "核对",
             "phone": "13800138000",
-            "idCard": "440101199001011234",
+            "idCard": "440101199001011233",
         },
     )
     results.append(("注册成功", body))
 
-    st, body = post(op, jar, "/api/auth/register", {"username": "admin", "password": "123456", "name": "x", "phone": "13800138000", "idCard": "440101199001011234"})
+    st, body = post(op, jar, "/api/auth/register", {"username": "admin", "password": "123456", "name": "x", "phone": "13800138000", "idCard": "440101199001011233"})
     results.append(("用户名已存在", body))
 
     user_op, user_jar = new_client()

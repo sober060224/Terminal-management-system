@@ -2,6 +2,8 @@
 backend/target/
 frontend/node_modules/
 frontend/dist/
+# 前端构建产物不入库：start.cmd 每次启动会从 src\main\resources\static 镜像到 target\classes\static，
+# 手动启动则要先 `cd frontend && npm run build` 再 `mvnw compile`，否则 8089 托管的是上一次的旧页面。
 backend/src/main/resources/static/
 
 # Local runtime & verification outputs

@@ -34,6 +34,15 @@ BADNAME = "m0x"
 failures = []
 
 
+def make_id_card(body17):
+    weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
+    codes = "10X98765432"
+    if len(body17) != 17 or not body17.isdigit():
+        raise ValueError("body17 must contain 17 digits")
+    total = sum(int(body17[i]) * weights[i] for i in range(17))
+    return body17 + codes[total % 11]
+
+
 def check(label, actual, expected):
     ok = actual == expected
     print(("  PASS " if ok else "  FAIL ") + label + f"  (got {actual!r}, want {expected!r})")
@@ -109,7 +118,7 @@ def new_passenger():
         "password": PASSWORD,
         "name": "验收乘客",
         "phone": "138" + STAMP[-8:],
-        "idCard": "44030119900101" + STAMP[-3:].rjust(3, "0") + "X",
+        "idCard": make_id_card("44030119900101" + STAMP[-3:].rjust(3, "0")),
     }
 
 
@@ -169,6 +178,24 @@ check("校验失败错误码 VALIDATION_ERROR", body.get("code"), "VALIDATION_ER
 op = Client()
 op.seed_csrf()
 bad = new_passenger()
+bad["username"] = BADPHONE + "p"
+bad["phone"] = "12012345678"
+st, body = op.post("/api/auth/register", bad)
+check("手机号非 1[3-9] 号段 400", st, 400)
+check("手机号号段错误码 VALIDATION_ERROR", body.get("code"), "VALIDATION_ERROR")
+
+op = Client()
+op.seed_csrf()
+bad = new_passenger()
+bad["username"] = BADPHONE + "i"
+bad["idCard"] = "440101199001011234"
+st, body = op.post("/api/auth/register", bad)
+check("身份证校验位错误 400", st, 400)
+check("身份证校验位错误码 VALIDATION_ERROR", body.get("code"), "VALIDATION_ERROR")
+
+op = Client()
+op.seed_csrf()
+bad = new_passenger()
 bad["username"] = SHORTPW
 bad["password"] = "123"
 st, body = op.post("/api/auth/register", bad)
@@ -185,7 +212,7 @@ check("管理员角色 ADMIN", body.get("data", {}).get("role"), "ADMIN")
 st, body = op.get_json("/api/auth/current")
 check("带会话查 current 200", st, 200)
 check("current 返回用户名", body.get("data", {}).get("username"), "admin")
-check("current 返回身份证号", body.get("data", {}).get("idCard"), "440100199001011001")
+check("current 返回身份证号", body.get("data", {}).get("idCard"), "44010019900101100X")
 
 # 判据不是「不等于 403」：用一个不存在的 /api/admin/** 探针，管理员拿到的是 404
 # （Spring 静态资源处理器），乘客/售票员拿到的是 403（被安全过滤链拦下）。

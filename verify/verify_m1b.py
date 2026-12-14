@@ -121,6 +121,15 @@ def login(username, password, remember="missing"):
     return client, status, body
 
 
+def make_id_card(body17):
+    weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
+    codes = "10X98765432"
+    if len(body17) != 17 or not body17.isdigit():
+        raise ValueError("body17 must contain 17 digits")
+    total = sum(int(body17[i]) * weights[i] for i in range(17))
+    return body17 + codes[total % 11]
+
+
 def register(username, password=PASSWORD, name="验收乘客", phone=None, id_card=None):
     client = Client()
     client.seed_csrf()
@@ -129,7 +138,7 @@ def register(username, password=PASSWORD, name="验收乘客", phone=None, id_ca
         "password": password,
         "name": name,
         "phone": phone or ("138" + STAMP[-8:]),
-        "idCard": id_card or ("44030119900101" + STAMP[-4:]),
+        "idCard": id_card or make_id_card("44030119900101" + STAMP[-3:].rjust(3, "0")),
     })
     return client, status, body
 
@@ -140,7 +149,7 @@ def create_user(admin, username, role, name, password=PASSWORD):
         "password": password,
         "name": name,
         "phone": "138" + STAMP[-8:],
-        "idCard": "44030119900101" + STAMP[-4:],
+        "idCard": make_id_card("44030119900101" + STAMP[-3:].rjust(3, "0")),
         "role": role,
     })
 
@@ -254,7 +263,7 @@ def main():
     status, body = admin.patch(f"/api/admin/users/{seller_id}", {
         "name": "新" + seller_name,
         "phone": "139" + STAMP[-8:],
-        "idCard": "44030119900101" + STAMP[-4:],
+        "idCard": make_id_card("44030119900101" + STAMP[-3:].rjust(3, "0")),
         "role": "SELLER",
     })
     check("编辑允许字段 200", status, 200)

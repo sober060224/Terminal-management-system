@@ -2,7 +2,9 @@ package com.gdou.ferry.service;
 
 import com.gdou.ferry.common.BizException;
 import com.gdou.ferry.common.ErrorCodes;
+import com.gdou.ferry.common.IdCards;
 import com.gdou.ferry.common.LoginUser;
+import com.gdou.ferry.common.Phones;
 import com.gdou.ferry.dto.AdminUserForms;
 import com.gdou.ferry.dto.PageQuery;
 import com.gdou.ferry.dto.PageView;
@@ -62,7 +64,7 @@ public class UserService implements UserDetailsService {
         user.setUsername(normalizedUsername);
         user.setPassword(passwordEncoder.encode(password));
         user.setName(requiredName(name));
-        user.setPhone(phone);
+        user.setPhone(requiredPhone(phone));
         user.setIdCard(requiredIdCard(idCard));
         user.setRole(Role.PASSENGER);
         user.setStatus(UserStatus.ACTIVE);
@@ -95,7 +97,7 @@ public class UserService implements UserDetailsService {
         user.setUsername(username);
         user.setPassword(passwordEncoder.encode(form.password()));
         user.setName(requiredName(form.name()));
-        user.setPhone(form.phone().trim());
+        user.setPhone(requiredPhone(form.phone()));
         user.setIdCard(requiredIdCard(form.idCard()));
         user.setRole(role);
         user.setStatus(UserStatus.ACTIVE);
@@ -125,7 +127,7 @@ public class UserService implements UserDetailsService {
             target.setName(requiredName(form.name()));
         }
         if (form.phone() != null) {
-            target.setPhone(form.phone().trim());
+            target.setPhone(requiredPhone(form.phone()));
         }
         if (form.idCard() != null) {
             target.setIdCard(requiredIdCard(form.idCard()));
@@ -178,7 +180,7 @@ public class UserService implements UserDetailsService {
             user.setName(requiredName(form.name()));
         }
         if (form.phone() != null) {
-            user.setPhone(form.phone().trim());
+            user.setPhone(requiredPhone(form.phone()));
         }
         return userRepository.save(user);
     }
@@ -265,11 +267,15 @@ public class UserService implements UserDetailsService {
         return value;
     }
 
+    private String requiredPhone(String phone) {
+        String value = Phones.normalize(phone);
+        Phones.require(value);
+        return value;
+    }
+
     private String requiredIdCard(String idCard) {
-        String value = idCard == null ? "" : idCard.trim();
-        if (value.length() != 18) {
-            throw validation("身份证号必须为18位");
-        }
+        String value = IdCards.normalize(idCard);
+        IdCards.require(value);
         return value;
     }
 

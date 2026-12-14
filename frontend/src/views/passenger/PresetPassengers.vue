@@ -3,12 +3,13 @@ import { computed, nextTick, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
     addPreset,
+    createIdCardRules,
+    createPhoneRules,
     deletePreset,
     DEFAULT_PRESETS,
-    PHONE_PATTERN,
     filterPresets,
-    isValidIdCard,
     loadPresets,
+    normalizeIdCard,
     resetPresets,
     updatePreset,
     validatePreset
@@ -28,24 +29,8 @@ const formRef = ref(null)
 const form = ref({ name: '', idCard: '', phone: '' })
 const formRules = {
     name: [{ required: true, whitespace: true, message: '姓名不能为空', trigger: 'blur' }],
-    idCard: [{
-        required: true,
-        validator: (_rule, value, callback) => (
-            isValidIdCard(value)
-                ? callback()
-                : callback(new Error('身份证号格式不正确，请核对前 17 位与校验位'))
-        ),
-        trigger: 'blur'
-    }],
-    phone: [{
-        required: true,
-        validator: (_rule, value, callback) => (
-            PHONE_PATTERN.test((value || '').trim())
-                ? callback()
-                : callback(new Error('手机号格式不正确，应为 11 位，1 开头且第二位为 3 至 9'))
-        ),
-        trigger: 'blur'
-    }]
+    idCard: createIdCardRules(),
+    phone: createPhoneRules()
 }
 
 const filtered = computed(() => filterPresets(keyword.value, presets.value))
@@ -184,6 +169,7 @@ async function restoreDefaults() {
                         v-model="form.idCard"
                         placeholder="18 位身份证号"
                         maxlength="18"
+                        @blur="form.idCard = normalizeIdCard(form.idCard)"
                     />
                 </el-form-item>
                 <el-form-item label="手机号" prop="phone">

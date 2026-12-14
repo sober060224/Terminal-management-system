@@ -23,7 +23,7 @@ ID_CHECK = "10X98765432"
 
 def id_card(seq):
     """GB 11643 校验位；seq 不同即身份证不同，避免一人一票判重。"""
-    body = "440100199001%05d" % seq
+    body = "440100199001%02d%03d" % (seq // 1000 % 28 + 1, seq % 1000)
     return body + ID_CHECK[sum(int(d) * w for d, w in zip(body, ID_WEIGHTS)) % 11]
 
 

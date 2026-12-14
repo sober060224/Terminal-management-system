@@ -7,6 +7,8 @@ REM Needs: backend on FERRY_BASE (default http://localhost:8089), database.sql i
 REM        npm install in frontend, "npx playwright install chromium" once, python on PATH,
 REM        a mysql client for the fixture cleanup, and "npm run build" first: the script loads
 REM        the bundle the backend serves at FERRY_BASE, and without it the page is blank.
+REM        After that build, rebuild the backend too (start.cmd does it, or `mvnw.cmd -B compile`),
+REM        or target\classes\static keeps serving the previous bundle.
 REM        DB_PASSWORD may be empty.
 setlocal
 if not defined FERRY_ARTIFACTS set "FERRY_ARTIFACTS=%~dp0..\temporary\dbpractice-m3"
