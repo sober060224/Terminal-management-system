@@ -55,8 +55,8 @@ public class OrderService {
 
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
-    /** 有效票 = 仍占用订单金额的票；已退票、已取消、待支付都不算。模块四检票后票变「已完成」。 */
-    private static final List<String> ACTIVE_TICKET_STATUSES = List.of("已支付", "已检票", "已完成");
+    /** 有效票 = 仍占用订单金额的票；已退票、已取消、待支付都不算。模块四检票后票变「已检票」（保留「已完成」以兼容既有终态口径，见 docs/deviations.md §22）。 */
+    static final List<String> ACTIVE_TICKET_STATUSES = List.of("已支付", "已检票", "已完成");
 
     /** 退票原因预设（接口只接受这四项，不传记「乘客退票」，保持旧调用方可用）。 */
     private static final Set<String> REFUND_REASONS = Set.of("行程变更", "重复购票", "误购", "其他");

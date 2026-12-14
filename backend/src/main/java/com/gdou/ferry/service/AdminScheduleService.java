@@ -376,7 +376,7 @@ public class AdminScheduleService {
             seatRepository.releaseByOrder(ticket.getSeatId(), order.getId());
             order.setTotalAmount(order.getTotalAmount().subtract(ticket.getPrice()));
             if (ticketRepository.countByOrderIdAndStatusIn(order.getId(),
-                    List.of("已支付", "已检票", "已完成")) == 0) {
+                    OrderService.ACTIVE_TICKET_STATUSES) == 0) {
                 order.setStatus("已退票");
             }
             ordersRepository.save(order);
