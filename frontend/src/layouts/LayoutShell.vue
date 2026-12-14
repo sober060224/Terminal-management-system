@@ -87,15 +87,17 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
             <div class="brand">
                 <svg
                     class="brand-mark"
-                    viewBox="0 0 48 48"
+                    width="36"
+                    height="36"
+                    viewBox="0 0 36 36"
                     xmlns="http://www.w3.org/2000/svg"
                     aria-hidden="true"
                 >
-                    <rect x="2" y="2" width="44" height="44" rx="13" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.28)"/>
-                    <path d="M8 27h32l-8 10H16z" fill="#E6F4FA"/>
-                    <path d="M14 18h18l5 9H11z" fill="#FFFFFF"/>
-                    <path d="M20 11h4v7h-4zM26 9h4v9h-4z" fill="#7DD3FC"/>
-                    <path d="M7 39c4-2 7-2 11 0s7 2 11 0 7-2 12 0" fill="none" stroke="#7DD3FC" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M18 3.5 29.5 8.8v9.4c0 6.4-4.5 11-11.5 13.8-7-2.8-11.5-7.4-11.5-13.8V8.8z" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1.4" stroke-linejoin="round"/>
+                    <path d="M10 22h16l-4 6h-8z" fill="#E6F4FA"/>
+                    <path d="M13 16h10l2.5 5h-15z" fill="#FFFFFF"/>
+                    <path d="M16.5 11.5h3v4.5h-3z" fill="#93C5FD"/>
+                    <path d="M10 29c2-1 4-1 6 0s4 1 6 0 3-1 4.5-.3" fill="none" stroke="#93C5FD" stroke-width="1.4" stroke-linecap="round"/>
                 </svg>
                 <div class="brand-copy">
                     <div class="brand-title">轮渡码头</div>
@@ -107,7 +109,7 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
                 router
                 class="menu"
                 background-color="transparent"
-                text-color="#dbe4f0"
+                text-color="#DBE4F0"
                 active-text-color="#ffffff"
             >
                 <el-menu-item v-for="m in menus" :key="m.path" :index="m.path">
@@ -130,15 +132,17 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
                 <div class="brand">
                     <svg
                         class="brand-mark"
-                        viewBox="0 0 48 48"
+                        width="36"
+                        height="36"
+                        viewBox="0 0 36 36"
                         xmlns="http://www.w3.org/2000/svg"
                         aria-hidden="true"
                     >
-                        <rect x="2" y="2" width="44" height="44" rx="13" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.28)"/>
-                        <path d="M8 27h32l-8 10H16z" fill="#E6F4FA"/>
-                        <path d="M14 18h18l5 9H11z" fill="#FFFFFF"/>
-                        <path d="M20 11h4v7h-4zM26 9h4v9h-4z" fill="#7DD3FC"/>
-                        <path d="M7 39c4-2 7-2 11 0s7 2 11 0 7-2 12 0" fill="none" stroke="#7DD3FC" stroke-width="2" stroke-linecap="round"/>
+                        <path d="M18 3.5 29.5 8.8v9.4c0 6.4-4.5 11-11.5 13.8-7-2.8-11.5-7.4-11.5-13.8V8.8z" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1.4" stroke-linejoin="round"/>
+                        <path d="M10 22h16l-4 6h-8z" fill="#E6F4FA"/>
+                        <path d="M13 16h10l2.5 5h-15z" fill="#FFFFFF"/>
+                        <path d="M16.5 11.5h3v4.5h-3z" fill="#93C5FD"/>
+                        <path d="M10 29c2-1 4-1 6 0s4 1 6 0 3-1 4.5-.3" fill="none" stroke="#93C5FD" stroke-width="1.4" stroke-linecap="round"/>
                     </svg>
                     <div class="brand-copy">
                         <div class="brand-title">轮渡码头</div>
@@ -150,7 +154,7 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
                     router
                     class="menu"
                     background-color="transparent"
-                    text-color="#dbe4f0"
+                    text-color="#DBE4F0"
                     active-text-color="#ffffff"
                     @select="drawerOpen = false"
                 >
@@ -268,8 +272,8 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
 }
 
 .brand-mark {
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
     flex: 0 0 auto;
 }
 
@@ -289,17 +293,10 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
 }
 
 .brand-role {
-    display: inline-flex;
-    align-items: center;
-    min-height: 20px;
-    padding: 2px 8px;
-    border: 1px solid rgba(125, 211, 252, 0.24);
-    border-radius: 999px;
-    background: rgba(125, 211, 252, 0.14);
-    color: #E0F2FE;
+    color: rgba(255, 255, 255, 0.68);
     font-size: 11px;
-    font-weight: 600;
-    line-height: 1.2;
+    font-weight: 500;
+    line-height: 1.3;
 }
 
 .menu {
@@ -319,7 +316,7 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
     margin: 2px 10px;
     padding: 0 12px;
     border-radius: 8px;
-    color: rgba(255, 255, 255, 0.78);
+    color: #DBE4F0;
     transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 
@@ -334,11 +331,10 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
 }
 
 .menu :deep(.el-menu-item.is-active) {
-    background-color: rgba(125, 211, 252, 0.18);
-    background-image: linear-gradient(90deg, rgba(125, 211, 252, 0.22), rgba(125, 211, 252, 0.08));
+    background-color: rgba(255, 255, 255, 0.12);
     color: #FFFFFF;
     font-weight: 700;
-    box-shadow: inset 3px 0 0 #7DD3FC;
+    box-shadow: inset 3px 0 0 #93C5FD;
 }
 
 .header {
@@ -384,19 +380,15 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
     display: inline-flex;
     align-items: center;
     flex-shrink: 0;
-    min-height: 24px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: var(--ferry-primary-soft);
-    color: var(--ferry-primary);
-    font-size: 12px;
-    font-weight: 700;
+    color: var(--ferry-text-muted);
+    font-size: 13px;
+    font-weight: 500;
     line-height: 1.2;
 }
 
 .crumb-divider {
     flex-shrink: 0;
-    color: #A5B7C3;
+    color: #94A3B8;
     font-size: 12px;
 }
 
@@ -414,27 +406,26 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 10px 4px 4px;
-    border: 1px solid #D5E6EF;
-    border-radius: 999px;
-    background: #F1F8FB;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
     cursor: pointer;
     color: var(--ferry-text-primary);
     white-space: nowrap;
-    transition: background-color 0.18s ease, border-color 0.18s ease;
+    transition: background-color 0.18s ease;
 }
 
 .user:hover {
-    border-color: #9EC8DA;
-    background: var(--ferry-primary-soft);
+    background: #F1F5F9;
 }
 
 .user-avatar {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     flex-shrink: 0;
     border-radius: 50%;
     background: var(--ferry-primary);
@@ -442,7 +433,6 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
     font-size: 13px;
     font-weight: 700;
     line-height: 1;
-    box-shadow: 0 2px 6px rgba(var(--ferry-primary-rgb), 0.22);
 }
 
 .user-name {
@@ -454,12 +444,12 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
 }
 
 .user-role-tag {
-    height: 22px;
-    padding: 0 8px;
-    border-color: #C7E1EC;
-    border-radius: 999px;
-    background-color: var(--ferry-primary-soft);
-    color: var(--ferry-primary);
+    height: 20px;
+    padding: 0 6px;
+    border-color: transparent;
+    border-radius: 4px;
+    background-color: #F1F5F9;
+    color: #475569;
     font-weight: 600;
 }
 
@@ -490,12 +480,7 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
 
     .user {
         gap: 6px;
-        padding: 3px 7px 3px 3px;
-    }
-
-    .user-avatar {
-        width: 28px;
-        height: 28px;
+        padding: 4px 6px;
     }
 
     .user-name {
