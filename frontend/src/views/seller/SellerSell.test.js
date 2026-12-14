@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage, ElSelect } from 'element-plus'
+import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // 代售页只在切班次时拉座位；用可控 Promise 卡住请求，复现「座位还没回来」的窗口
@@ -22,7 +23,7 @@ const S1 = { id: 1, routeName: '广州—海口', shipName: '椰香公主号', d
 const S2 = { id: 2, routeName: '广州—海口', shipName: '椰香公主号', departTime: '2099-01-02 08:00', price: '120.00' }
 
 function mountPage() {
-    return mount(SellerSell, { global: { plugins: [ElementPlus] } })
+    return mount(SellerSell, { global: { plugins: [ElementPlus, createPinia()] } })
 }
 
 // el-select 选值时先同步 v-model 再抛 change，和真实交互一致

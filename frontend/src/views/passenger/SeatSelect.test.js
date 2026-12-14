@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
+import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // SeatSelect 在 onMounted 里同时拉班次详情与座位；用可控 Promise 卡住座位请求，
@@ -36,7 +37,7 @@ const SEATS = [
 ]
 
 function mountPage() {
-    return mount(SeatSelect, { global: { plugins: [ElementPlus] } })
+    return mount(SeatSelect, { global: { plugins: [ElementPlus, createPinia()] } })
 }
 
 beforeEach(() => {
