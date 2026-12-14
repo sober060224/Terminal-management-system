@@ -99,14 +99,14 @@ public class SecurityConfig {
             if (user instanceof LoginUser loginUser && loginUser.getStatus() != null) {
                 UserStatus status = loginUser.getStatus();
                 String message = switch (status) {
-                    case DISABLED -> "账号已被禁用";
-                    case PENDING -> "账号待审核，暂不可登录";
-                    case REJECTED -> "账号审核未通过，无法登录";
-                    case ACTIVE -> "账号当前不可登录";
+                    case DISABLED -> UserStatus.MSG_DISABLED;
+                    case PENDING -> UserStatus.MSG_PENDING;
+                    case REJECTED -> UserStatus.MSG_REJECTED;
+                    case ACTIVE -> UserStatus.MSG_ACTIVE_UNAVAILABLE;
                 };
                 throw new DisabledException(message);
             }
-            throw new DisabledException("账号已被禁用");
+            throw new DisabledException(UserStatus.MSG_DISABLED);
         }
         if (!user.isCredentialsNonExpired()) {
             throw new CredentialsExpiredException("密码已过期");
