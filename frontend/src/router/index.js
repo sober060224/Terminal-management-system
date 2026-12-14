@@ -88,6 +88,31 @@ const routes = [
                 component: () => import('../views/admin/AdminReports.vue'),
                 meta: { roles: ['ADMIN'], title: '统计报表' }
             },
+            // 售票端业务在管理员布局下的对应入口，避免点菜单切到售票员布局
+            {
+                path: 'agent-orders',
+                name: 'admin-agent-orders',
+                component: () => import('../views/seller/SellerOrders.vue'),
+                meta: { roles: ['ADMIN'], title: '代售订单' }
+            },
+            {
+                path: 'check-in',
+                name: 'admin-check-in',
+                component: () => import('../views/seller/SellerCheckIn.vue'),
+                meta: { roles: ['ADMIN'], title: '检票核验' }
+            },
+            {
+                path: 'check-ins',
+                name: 'admin-check-ins',
+                component: () => import('../views/seller/SellerCheckInRecords.vue'),
+                meta: { roles: ['ADMIN'], title: '检票记录' }
+            },
+            {
+                path: 'performance',
+                name: 'admin-performance',
+                component: () => import('../views/seller/SellerPerformance.vue'),
+                meta: { roles: ['ADMIN'], title: '个人业绩' }
+            },
             {
                 path: 'orders/:id',
                 name: 'admin-order-detail',
