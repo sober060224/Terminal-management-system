@@ -178,3 +178,17 @@ describe('Blob 错误响应解析', () => {
         expect(err.status).toBe(400)
     })
 })
+
+describe('取消请求透传', () => {
+    it('ERR_CANCELED 原样拒绝，不改写为网络异常提示', async () => {
+        request.defaults.adapter = (config) => {
+            const err = new Error('canceled')
+            err.code = 'ERR_CANCELED'
+            err.config = config
+            return Promise.reject(err)
+        }
+        const err = await request.get('/schedules').catch((e) => e)
+        expect(err.code).toBe('ERR_CANCELED')
+        expect(err.message).toBe('canceled')
+    })
+})

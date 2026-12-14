@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminRouteApi } from '../../api'
 
@@ -58,8 +58,13 @@ const rules = {
 const drawerVisible = ref(false)
 const detail = ref(null)
 const detailLoading = ref(false)
+let listController = null
+let detailController = null
 
 async function load() {
+    listController?.abort()
+    const controller = new AbortController()
+    listController = controller
     loading.value = true
     try {
         const res = await adminRouteApi.list({
@@ -68,14 +73,19 @@ async function load() {
             name: filters.name.trim(),
             startPort: filters.startPort.trim(),
             endPort: filters.endPort.trim()
-        })
+        }, { signal: controller.signal })
+        if (listController !== controller) return
         const data = res.data || {}
         rows.value = data.items || []
         total.value = data.total || 0
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || listController !== controller) return
         ElMessage.error(e.message || '加载航线失败')
     } finally {
-        loading.value = false
+        if (listController === controller) {
+            listController = null
+            loading.value = false
+        }
     }
 }
 
@@ -182,24 +192,46 @@ async function remove(row) {
 }
 
 async function openSchedules(row) {
+    detailController?.abort()
+    const controller = new AbortController()
+    detailController = controller
     drawerVisible.value = true
     detailLoading.value = true
     detail.value = null
     try {
-        const res = await adminRouteApi.detail(row.id)
+        const res = await adminRouteApi.detail(row.id, { signal: controller.signal })
+        if (detailController !== controller) return
         detail.value = res.data || null
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || detailController !== controller) return
         ElMessage.error(e.message || '加载航线详情失败')
     } finally {
-        detailLoading.value = false
+        if (detailController === controller) {
+            detailController = null
+            detailLoading.value = false
+        }
     }
 }
+
+watch(drawerVisible, (open) => {
+    if (!open) {
+        detailController?.abort()
+        detailController = null
+        detailLoading.value = false
+    }
+})
 
 function statusType(status) {
     return { '正常': 'success', '停运': 'info' }[status] || ''
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+    listController?.abort()
+    listController = null
+    detailController?.abort()
+    detailController = null
+})
 </script>
 
 <template>

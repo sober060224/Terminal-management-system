@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { scheduleApi, orderApi } from '../../api'
@@ -32,19 +32,29 @@ const totalAmount = computed(() => {
     return (Number(schedule.value.price) * passengers.value.length).toFixed(2)
 })
 
+let loadController = null
+
 async function load() {
+    loadController?.abort()
+    const controller = new AbortController()
+    loadController = controller
     loading.value = true
     try {
         const [sRes, seatsRes] = await Promise.all([
-            scheduleApi.detail(scheduleId),
-            scheduleApi.seats(scheduleId)
+            scheduleApi.detail(scheduleId, { signal: controller.signal }),
+            scheduleApi.seats(scheduleId, { signal: controller.signal })
         ])
+        if (loadController !== controller) return
         schedule.value = sRes.data
         seats.value = (seatsRes.data && seatsRes.data.seats) || []
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || loadController !== controller) return
         ElMessage.error(e.message || '加载班次失败')
     } finally {
-        loading.value = false
+        if (loadController === controller) {
+            loadController = null
+            loading.value = false
+        }
     }
 }
 
@@ -133,6 +143,10 @@ async function submit() {
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+    loadController?.abort()
+    loadController = null
+})
 </script>
 
 <template>

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminScheduleApi, adminRouteApi, adminShipApi } from '../../api'
@@ -120,7 +120,13 @@ const batchPreview = computed(() => {
     }
 })
 
+let listController = null
+let optionsController = null
+
 async function load() {
+    listController?.abort()
+    const controller = new AbortController()
+    listController = controller
     loading.value = true
     try {
         const params = {
@@ -135,27 +141,41 @@ async function load() {
         }
         if (filters.status) params.status = filters.status
 
-        const res = await adminScheduleApi.list(params)
+        const res = await adminScheduleApi.list(params, { signal: controller.signal })
+        if (listController !== controller) return
         const data = res.data || {}
         rows.value = data.items || []
         total.value = data.total || 0
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || listController !== controller) return
         ElMessage.error(e.message || '加载班次失败')
     } finally {
-        loading.value = false
+        if (listController === controller) {
+            listController = null
+            loading.value = false
+        }
     }
 }
 
 async function loadOptions() {
+    optionsController?.abort()
+    const controller = new AbortController()
+    optionsController = controller
     try {
         const [r, s] = await Promise.all([
-            adminRouteApi.list({ page: 1, size: 100 }),
-            adminShipApi.list({ page: 1, size: 100 })
+            adminRouteApi.list({ page: 1, size: 100 }, { signal: controller.signal }),
+            adminShipApi.list({ page: 1, size: 100 }, { signal: controller.signal })
         ])
+        if (optionsController !== controller) return
         routeOptions.value = (r.data && r.data.items) || []
         shipOptions.value = (s.data && s.data.items) || []
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || optionsController !== controller) return
         ElMessage.error(e.message || '加载航线/船舶选项失败')
+    } finally {
+        if (optionsController === controller) {
+            optionsController = null
+        }
     }
 }
 
@@ -388,6 +408,12 @@ function statusType(status) {
 onMounted(() => {
     load()
     loadOptions()
+})
+onBeforeUnmount(() => {
+    listController?.abort()
+    listController = null
+    optionsController?.abort()
+    optionsController = null
 })
 </script>
 

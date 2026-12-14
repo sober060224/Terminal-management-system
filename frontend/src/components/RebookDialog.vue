@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { scheduleApi } from '../api'
 import SeatMap from './SeatMap.vue'
@@ -62,7 +62,18 @@ const originLabel = computed(() => {
     return props.origin.departTime ? String(props.origin.departTime) : String(props.origin.scheduleId ?? '')
 })
 
+let schedulesController = null
+let seatsController = null
+
+function abortPending() {
+    schedulesController?.abort()
+    schedulesController = null
+    seatsController?.abort()
+    seatsController = null
+}
+
 watch(visible, async (open) => {
+    abortPending()
     if (open) {
         targetSchedule.value = null
         picked.value = null
@@ -72,21 +83,47 @@ watch(visible, async (open) => {
 })
 
 async function loadSchedules() {
+    schedulesController?.abort()
+    const controller = new AbortController()
+    schedulesController = controller
     try {
-        const res = await scheduleApi.list()
+        const res = await scheduleApi.list({ signal: controller.signal })
+        if (schedulesController !== controller) return
         schedules.value = res.data || []
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || schedulesController !== controller) return
         schedules.value = []
         ElMessage.error(e.message || '加载班次失败')
+    } finally {
+        if (schedulesController === controller) {
+            schedulesController = null
+        }
     }
 }
 
 async function onPickSchedule(s) {
+    seatsController?.abort()
+    const controller = new AbortController()
+    seatsController = controller
     targetSchedule.value = s
     picked.value = null
-    const res = await scheduleApi.seats(s.id)
-    seats.value = (res.data && res.data.seats) || []
+    seats.value = []
+    try {
+        const res = await scheduleApi.seats(s.id, { signal: controller.signal })
+        if (seatsController !== controller) return
+        seats.value = (res.data && res.data.seats) || []
+    } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || seatsController !== controller) return
+        seats.value = []
+        ElMessage.error(e.message || '加载座位失败')
+    } finally {
+        if (seatsController === controller) {
+            seatsController = null
+        }
+    }
 }
+
+onBeforeUnmount(abortPending)
 
 async function confirm() {
     if (!targetSchedule.value) {
