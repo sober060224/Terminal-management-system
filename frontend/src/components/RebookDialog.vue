@@ -182,7 +182,7 @@ async function confirm() {
                 <el-select
                     v-model="targetSchedule"
                     placeholder="请选择目标班次"
-                    style="width: 100%"
+                    class="full-width"
                     :no-data-text="emptyText"
                     value-key="id"
                     :disabled="!candidates.length"

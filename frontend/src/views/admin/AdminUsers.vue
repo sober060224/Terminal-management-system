@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminUserApi } from '../../api'
 import { usePaging } from '../../composables/usePaging'
@@ -8,6 +8,7 @@ import { changesOwnRole } from './adminUserRules'
 import { formatDateTime } from '../../utils/format'
 
 const store = useUserStore()
+const formRef = ref(null)
 
 const filters = reactive({
     username: '',
@@ -103,6 +104,7 @@ function openCreate() {
         role: 'SELLER'
     })
     dialogVisible.value = true
+    nextTick(() => formRef.value?.clearValidate())
 }
 
 function openEdit(row) {
@@ -117,36 +119,41 @@ function openEdit(row) {
         role: row.role
     })
     dialogVisible.value = true
+    nextTick(() => formRef.value?.clearValidate())
 }
 
-function validateForm() {
-    if (!form.name || !form.name.trim()) {
-        ElMessage.warning('姓名不能为空')
-        return false
-    }
-    if (!/^1\d{10}$/.test(form.phone || '')) {
-        ElMessage.warning('手机号格式不正确')
-        return false
-    }
-    if (!(form.idCard || '').trim() || (form.idCard || '').trim().length !== 18) {
-        ElMessage.warning('身份证号必须为18位')
-        return false
-    }
-    if (dialogMode.value === 'create') {
-        if (!form.username || form.username.length < 4 || form.username.length > 20) {
-            ElMessage.warning('用户名长度为4-20字符')
-            return false
-        }
-        if (!form.password || form.password.length < 6 || form.password.length > 50) {
-            ElMessage.warning('密码长度为6-50字符')
-            return false
-        }
-    }
-    return true
+function validateIdCardLength(_rule, value, callback) {
+    const text = (value || '').trim()
+    if (!text) return callback(new Error('请输入身份证号'))
+    if (text.length !== 18) return callback(new Error('身份证号必须为18位'))
+    callback()
 }
+
+const formRules = computed(() => ({
+    username: dialogMode.value === 'create'
+        ? [
+            { required: true, whitespace: true, message: '请输入用户名', trigger: 'blur' },
+            { min: 4, max: 20, message: '用户名长度为4-20字符', trigger: 'blur' }
+        ]
+        : [],
+    password: dialogMode.value === 'create'
+        ? [
+            { required: true, message: '请输入初始密码', trigger: 'blur' },
+            { min: 6, max: 50, message: '密码长度为6-50字符', trigger: 'blur' }
+        ]
+        : [],
+    name: [{ required: true, whitespace: true, message: '姓名不能为空', trigger: 'blur' }],
+    phone: [
+        { required: true, message: '请输入手机号', trigger: 'blur' },
+        { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
+    ],
+    idCard: [{ required: true, validator: validateIdCardLength, trigger: 'blur' }],
+    role: [{ required: true, message: '请选择角色', trigger: 'change' }]
+}))
 
 async function save() {
-    if (!validateForm()) return
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
     const isCreate = dialogMode.value === 'create'
     saving.value = true
     try {
@@ -282,30 +289,31 @@ onMounted(loadPage)
         </div>
 
         <div class="card">
-            <el-table v-loading="loading" :data="items" border empty-text="暂无用户">
-                <el-table-column prop="id" label="ID" width="70" />
-                <el-table-column prop="username" label="用户名" min-width="130" />
-                <el-table-column prop="name" label="姓名" min-width="110" />
-                <el-table-column prop="role" label="角色" width="100">
+            <el-table v-loading="loading" :data="items" border size="small" empty-text="暂无用户">
+                <el-table-column prop="id" label="ID" width="56" />
+                <el-table-column prop="username" label="用户名" min-width="96" show-overflow-tooltip />
+                <el-table-column prop="name" label="姓名" min-width="76" show-overflow-tooltip />
+                <el-table-column prop="role" label="角色" width="76">
                     <template #default="{ row }">{{ roleLabel(row.role) }}</template>
                 </el-table-column>
-                <el-table-column prop="phone" label="手机号" width="125" />
-                <el-table-column prop="idCard" label="身份证号" min-width="180" />
-                <el-table-column prop="status" label="状态" width="90">
+                <el-table-column prop="phone" label="手机号" width="108" />
+                <el-table-column prop="idCard" label="身份证号" min-width="150" show-overflow-tooltip />
+                <el-table-column prop="status" label="状态" width="68">
                     <template #default="{ row }">
                         <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'danger'" size="small">
                             {{ statusLabel(row.status) }}
                         </el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column prop="createTime" label="创建时间" width="170">
+                <el-table-column prop="createTime" label="创建时间" width="148">
                     <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
                 </el-table-column>
-                <el-table-column label="操作" width="250" fixed="right">
+                <el-table-column label="操作" width="178" fixed="right">
                     <template #default="{ row }">
-                        <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-                        <el-button link type="warning" @click="openPassword(row)">重置密码</el-button>
+                        <el-button size="small" link type="primary" @click="openEdit(row)">编辑</el-button>
+                        <el-button size="small" link type="warning" @click="openPassword(row)">重置密码</el-button>
                         <el-button
+                            size="small"
                             link
                             :type="row.status === 'ACTIVE' ? 'danger' : 'success'"
                             :loading="actingId === row.id"
@@ -334,24 +342,24 @@ onMounted(loadPage)
             width="560px"
             :close-on-click-modal="false"
         >
-            <el-form :model="form" label-width="90px">
-                <el-form-item label="用户名" required>
+            <el-form ref="formRef" :model="form" :rules="formRules" label-width="90px">
+                <el-form-item label="用户名" prop="username">
                     <el-input v-model="form.username" :disabled="dialogMode === 'edit'" maxlength="20" />
                 </el-form-item>
-                <el-form-item v-if="dialogMode === 'create'" label="初始密码" required>
+                <el-form-item v-if="dialogMode === 'create'" label="初始密码" prop="password">
                     <el-input v-model="form.password" type="password" show-password maxlength="50" />
                 </el-form-item>
-                <el-form-item label="姓名" required>
+                <el-form-item label="姓名" prop="name">
                     <el-input v-model="form.name" maxlength="50" />
                 </el-form-item>
-                <el-form-item label="手机号" required>
+                <el-form-item label="手机号" prop="phone">
                     <el-input v-model="form.phone" maxlength="11" />
                 </el-form-item>
-                <el-form-item label="身份证号" required>
+                <el-form-item label="身份证号" prop="idCard">
                     <el-input v-model="form.idCard" maxlength="18" />
                 </el-form-item>
-                <el-form-item label="角色" required>
-                    <el-select v-model="form.role" style="width: 100%">
+                <el-form-item label="角色" prop="role">
+                    <el-select v-model="form.role" class="full-width">
                         <el-option
                             v-for="r in dialogMode === 'create' ? createRoles : editRoles"
                             :key="r.value"

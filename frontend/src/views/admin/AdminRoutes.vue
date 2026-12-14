@@ -278,23 +278,23 @@ onBeforeUnmount(() => {
                 <el-button type="primary" @click="openCreate">新增航线</el-button>
             </div>
 
-            <el-table v-loading="loading" :data="rows" border empty-text="暂无航线">
-                <el-table-column prop="id" label="ID" width="70" />
-                <el-table-column prop="routeName" label="航线名称" min-width="140" />
-                <el-table-column prop="startPort" label="出发港" width="120" />
-                <el-table-column prop="endPort" label="到达港" width="120" />
-                <el-table-column prop="durationMin" label="航程（分钟）" width="110" />
-                <el-table-column label="描述" min-width="160">
+            <el-table v-loading="loading" :data="rows" border size="small" empty-text="暂无航线">
+                <el-table-column prop="id" label="ID" width="58" />
+                <el-table-column prop="routeName" label="航线名称" min-width="120" show-overflow-tooltip />
+                <el-table-column prop="startPort" label="出发港" width="98" show-overflow-tooltip />
+                <el-table-column prop="endPort" label="到达港" width="98" show-overflow-tooltip />
+                <el-table-column prop="durationMin" label="航程（分钟）" width="96" />
+                <el-table-column label="描述" min-width="140" show-overflow-tooltip>
                     <template #default="{ row }">
                         <span class="muted">{{ row.description || '—' }}</span>
                     </template>
                 </el-table-column>
-                <el-table-column label="状态" width="90">
+                <el-table-column label="状态" width="78">
                     <template #default="{ row }">
                         <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="操作" width="220" fixed="right">
+                <el-table-column label="操作" width="178" fixed="right">
                     <template #default="{ row }">
                         <el-button size="small" link type="primary" @click="openEdit(row)">编辑</el-button>
                         <el-button size="small" link @click="openSchedules(row)">查看班次</el-button>

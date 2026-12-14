@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminScheduleApi, adminRouteApi, adminShipApi } from '../../api'
@@ -45,6 +45,8 @@ const filters = reactive({
 
 // 新增 / 编辑班次
 // 票价默认留空：0 元票不再合法（任务书约束「票价大于 0」），让它必须由人填
+const formRef = ref(null)
+const batchFormRef = ref(null)
 const dialogVisible = ref(false)
 const dialogMode = ref('create')
 const submitting = ref(false)
@@ -67,6 +69,34 @@ const batchForm = reactive({
     departTime: '08:00:00',
     price: null
 })
+
+function validatePositivePrice(_rule, value, callback) {
+    if (value === null || value === undefined || value === '') return callback(new Error('请填写票价'))
+    if (!Number.isFinite(Number(value)) || Number(value) <= 0) return callback(new Error('票价必须大于 0'))
+    callback()
+}
+
+function validateBatchDateRange(_rule, value, callback) {
+    if (!Array.isArray(value) || value.length !== 2 || !value[0] || !value[1]) {
+        return callback(new Error('请选择日期区间'))
+    }
+    callback()
+}
+
+const formRules = {
+    routeId: [{ required: true, message: '请选择航线', trigger: 'change' }],
+    shipId: [{ required: true, message: '请选择船舶', trigger: 'change' }],
+    departTime: [{ required: true, message: '请选择发船时间', trigger: 'change' }],
+    price: [{ required: true, validator: validatePositivePrice, trigger: ['blur', 'change'] }]
+}
+
+const batchRules = {
+    routeId: [{ required: true, message: '请选择航线', trigger: 'change' }],
+    shipId: [{ required: true, message: '请选择船舶', trigger: 'change' }],
+    dateRange: [{ required: true, validator: validateBatchDateRange, trigger: 'change' }],
+    departTime: [{ required: true, message: '请选择每日发船时刻', trigger: 'change' }],
+    price: [{ required: true, validator: validatePositivePrice, trigger: ['blur', 'change'] }]
+}
 
 // 发布/取消共用一个在途标志：连点不会重复发请求、不会弹两次报错
 const acting = ref(false)
@@ -211,6 +241,7 @@ function openCreate() {
         price: null
     })
     dialogVisible.value = true
+    nextTick(() => formRef.value?.clearValidate())
 }
 
 function openEdit(row) {
@@ -223,9 +254,12 @@ function openEdit(row) {
         price: row.price
     })
     dialogVisible.value = true
+    nextTick(() => formRef.value?.clearValidate())
 }
 
 async function submit() {
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
     // 不再传 ignorePast：实际已到发船时间的班次，前端也不能放行任何编辑
     const check = validateScheduleForm({
         routeId: form.routeId,
@@ -275,9 +309,12 @@ function openBatch() {
     })
     batchResult.value = null
     batchVisible.value = true
+    nextTick(() => batchFormRef.value?.clearValidate())
 }
 
 async function submitBatch() {
+    const valid = await batchFormRef.value?.validate().catch(() => false)
+    if (!valid) return
     const check = validateBatchForm({
         routeId: batchForm.routeId,
         shipId: batchForm.shipId,
@@ -482,35 +519,35 @@ onBeforeUnmount(() => {
                 </div>
             </div>
 
-            <el-table v-loading="loading" :data="rows" border empty-text="暂无班次">
-                <el-table-column prop="id" label="ID" width="70" />
-                <el-table-column label="航线" min-width="150">
+            <el-table v-loading="loading" :data="rows" border size="small" empty-text="暂无班次">
+                <el-table-column prop="id" label="ID" width="52" />
+                <el-table-column label="航线" min-width="116" show-overflow-tooltip>
                     <template #default="{ row }">
                         <div>{{ row.routeName }}</div>
                         <div class="muted">{{ row.startPort }} → {{ row.endPort }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column prop="shipName" label="船舶" width="110" />
-                <el-table-column prop="departTime" label="发船时间" width="165">
+                <el-table-column prop="shipName" label="船舶" width="78" show-overflow-tooltip />
+                <el-table-column prop="departTime" label="发船时间" width="144">
                     <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
                 </el-table-column>
-                <el-table-column label="到达时间" width="200">
+                <el-table-column label="到达时间" width="162">
                     <template #default="{ row }">
                         {{ arriveText(row) }}
                     </template>
                 </el-table-column>
-                <el-table-column prop="price" label="票价" width="90" />
-                <el-table-column label="已售/余票" width="110">
+                <el-table-column prop="price" label="票价" width="66" />
+                <el-table-column label="已售/余票" width="74">
                     <template #default="{ row }">
                         {{ row.soldSeats }} / {{ row.remainingSeats }}
                     </template>
                 </el-table-column>
-                <el-table-column label="状态" width="95">
+                <el-table-column label="状态" width="72">
                     <template #default="{ row }">
                         <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="操作" width="260" fixed="right">
+                <el-table-column label="操作" width="184" fixed="right">
                     <template #default="{ row }">
                         <el-button
                             v-if="row.status === '待发布'"
@@ -562,14 +599,14 @@ onBeforeUnmount(() => {
             width="560px"
             :close-on-click-modal="false"
         >
-            <el-form :model="form" label-width="100px">
-                <el-form-item label="航线" required>
+            <el-form ref="formRef" :model="form" :rules="formRules" label-width="100px">
+                <el-form-item label="航线" prop="routeId">
                     <el-select
                         v-model="form.routeId"
                         placeholder="请选择航线"
                         filterable
                         :disabled="dialogMode === 'edit'"
-                        style="width: 100%"
+                        class="full-width"
                     >
                         <el-option
                             v-for="r in routeOptions"
@@ -582,8 +619,8 @@ onBeforeUnmount(() => {
                         班次所属航线不可修改（§8.4.4 编辑接口只接受船舶、发船时间、票价）
                     </div>
                 </el-form-item>
-                <el-form-item label="船舶" required>
-                    <el-select v-model="form.shipId" placeholder="请选择船舶" filterable style="width: 100%">
+                <el-form-item label="船舶" prop="shipId">
+                    <el-select v-model="form.shipId" placeholder="请选择船舶" filterable class="full-width">
                         <el-option
                             v-for="s in shipOptions"
                             :key="s.id"
@@ -592,13 +629,13 @@ onBeforeUnmount(() => {
                         />
                     </el-select>
                 </el-form-item>
-                <el-form-item label="发船时间" required>
+                <el-form-item label="发船时间" prop="departTime">
                     <el-date-picker
                         v-model="form.departTime"
                         type="datetime"
                         value-format="YYYY-MM-DDTHH:mm:ss"
                         placeholder="选择发船时间"
-                        style="width: 100%"
+                        class="full-width"
                     />
                 </el-form-item>
                 <el-form-item label="预计到达">
@@ -611,7 +648,7 @@ onBeforeUnmount(() => {
                     </span>
                     <span v-else class="muted">选择航线和发船时间后自动计算</span>
                 </el-form-item>
-                <el-form-item label="票价" required>
+                <el-form-item label="票价" prop="price">
                     <el-input-number v-model="form.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" />
                     <span class="muted unit">元（不能为负）</span>
                 </el-form-item>
@@ -629,9 +666,9 @@ onBeforeUnmount(() => {
             width="640px"
             :close-on-click-modal="false"
         >
-            <el-form :model="batchForm" label-width="100px">
-                <el-form-item label="航线" required>
-                    <el-select v-model="batchForm.routeId" placeholder="请选择航线" filterable style="width: 100%">
+            <el-form ref="batchFormRef" :model="batchForm" :rules="batchRules" label-width="100px">
+                <el-form-item label="航线" prop="routeId">
+                    <el-select v-model="batchForm.routeId" placeholder="请选择航线" filterable class="full-width">
                         <el-option
                             v-for="r in routeOptions"
                             :key="r.id"
@@ -640,8 +677,8 @@ onBeforeUnmount(() => {
                         />
                     </el-select>
                 </el-form-item>
-                <el-form-item label="船舶" required>
-                    <el-select v-model="batchForm.shipId" placeholder="请选择船舶" filterable style="width: 100%">
+                <el-form-item label="船舶" prop="shipId">
+                    <el-select v-model="batchForm.shipId" placeholder="请选择船舶" filterable class="full-width">
                         <el-option
                             v-for="s in shipOptions"
                             :key="s.id"
@@ -650,7 +687,7 @@ onBeforeUnmount(() => {
                         />
                     </el-select>
                 </el-form-item>
-                <el-form-item label="日期区间" required>
+                <el-form-item label="日期区间" prop="dateRange">
                     <el-date-picker
                         v-model="batchForm.dateRange"
                         type="daterange"
@@ -658,22 +695,22 @@ onBeforeUnmount(() => {
                         range-separator="至"
                         start-placeholder="开始日期"
                         end-placeholder="结束日期"
-                        style="width: 100%"
+                        class="full-width"
                     />
                     <div class="muted arrive-tip">
                         两端都含，最多 62 天；{{ batchSpanText }}
                     </div>
                 </el-form-item>
-                <el-form-item label="每日发船时刻" required>
+                <el-form-item label="每日发船时刻" prop="departTime">
                     <el-time-picker
                         v-model="batchForm.departTime"
                         value-format="HH:mm:ss"
                         format="HH:mm:ss"
                         placeholder="选择每日发船时刻"
-                        style="width: 100%"
+                        class="full-width"
                     />
                 </el-form-item>
-                <el-form-item label="票价" required>
+                <el-form-item label="票价" prop="price">
                     <el-input-number v-model="batchForm.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" />
                     <span class="muted unit">元（不能为负）</span>
                 </el-form-item>

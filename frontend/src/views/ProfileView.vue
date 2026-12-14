@@ -11,6 +11,8 @@ const saving = ref(false)
 const changing = ref(false)
 
 const profile = computed(() => store.profile)
+const profileFormRef = ref(null)
+const passwordFormRef = ref(null)
 const form = reactive({
     name: '',
     phone: ''
@@ -36,15 +38,32 @@ async function loadProfile() {
     }
 }
 
+function validateConfirmNewPassword(_rule, value, callback) {
+    if (!value) return callback(new Error('请再次输入新密码'))
+    if (value !== passwordForm.newPassword) return callback(new Error('两次输入的新密码不一致'))
+    callback()
+}
+
+const profileRules = {
+    name: [{ required: true, whitespace: true, message: '姓名不能为空', trigger: 'blur' }],
+    phone: [
+        { required: true, message: '请输入手机号', trigger: 'blur' },
+        { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
+    ]
+}
+
+const passwordRules = {
+    oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
+    newPassword: [
+        { required: true, message: '请输入新密码', trigger: 'blur' },
+        { min: 6, max: 50, message: '新密码长度为6-50字符', trigger: 'blur' }
+    ],
+    confirmPassword: [{ required: true, validator: validateConfirmNewPassword, trigger: 'blur' }]
+}
+
 async function saveProfile() {
-    if (!form.name || !form.name.trim()) {
-        ElMessage.warning('姓名不能为空')
-        return
-    }
-    if (!/^1\d{10}$/.test(form.phone || '')) {
-        ElMessage.warning('手机号格式不正确')
-        return
-    }
+    const valid = await profileFormRef.value?.validate().catch(() => false)
+    if (!valid) return
     saving.value = true
     try {
         const res = await authApi.updateProfile({ name: form.name.trim(), phone: form.phone })
@@ -59,18 +78,8 @@ async function saveProfile() {
 }
 
 async function changePassword() {
-    if (!passwordForm.oldPassword || !passwordForm.newPassword) {
-        ElMessage.warning('请填写原密码和新密码')
-        return
-    }
-    if (passwordForm.newPassword.length < 6 || passwordForm.newPassword.length > 50) {
-        ElMessage.warning('新密码长度为6-50字符')
-        return
-    }
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-        ElMessage.warning('两次输入的新密码不一致')
-        return
-    }
+    const valid = await passwordFormRef.value?.validate().catch(() => false)
+    if (!valid) return
     changing.value = true
     try {
         await authApi.changePassword({
@@ -80,6 +89,7 @@ async function changePassword() {
         passwordForm.oldPassword = ''
         passwordForm.newPassword = ''
         passwordForm.confirmPassword = ''
+        passwordFormRef.value?.clearValidate()
         ElMessage.success('密码修改成功')
     } catch (e) {
         ElMessage.error(e.message || '密码修改失败')
@@ -115,11 +125,11 @@ onMounted(loadProfile)
                 <h2 class="page-title">修改资料</h2>
                 <span class="muted">用户名、角色和身份证号不可自行修改</span>
             </div>
-            <el-form :model="form" label-width="90px" class="profile-form">
-                <el-form-item label="姓名" required>
+            <el-form ref="profileFormRef" :model="form" :rules="profileRules" label-width="90px" class="profile-form">
+                <el-form-item label="姓名" prop="name">
                     <el-input v-model="form.name" maxlength="50" placeholder="请输入姓名" />
                 </el-form-item>
-                <el-form-item label="手机号" required>
+                <el-form-item label="手机号" prop="phone">
                     <el-input v-model="form.phone" maxlength="11" placeholder="请输入手机号" />
                 </el-form-item>
                 <el-form-item>
@@ -133,14 +143,14 @@ onMounted(loadProfile)
                 <h2 class="page-title">修改密码</h2>
                 <span class="muted">修改成功后旧密码失效，当前登录保持有效</span>
             </div>
-            <el-form :model="passwordForm" label-width="110px" class="profile-form">
-                <el-form-item label="原密码" required>
+            <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-width="110px" class="profile-form">
+                <el-form-item label="原密码" prop="oldPassword">
                     <el-input v-model="passwordForm.oldPassword" type="password" show-password />
                 </el-form-item>
-                <el-form-item label="新密码" required>
+                <el-form-item label="新密码" prop="newPassword">
                     <el-input v-model="passwordForm.newPassword" type="password" show-password maxlength="50" />
                 </el-form-item>
-                <el-form-item label="确认新密码" required>
+                <el-form-item label="确认新密码" prop="confirmPassword">
                     <el-input v-model="passwordForm.confirmPassword" type="password" show-password maxlength="50" />
                 </el-form-item>
                 <el-form-item>

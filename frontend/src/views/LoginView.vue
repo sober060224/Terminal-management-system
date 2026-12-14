@@ -9,17 +9,20 @@ const store = useUserStore()
 const route = useRoute()
 const router = useRouter()
 
+const formRef = ref(null)
 const form = reactive({ username: '', password: '', rememberMe: false })
+const rules = {
+    username: [{ required: true, whitespace: true, message: '请输入用户名', trigger: 'blur' }],
+    password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
+}
 const loading = ref(false)
 const errorText = ref('')
 
 async function submit() {
-    if (!form.username || !form.password) {
-        errorText.value = '请输入用户名和密码'
-        return
-    }
-    loading.value = true
     errorText.value = ''
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
+    loading.value = true
     try {
         await store.login({ username: form.username, password: form.password, rememberMe: form.rememberMe })
         ElMessage.success('登录成功')
@@ -40,11 +43,11 @@ async function submit() {
             <h2 class="auth-title">轮渡码头客运管理系统</h2>
             <p class="auth-sub">请选择账号登录</p>
 
-            <el-form label-position="top" @submit.prevent="submit">
-                <el-form-item label="用户名">
+            <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
+                <el-form-item label="用户名" prop="username">
                     <el-input v-model="form.username" placeholder="用户名（4-20 字符）" autocomplete="username" minlength="4" maxlength="20"/>
                 </el-form-item>
-                <el-form-item label="密码">
+                <el-form-item label="密码" prop="password">
                     <el-input
                         v-model="form.password"
                         type="password"
