@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore, ROLE_NAMES } from '../store/user'
 import { navigationFor } from '../navigation'
@@ -13,8 +13,37 @@ const store = useUserStore()
 const route = useRoute()
 const router = useRouter()
 
-// 菜单唯一来源是 navigation.js；模块二的航线/船舶/班次入口在那里追加，
-// 这里不恢复按角色写死的数组（PR #8 审阅 P2-7）。
+const mediaQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 768px)')
+    : null
+const isMobile = ref(Boolean(mediaQuery && mediaQuery.matches))
+const drawerOpen = ref(false)
+
+function onMediaChange(event) {
+    isMobile.value = event.matches
+    if (!event.matches) {
+        drawerOpen.value = false
+    }
+}
+
+onMounted(() => {
+    if (mediaQuery) {
+        isMobile.value = mediaQuery.matches
+        mediaQuery.addEventListener('change', onMediaChange)
+    }
+})
+
+onBeforeUnmount(() => {
+    if (mediaQuery) {
+        mediaQuery.removeEventListener('change', onMediaChange)
+    }
+})
+
+watch(() => route.path, () => {
+    drawerOpen.value = false
+})
+
+// 菜单唯一来源是 navigation.js；这里不恢复按角色写死的数组（PR #8 审阅 P2-7）。
 const menus = computed(() => navigationFor(props.role))
 
 const profilePath = computed(() => ({
@@ -43,7 +72,7 @@ const displayName = computed(() =>
 
 <template>
     <el-container class="layout" :class="'role-' + props.role.toLowerCase()">
-        <el-aside width="210px" class="aside">
+        <el-aside v-if="!isMobile" width="210px" class="aside">
             <div class="brand">
                 <div class="brand-title">轮渡码头</div>
                 <div class="brand-sub">{{ ROLE_NAMES[props.role] }}</div>
@@ -63,12 +92,56 @@ const displayName = computed(() =>
             </el-menu>
         </el-aside>
 
-        <el-container>
+        <el-drawer
+            v-if="isMobile"
+            v-model="drawerOpen"
+            direction="ltr"
+            size="220px"
+            :with-header="false"
+            class="nav-drawer no-print"
+            :class="'role-' + props.role.toLowerCase()"
+        >
+            <nav id="mobile-nav-drawer" aria-label="主导航" class="drawer-nav">
+                <div class="brand">
+                    <div class="brand-title">轮渡码头</div>
+                    <div class="brand-sub">{{ ROLE_NAMES[props.role] }}</div>
+                </div>
+                <el-menu
+                    :default-active="route.path"
+                    router
+                    class="menu"
+                    background-color="transparent"
+                    text-color="#dbe4f0"
+                    active-text-color="#ffffff"
+                    @select="drawerOpen = false"
+                >
+                    <el-menu-item v-for="m in menus" :key="m.path" :index="m.path">
+                        <el-icon><component :is="m.icon"/></el-icon>
+                        <span>{{ m.title }}</span>
+                    </el-menu-item>
+                </el-menu>
+            </nav>
+        </el-drawer>
+
+        <el-container class="main-shell">
             <el-header class="header">
-                <div class="crumb">{{ route.meta.title || '首页' }}</div>
+                <div class="header-left">
+                    <button
+                        v-if="isMobile"
+                        type="button"
+                        class="menu-toggle no-print"
+                        :aria-label="drawerOpen ? '关闭导航菜单' : '打开导航菜单'"
+                        :aria-expanded="String(drawerOpen)"
+                        aria-controls="mobile-nav-drawer"
+                        @click="drawerOpen = !drawerOpen"
+                    >
+                        <el-icon><Menu/></el-icon>
+                    </button>
+                    <div class="crumb">{{ route.meta.title || '首页' }}</div>
+                </div>
                 <el-dropdown @command="handleCommand">
                     <span class="user">
-                        {{ displayName }}
+                        <span class="user-name">{{ displayName }}</span>
                         <el-tag size="small" type="info">{{ ROLE_NAMES[store.role] }}</el-tag>
                         <el-icon><ArrowDown/></el-icon>
                     </span>
@@ -93,17 +166,39 @@ const displayName = computed(() =>
     height: 100vh;
 }
 
+.main-shell {
+    min-width: 0;
+}
+
 .aside {
-    background: #1f2d3d;
+    background: var(--ferry-aside-admin);
     color: #fff;
 }
 
 .role-passenger .aside {
-    background: #17516b;
+    background: var(--ferry-aside-passenger);
 }
 
 .role-seller .aside {
-    background: #2b3a4a;
+    background: var(--ferry-aside-seller);
+}
+
+.drawer-nav {
+    min-height: 100%;
+    color: #fff;
+    background: var(--ferry-aside-admin);
+}
+
+:global(.nav-drawer .el-drawer__body) {
+    padding: 0;
+}
+
+:global(.nav-drawer.role-passenger .drawer-nav) {
+    background: var(--ferry-aside-passenger);
+}
+
+:global(.nav-drawer.role-seller .drawer-nav) {
+    background: var(--ferry-aside-seller);
 }
 
 .brand {
@@ -129,25 +224,73 @@ const displayName = computed(() =>
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #fff;
-    border-bottom: 1px solid #e6e8eb;
+    gap: 10px;
+    background: var(--ferry-bg-surface);
+    border-bottom: 1px solid var(--ferry-border);
+}
+
+.header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--ferry-border-light);
+    border-radius: var(--ferry-radius-sm);
+    background: var(--ferry-bg-surface);
+    color: var(--ferry-text-primary);
+    cursor: pointer;
+    flex-shrink: 0;
 }
 
 .crumb {
     font-size: 15px;
     font-weight: 500;
-    color: #303133;
+    color: var(--ferry-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .user {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     cursor: pointer;
-    color: #303133;
+    color: var(--ferry-text-primary);
+    white-space: nowrap;
+}
+
+.user-name {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .main {
-    background: #f5f7fa;
+    background: var(--ferry-bg-page);
+    min-width: 0;
+}
+
+@media (max-width: 768px) {
+    .header {
+        padding: 0 12px;
+    }
+
+    .main {
+        padding: 12px;
+    }
+
+    .user-name {
+        max-width: 76px;
+    }
 }
 </style>

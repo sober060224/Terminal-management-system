@@ -1,5 +1,5 @@
 import { ROLE_NAMES } from '../store/user'
-import { formatTicketDateTime } from './ticketDisplay'
+import { formatMoney as formatCurrency } from './format'
 
 export const MAX_REPORT_DAYS = 366
 
@@ -107,10 +107,7 @@ export function buildExportFilename(type, range, today = new Date()) {
 }
 
 export function formatMoney(value) {
-    const number = Number(value)
-    if (isEmptyValue(value) || !Number.isFinite(number)) return '0.00 元'
-    const normalized = Math.abs(number) < 0.005 ? 0 : number
-    return normalized < 0 ? `-${Math.abs(normalized).toFixed(2)} 元` : `${normalized.toFixed(2)} 元`
+    return formatCurrency(value, '0.00 元')
 }
 
 export function formatPercent(value) {
@@ -299,5 +296,3 @@ export function triggerCsvDownload(blob, filename) {
     anchor.remove()
     window.URL.revokeObjectURL(url)
 }
-
-export { formatTicketDateTime }

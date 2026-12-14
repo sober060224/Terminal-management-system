@@ -1,3 +1,26 @@
+:root {
+    --ferry-bg-page: #f5f7fa;
+    --ferry-bg-surface: #ffffff;
+    --ferry-border: #e6e8eb;
+    --ferry-border-light: #dcdfe6;
+    --ferry-text-primary: #303133;
+    --ferry-text-regular: #606266;
+    --ferry-text-muted: #909399;
+    --ferry-brand-primary: #409eff;
+    --ferry-aside-admin: #1f2d3d;
+    --ferry-aside-seller: #2b3a4a;
+    --ferry-aside-passenger: #17516b;
+    --ferry-danger: #c45656;
+    --ferry-danger-bg: #fef0f0;
+    --ferry-warning: #e6a23c;
+    --ferry-radius-sm: 6px;
+    --ferry-radius-md: 8px;
+    --ferry-radius-lg: 10px;
+    --ferry-space-sm: 10px;
+    --ferry-space-md: 14px;
+    --ferry-space-lg: 16px;
+}
+
 * {
     box-sizing: border-box;
 }
@@ -13,24 +36,51 @@ body,
 body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-    background: #f5f7fa;
-    color: #303133;
+    background: var(--ferry-bg-page);
+    color: var(--ferry-text-primary);
+}
+
+/* 键盘焦点轮廓统一提示 */
+:is(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--ferry-brand-primary);
+    outline-offset: 2px;
+}
+
+/* 表格、描述列表与指标卡数值等宽对齐 */
+.el-table .cell,
+.el-descriptions__content,
+.el-statistic__number,
+.kpi-card strong,
+.revenue-summary strong,
+.amount,
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+.el-table .cell .el-button.is-link + .el-button.is-link {
+    margin-left: 8px;
+}
+
+.full-width {
+    width: 100%;
 }
 
 /* 登录 / 注册这类独立页面：满屏居中，不套主布局 */
 .auth-page {
     min-height: 100vh;
+    padding: 12px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(135deg, #1f2d3d 0%, #3b5875 100%);
+    background: linear-gradient(135deg, var(--ferry-aside-admin) 0%, #3b5875 100%);
 }
 
 .auth-card {
     width: 380px;
+    max-width: calc(100vw - 24px);
     padding: 28px 30px 22px;
-    background: #fff;
-    border-radius: 10px;
+    background: var(--ferry-bg-surface);
+    border-radius: var(--ferry-radius-lg);
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
 }
 
@@ -43,7 +93,7 @@ body {
 
 .auth-sub {
     font-size: 12px;
-    color: #909399;
+    color: var(--ferry-text-muted);
     text-align: center;
     margin: 0 0 20px;
 }
@@ -51,12 +101,12 @@ body {
 .auth-foot {
     margin-top: 6px;
     font-size: 13px;
-    color: #606266;
+    color: var(--ferry-text-regular);
     text-align: center;
 }
 
 .auth-foot a {
-    color: #409eff;
+    color: var(--ferry-brand-primary);
     text-decoration: none;
 }
 
@@ -64,27 +114,37 @@ body {
 .page-title {
     font-size: 17px;
     font-weight: 600;
-    margin: 0 0 14px;
+    margin: 0 0 var(--ferry-space-md);
 }
 
 .card {
-    background: #fff;
-    border-radius: 8px;
-    padding: 16px;
+    background: var(--ferry-bg-surface);
+    border-radius: var(--ferry-radius-md);
+    padding: var(--ferry-space-lg);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
 }
 
 .toolbar {
     display: flex;
-    gap: 10px;
+    gap: var(--ferry-space-sm);
     align-items: center;
     flex-wrap: wrap;
-    margin-bottom: 14px;
+    margin-bottom: var(--ferry-space-md);
 }
 
 .muted {
-    color: #909399;
+    color: var(--ferry-text-muted);
     font-size: 13px;
+}
+
+@media (max-width: 768px) {
+    .card {
+        padding: 12px;
+    }
+
+    .el-dialog {
+        max-width: calc(100vw - 24px);
+    }
 }
 
 @media print {
@@ -107,7 +167,7 @@ body {
 
     .card {
         box-shadow: none;
-        border: 1px solid #dcdfe6;
+        border: 1px solid var(--ferry-border-light);
     }
 
     .kpi-card {

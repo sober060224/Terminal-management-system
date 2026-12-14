@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { authApi } from '../api'
 
 const router = useRouter()
+const formRef = ref(null)
 const form = reactive({
     username: '',
     password: '',
@@ -16,13 +17,42 @@ const form = reactive({
 const loading = ref(false)
 const errorText = ref('')
 
+function validateConfirmPassword(_rule, value, callback) {
+    if (!value) return callback(new Error('请再次输入密码'))
+    if (value !== form.password) return callback(new Error('两次输入的密码不一致'))
+    callback()
+}
+
+function validateIdCardLength(_rule, value, callback) {
+    const text = (value || '').trim()
+    if (!text) return callback(new Error('请输入身份证号'))
+    if (text.length !== 18) return callback(new Error('身份证号必须为18位'))
+    callback()
+}
+
+const rules = {
+    username: [
+        { required: true, whitespace: true, message: '请输入用户名', trigger: 'blur' },
+        { min: 4, max: 20, message: '用户名长度为4-20字符', trigger: 'blur' }
+    ],
+    password: [
+        { required: true, message: '请输入密码', trigger: 'blur' },
+        { min: 6, max: 50, message: '密码长度为6-50字符', trigger: 'blur' }
+    ],
+    confirmPassword: [{ required: true, validator: validateConfirmPassword, trigger: 'blur' }],
+    name: [{ required: true, whitespace: true, message: '请输入姓名', trigger: 'blur' }],
+    phone: [
+        { required: true, message: '请输入手机号', trigger: 'blur' },
+        { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
+    ],
+    idCard: [{ required: true, validator: validateIdCardLength, trigger: 'blur' }]
+}
+
 async function submit() {
-    if (form.password !== form.confirmPassword) {
-        errorText.value = '两次输入的密码不一致'
-        return
-    }
-    loading.value = true
     errorText.value = ''
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
+    loading.value = true
     try {
         await authApi.register({
             username: form.username,
@@ -47,23 +77,23 @@ async function submit() {
             <h2 class="auth-title">注册乘客账号</h2>
             <p class="auth-sub">注册后默认以乘客身份登录</p>
 
-            <el-form label-position="top" @submit.prevent="submit">
-                <el-form-item label="用户名" required>
+            <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
+                <el-form-item label="用户名" prop="username">
                     <el-input v-model="form.username" placeholder="4-20 字符，用于登录" minlength="4" maxlength="20"/>
                 </el-form-item>
-                <el-form-item label="密码" required>
+                <el-form-item label="密码" prop="password">
                     <el-input v-model="form.password" type="password" show-password/>
                 </el-form-item>
-                <el-form-item label="确认密码" required>
+                <el-form-item label="确认密码" prop="confirmPassword">
                     <el-input v-model="form.confirmPassword" type="password" show-password/>
                 </el-form-item>
-                <el-form-item label="姓名" required>
+                <el-form-item label="姓名" prop="name">
                     <el-input v-model="form.name" placeholder="真实姓名"/>
                 </el-form-item>
-                <el-form-item label="手机号" required>
+                <el-form-item label="手机号" prop="phone">
                     <el-input v-model="form.phone" placeholder="11 位手机号"/>
                 </el-form-item>
-                <el-form-item label="身份证号" required>
+                <el-form-item label="身份证号" prop="idCard">
                     <el-input v-model="form.idCard" placeholder="18 位身份证"/>
                 </el-form-item>
                 <el-alert v-if="errorText" :title="errorText" type="error" :closable="false" show-icon/>

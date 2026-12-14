@@ -1,3 +1,5 @@
+import { formatDateTime } from '../../utils/format'
+
 export const SUCCESS_HINT_DURATION_MS = 2000
 
 export const INPUT_MODES = Object.freeze({
@@ -72,12 +74,6 @@ export function pickDefaultScheduleId(schedules, preferredId = null) {
     const departed = schedules.find(item => item && item.status === '已发船')
     if (departed) return departed.id
     return schedules[0].id
-}
-
-export function formatDateTime(value) {
-    if (!value || typeof value !== 'string') return '—'
-    const text = value.trim().replace('T', ' ')
-    return text || '—'
 }
 
 export function formatScheduleLabel(schedule) {

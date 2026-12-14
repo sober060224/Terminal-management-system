@@ -1,11 +1,13 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
     addPreset,
     deletePreset,
     DEFAULT_PRESETS,
+    PHONE_PATTERN,
     filterPresets,
+    isValidIdCard,
     loadPresets,
     resetPresets,
     updatePreset,
@@ -22,7 +24,29 @@ const NOT_PERSISTED = '仅暂存在当前页面，刷新后会丢失'
 const formVisible = ref(false)
 const formMode = ref('add')
 const formId = ref('')
+const formRef = ref(null)
 const form = ref({ name: '', idCard: '', phone: '' })
+const formRules = {
+    name: [{ required: true, whitespace: true, message: '姓名不能为空', trigger: 'blur' }],
+    idCard: [{
+        required: true,
+        validator: (_rule, value, callback) => (
+            isValidIdCard(value)
+                ? callback()
+                : callback(new Error('身份证号格式不正确，请核对前 17 位与校验位'))
+        ),
+        trigger: 'blur'
+    }],
+    phone: [{
+        required: true,
+        validator: (_rule, value, callback) => (
+            PHONE_PATTERN.test((value || '').trim())
+                ? callback()
+                : callback(new Error('手机号格式不正确，应为 11 位，1 开头且第二位为 3 至 9'))
+        ),
+        trigger: 'blur'
+    }]
+}
 
 const filtered = computed(() => filterPresets(keyword.value, presets.value))
 
@@ -42,9 +66,12 @@ function openForm(mode, row) {
         form.value = { name: '', idCard: '', phone: '' }
     }
     formVisible.value = true
+    nextTick(() => formRef.value?.clearValidate())
 }
 
-function saveForm() {
+async function saveForm() {
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
     const existing = presets.value.filter(p => p.id !== formId.value)
     const result = validatePreset(form.value, existing)
     if (result.error) {
@@ -148,18 +175,18 @@ async function restoreDefaults() {
             width="460px"
             :close-on-click-modal="false"
         >
-            <el-form label-width="90px">
-                <el-form-item label="姓名">
+            <el-form ref="formRef" :model="form" :rules="formRules" label-width="90px">
+                <el-form-item label="姓名" prop="name">
                     <el-input v-model="form.name" placeholder="乘船人姓名" maxlength="20" />
                 </el-form-item>
-                <el-form-item label="身份证号">
+                <el-form-item label="身份证号" prop="idCard">
                     <el-input
                         v-model="form.idCard"
                         placeholder="18 位身份证号"
                         maxlength="18"
                     />
                 </el-form-item>
-                <el-form-item label="手机号">
+                <el-form-item label="手机号" prop="phone">
                     <el-input v-model="form.phone" placeholder="11 位手机号" maxlength="11" />
                 </el-form-item>
             </el-form>
