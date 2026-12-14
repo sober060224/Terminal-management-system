@@ -1,4 +1,5 @@
 import mainSrc from './main.js?raw'
+import layoutShellSrc from './layouts/LayoutShell.vue?raw'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NAVIGATION } from './navigation'
 import request from './api/request'
@@ -11,7 +12,7 @@ import {
 } from './api'
 
 describe('AUD-A3-001 图标白名单注册', () => {
-    it('main.js 仅显式导入并注册 navigation.js 与 LayoutShell.vue 使用的 14 个图标', () => {
+    it('main.js 仅显式导入并注册 navigation.js 与 LayoutShell.vue 使用的 15 个图标', () => {
         expect(mainSrc).not.toMatch(/import\s+\*\s+as\s+\w+\s+from\s+['"]@element-plus\/icons-vue['"]/)
 
         const importMatch = mainSrc.match(/import\s*\{([^}]+)\}\s*from\s*['"]@element-plus\/icons-vue['"]/)
@@ -22,12 +23,16 @@ describe('AUD-A3-001 图标白名单注册', () => {
         expect(regMatch).not.toBeNull()
         const registered = regMatch[1].split(',').map(s => s.trim()).filter(Boolean).sort()
 
+        const shellIcons = [...layoutShellSrc.matchAll(/<el-icon[^>]*>\s*<([A-Z][A-Za-z0-9]*)\s*\/?>/g)]
+            .map(match => match[1])
+        expect(shellIcons.length).toBeGreaterThanOrEqual(2)
+
         const expected = [...new Set([
             ...Object.values(NAVIGATION).flat().map(item => item.icon),
-            'ArrowDown'
+            ...shellIcons
         ])].sort()
 
-        expect(expected).toHaveLength(14)
+        expect(expected).toHaveLength(15)
         expect(imported).toEqual(expected)
         expect(registered).toEqual(expected)
     })

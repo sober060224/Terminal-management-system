@@ -3,11 +3,11 @@ import { computed } from 'vue'
 import {
     QR_MATRIX_SIZE,
     buildTicketQrPayload,
-    formatTicketDateTime,
     generateQrMatrix,
     isScheduleCancelledRefund,
     ticketDisplayStatus
 } from '../utils/ticketDisplay'
+import { formatDateTime } from '../utils/format'
 
 const props = defineProps({
     modelValue: { type: Boolean, default: false },
@@ -76,7 +76,7 @@ const refundDescription = computed(() =>
                 <el-descriptions-item label="航线">{{ ticket.routeName || order?.routeName || '—' }}</el-descriptions-item>
                 <el-descriptions-item label="船舶">{{ ticket.shipName || order?.shipName || '—' }}</el-descriptions-item>
                 <el-descriptions-item label="发船时间">
-                    {{ formatTicketDateTime(ticket.departTime || order?.departTime) }}
+                    {{ formatDateTime(ticket.departTime || order?.departTime) }}
                 </el-descriptions-item>
                 <el-descriptions-item label="座位号">{{ ticket.seatNo || '—' }}</el-descriptions-item>
                 <el-descriptions-item label="乘船人">{{ ticket.passengerName || '—' }}</el-descriptions-item>

@@ -81,12 +81,6 @@ export function isScheduleCancelledRefund(ticket) {
     return Boolean(ticket && ticket.status === '已退票' && ticket.refundReason === CANCEL_REFUND_REASON)
 }
 
-export function formatTicketDateTime(value) {
-    if (typeof value !== 'string') return '—'
-    const text = value.trim().replace('T', ' ')
-    return text || '—'
-}
-
 export function buildTicketQrPayload(ticket, order = null) {
     return `FERRY|T:${ticket?.id ?? ''}|O:${ticket?.orderId ?? order?.id ?? ''}`
         + `|S:${ticket?.scheduleId ?? order?.scheduleId ?? ''}|SEAT:${ticket?.seatNo ?? ''}`

@@ -3,7 +3,6 @@ import {
     CANCEL_REFUND_REASON,
     QR_MATRIX_SIZE,
     buildTicketQrPayload,
-    formatTicketDateTime,
     generateQrMatrix,
     isScheduleCancelledRefund,
     isTicketDeparted,
@@ -75,12 +74,6 @@ describe('ticketDisplay', () => {
             status: '已退票', refundReason: '误购'
         })).toBe(false)
         expect(isScheduleCancelledRefund({ status: '已支付' })).toBe(false)
-    })
-
-    it('时间只做字符串展示，不随浏览器时区偏移', () => {
-        expect(formatTicketDateTime('2026-03-04T05:06:07')).toBe('2026-03-04 05:06:07')
-        expect(formatTicketDateTime('  ')).toBe('—')
-        expect(formatTicketDateTime(null)).toBe('—')
     })
 
     it('电子票负载包含票号、订单号、班次与座位号', () => {

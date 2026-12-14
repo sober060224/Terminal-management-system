@@ -4,7 +4,6 @@ import {
     buildCheckInPayload,
     buildRecordQueryParams,
     classifySubmitResult,
-    formatDateTime,
     formatScheduleLabel,
     formatSeller,
     hasVisibleElementOverlay,
@@ -79,10 +78,7 @@ describe('checkInRules 参数与格式化', () => {
         expect(pickDefaultScheduleId([])).toBeNull()
     })
 
-    it('时间只做字符串替换，检票员与班次标签按约定回退', () => {
-        expect(formatDateTime('2026-12-12T08:30:00')).toBe('2026-12-12 08:30:00')
-        expect(formatDateTime('  ')).toBe('—')
-        expect(formatDateTime(123)).toBe('—')
+    it('检票员与班次标签按约定回退并复用时间格式', () => {
         expect(formatSeller({ name: '王检票', status: 'DISABLED' })).toBe('王检票（已停用）')
         expect(formatSeller({ username: 'seller01', status: 'ACTIVE' })).toBe('seller01')
         expect(formatSeller(null)).toBe('—')

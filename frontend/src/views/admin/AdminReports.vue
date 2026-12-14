@@ -19,12 +19,12 @@ import {
     formatPercent,
     formatRoleLabel,
     formatSellerLabel,
-    formatTicketDateTime,
     hasNonEmptyChartData,
     isLowOccupancyRow,
     triggerCsvDownload,
     validateDateRange
 } from '../../utils/reportRules'
+import { formatDateTime } from '../../utils/format'
 
 const initialRange = buildPresetRange('30d')
 const dateRange = ref([...initialRange])
@@ -582,39 +582,39 @@ onBeforeUnmount(() => {
                 empty-text="暂无班次明细"
                 class="schedule-table"
             >
-                <el-table-column prop="routeName" label="航线" min-width="140" />
-                <el-table-column prop="shipName" label="船舶" min-width="110" />
-                <el-table-column prop="shipType" label="船型" min-width="100" />
-                <el-table-column label="发船时间" min-width="150">
-                    <template #default="{ row }">{{ formatTicketDateTime(row.departTime) }}</template>
+                <el-table-column prop="routeName" label="航线" min-width="100" show-overflow-tooltip />
+                <el-table-column prop="shipName" label="船舶" min-width="76" show-overflow-tooltip />
+                <el-table-column prop="shipType" label="船型" min-width="62" show-overflow-tooltip />
+                <el-table-column label="发船时间" min-width="126" show-overflow-tooltip>
+                    <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
                 </el-table-column>
-                <el-table-column label="状态" min-width="90">
+                <el-table-column label="状态" min-width="68">
                     <template #default="{ row }">
-                        <el-tag :type="scheduleStatusTagType(row.status)">{{ row.status || '未知' }}</el-tag>
+                        <el-tag size="small" :type="scheduleStatusTagType(row.status)">{{ row.status || '未知' }}</el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="总座位" min-width="85">
+                <el-table-column label="总座位" min-width="60">
                     <template #default="{ row }">{{ formatCount(row.totalSeats) }}</template>
                 </el-table-column>
-                <el-table-column label="有效票数" min-width="90">
+                <el-table-column label="有效票数" min-width="68">
                     <template #default="{ row }">{{ formatCount(row.validTickets) }}</template>
                 </el-table-column>
-                <el-table-column label="历史开票" min-width="90">
+                <el-table-column label="历史开票" min-width="68">
                     <template #default="{ row }">{{ formatCount(row.issuedTickets) }}</template>
                 </el-table-column>
-                <el-table-column label="退票数" min-width="80">
+                <el-table-column label="退票数" min-width="58">
                     <template #default="{ row }">{{ formatCount(row.refundedTickets) }}</template>
                 </el-table-column>
-                <el-table-column label="订单净收入" min-width="120">
+                <el-table-column label="订单净收入" min-width="86">
                     <template #default="{ row }">{{ formatMoney(row.orderNetRevenue) }}</template>
                 </el-table-column>
-                <el-table-column label="上座率" min-width="100">
+                <el-table-column label="上座率" min-width="66">
                     <template #default="{ row }">{{ formatPercent(row.occupancyRate) }}</template>
                 </el-table-column>
-                <el-table-column label="预警" min-width="120">
+                <el-table-column label="预警" min-width="104">
                     <template #default="{ row }">
-                        <el-tag v-if="isLowOccupancyRow(row)" type="danger">低上座率预警</el-tag>
-                        <el-tag v-else type="success">正常</el-tag>
+                        <el-tag v-if="isLowOccupancyRow(row)" size="small" type="danger">低上座率预警</el-tag>
+                        <el-tag v-else size="small" type="success">正常</el-tag>
                     </template>
                 </el-table-column>
             </el-table>
@@ -657,19 +657,19 @@ onBeforeUnmount(() => {
                 empty-text="暂无班次上座率"
                 class="occupancy-table"
             >
-                <el-table-column prop="routeName" label="航线" min-width="140" />
-                <el-table-column prop="shipName" label="船舶" min-width="110" />
-                <el-table-column prop="shipType" label="船型" min-width="100" />
-                <el-table-column label="发船时间" min-width="150">
-                    <template #default="{ row }">{{ formatTicketDateTime(row.departTime) }}</template>
+                <el-table-column prop="routeName" label="航线" min-width="115" show-overflow-tooltip />
+                <el-table-column prop="shipName" label="船舶" min-width="90" show-overflow-tooltip />
+                <el-table-column prop="shipType" label="船型" min-width="76" show-overflow-tooltip />
+                <el-table-column label="发船时间" min-width="135">
+                    <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
                 </el-table-column>
-                <el-table-column label="总座位" min-width="85">
+                <el-table-column label="总座位" min-width="68">
                     <template #default="{ row }">{{ formatCount(row.totalSeats) }}</template>
                 </el-table-column>
-                <el-table-column label="有效票数" min-width="90">
+                <el-table-column label="有效票数" min-width="74">
                     <template #default="{ row }">{{ formatCount(row.validTickets) }}</template>
                 </el-table-column>
-                <el-table-column label="上座率" min-width="220">
+                <el-table-column label="上座率" min-width="136">
                     <template #default="{ row }">
                         <div class="occupancy-progress">
                             <el-progress
@@ -681,10 +681,10 @@ onBeforeUnmount(() => {
                         </div>
                     </template>
                 </el-table-column>
-                <el-table-column label="预警状态" min-width="120">
+                <el-table-column label="预警状态" min-width="104">
                     <template #default="{ row }">
-                        <el-tag v-if="isLowOccupancyRow(row)" type="danger">低上座率预警</el-tag>
-                        <el-tag v-else type="success">正常</el-tag>
+                        <el-tag v-if="isLowOccupancyRow(row)" size="small" type="danger">低上座率预警</el-tag>
+                        <el-tag v-else size="small" type="success">正常</el-tag>
                     </template>
                 </el-table-column>
             </el-table>
@@ -704,20 +704,20 @@ onBeforeUnmount(() => {
                 <div>
                     <h4>航线上座率</h4>
                     <el-table :data="occupancy?.byRoute || []" border size="small" empty-text="暂无航线数据">
-                        <el-table-column prop="routeName" label="航线" min-width="140" />
-                        <el-table-column label="班次数" min-width="80">
+                        <el-table-column prop="routeName" label="航线" min-width="110" show-overflow-tooltip />
+                        <el-table-column label="班次数" min-width="62">
                             <template #default="{ row }">{{ formatCount(row.scheduleCount) }}</template>
                         </el-table-column>
-                        <el-table-column label="总座位" min-width="85">
+                        <el-table-column label="总座位" min-width="62">
                             <template #default="{ row }">{{ formatCount(row.totalSeats) }}</template>
                         </el-table-column>
-                        <el-table-column label="有效票数" min-width="90">
+                        <el-table-column label="有效票数" min-width="70">
                             <template #default="{ row }">{{ formatCount(row.validTickets) }}</template>
                         </el-table-column>
-                        <el-table-column label="平均上座率" min-width="105">
+                        <el-table-column label="平均上座率" min-width="80">
                             <template #default="{ row }">{{ formatPercent(row.averageOccupancyRate) }}</template>
                         </el-table-column>
-                        <el-table-column label="低上座率班次" min-width="115">
+                        <el-table-column label="低上座率班次" min-width="90">
                             <template #default="{ row }">{{ formatCount(row.lowOccupancyCount) }}</template>
                         </el-table-column>
                     </el-table>
@@ -730,22 +730,22 @@ onBeforeUnmount(() => {
                         height="250px"
                     />
                     <el-table :data="occupancy?.byTimeSlot || []" border size="small" empty-text="暂无时段数据">
-                        <el-table-column label="时段" min-width="120">
+                        <el-table-column label="时段" min-width="102" show-overflow-tooltip>
                             <template #default="{ row }">{{ row.label }} {{ row.timeRange }}</template>
                         </el-table-column>
-                        <el-table-column label="班次数" min-width="80">
+                        <el-table-column label="班次数" min-width="60">
                             <template #default="{ row }">{{ formatCount(row.scheduleCount) }}</template>
                         </el-table-column>
-                        <el-table-column label="总座位" min-width="85">
+                        <el-table-column label="总座位" min-width="60">
                             <template #default="{ row }">{{ formatCount(row.totalSeats) }}</template>
                         </el-table-column>
-                        <el-table-column label="有效票数" min-width="90">
+                        <el-table-column label="有效票数" min-width="68">
                             <template #default="{ row }">{{ formatCount(row.validTickets) }}</template>
                         </el-table-column>
-                        <el-table-column label="平均上座率" min-width="105">
+                        <el-table-column label="平均上座率" min-width="78">
                             <template #default="{ row }">{{ formatPercent(row.averageOccupancyRate) }}</template>
                         </el-table-column>
-                        <el-table-column label="低上座率班次" min-width="115">
+                        <el-table-column label="低上座率班次" min-width="86">
                             <template #default="{ row }">{{ formatCount(row.lowOccupancyCount) }}</template>
                         </el-table-column>
                     </el-table>
@@ -1017,6 +1017,12 @@ onBeforeUnmount(() => {
 :deep(.low-occupancy-row td.el-table__cell) {
     background: #fef0f0 !important;
     color: #c45656;
+}
+
+@media (max-width: 1320px) {
+    .split-grid:not(.revenue-share-grid) {
+        grid-template-columns: 1fr;
+    }
 }
 
 @media (max-width: 1280px) {

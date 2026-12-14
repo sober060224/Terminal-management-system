@@ -10,6 +10,7 @@ import {
     orderStatusTagType,
     ticketDisplayStatus
 } from '../utils/ticketDisplay'
+import { formatDateTime, formatMoney } from '../utils/format'
 
 // 三端通用订单列表：乘客、售票员、管理员只是在传进来的 api 上不同，
 // 列表/支付/取消/退票/改签的交互完全一致，抽出来避免三份重复实现。
@@ -237,27 +238,31 @@ onMounted(() => load(searchParams.value))
             <div class="order-head">
                 <span class="oid">订单 #{{ o.id }}</span>
                 <el-tag :type="orderStatusTagType(o.status)">{{ o.status }}</el-tag>
-                <span class="amount">实收 {{ o.totalAmount }} 元</span>
-                <span class="time">{{ o.createTime }}</span>
+                <span class="amount">实收 {{ formatMoney(o.totalAmount) }}</span>
+                <span class="time">{{ formatDateTime(o.createTime) }}</span>
                 <el-button size="small" link type="primary" @click="openDetail(o)">详情</el-button>
             </div>
 
             <el-table :data="o.tickets" size="small" border>
-                <el-table-column prop="id" label="票号" width="80" />
-                <el-table-column prop="seatNo" label="座位号" width="90" />
-                <el-table-column prop="passengerName" label="乘船人" width="100" />
-                <el-table-column prop="idCard" label="身份证号" width="180" />
-                <el-table-column prop="phone" label="手机号" width="130" />
-                <el-table-column prop="price" label="票价" width="80" />
-                <el-table-column prop="departTime" label="发船时间" width="150" />
-                <el-table-column prop="status" label="票状态" width="90">
+                <el-table-column prop="id" label="票号" width="60" />
+                <el-table-column prop="seatNo" label="座位号" width="68" />
+                <el-table-column prop="passengerName" label="乘船人" width="78" show-overflow-tooltip />
+                <el-table-column prop="idCard" label="身份证号" min-width="150" show-overflow-tooltip />
+                <el-table-column prop="phone" label="手机号" width="108" />
+                <el-table-column prop="price" label="票价" width="82">
+                    <template #default="{ row }">{{ formatMoney(row.price) }}</template>
+                </el-table-column>
+                <el-table-column prop="departTime" label="发船时间" min-width="142">
+                    <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
+                </el-table-column>
+                <el-table-column prop="status" label="票状态" width="78">
                     <template #default="{ row }">
                         <el-tag size="small" :type="ticketDisplayStatus(row).type">
                             {{ ticketDisplayStatus(row).label }}
                         </el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="操作" min-width="200">
+                <el-table-column label="操作" min-width="152">
                     <template #default="{ row }">
                         <template v-if="row.status === '已支付' && !isDeparted(row)">
                             <el-button
@@ -302,10 +307,10 @@ onMounted(() => load(searchParams.value))
 
         <el-dialog v-model="refundVisible" title="退票" width="440px" :close-on-click-modal="false">
             <div v-if="refundTicket" class="refund-tip">
-                确认退掉 {{ refundTicket.passengerName }} 的这张 {{ refundTicket.price }} 元船票？可退金额以提交结果为准。
+                确认退掉 {{ refundTicket.passengerName }} 的这张 {{ formatMoney(refundTicket.price) }} 船票？可退金额以提交结果为准。
                 <br />距发船超过 2 小时全额退，不足或等于 2 小时扣 20% 手续费，发船后不能退票。
             </div>
-            <el-select v-model="refundReason" placeholder="请选择退票原因" style="width: 100%">
+            <el-select v-model="refundReason" placeholder="请选择退票原因" class="full-width">
                 <el-option v-for="r in REFUND_REASONS" :key="r" :label="r" :value="r" />
             </el-select>
             <template #footer>
