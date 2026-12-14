@@ -85,6 +85,8 @@ cd frontend
 npm run build
 ```
 
+> **顺序**：构建产物要进 `target\classes\static` 才会被 `run.cmd` 托管（`-cp target/classes`）。`start.cmd` 每次启动都会镜像一次，按上文手动编译时则在 `npm run build` **之后**再执行一次 `.\mvnw.cmd -B compile`，否则 8089 上仍是上一次的旧页面。
+
 ## 测试与验收
 
 离线单元测试（无需启动 MySQL 或后端）：

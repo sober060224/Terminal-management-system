@@ -28,6 +28,8 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
      */
     @Query("select count(t) > 0 from Ticket t where t.idCard = :idCard and t.scheduleId = :scheduleId "
             + "and t.id <> :excludeTicketId and t.status in ('已支付', '已检票', '已完成')")
+    // 这条 JPQL 与 OrderService.ACTIVE_TICKET_STATUSES 是同一口径的两份写法，改一处必须改另一处
+    // （verify-P0 的 P0-02 残留：同一不变量写两遍，本轮只加提示不改结构）。
     boolean existsActiveTicket(@Param("idCard") String idCard, @Param("scheduleId") Long scheduleId,
                                @Param("excludeTicketId") Long excludeTicketId);
 
