@@ -3,16 +3,47 @@ import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import 'element-plus/dist/index.css'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
+import {
+    ArrowDown,
+    Avatar,
+    Calendar,
+    CircleCheck,
+    CirclePlus,
+    DataAnalysis,
+    Document,
+    Guide,
+    List,
+    Ship,
+    Tickets,
+    TrendCharts,
+    UserFilled,
+    Van
+} from '@element-plus/icons-vue'
 import App from './App.vue'
 import router from './router'
 import './styles/main.css'
 
 const app = createApp(App)
 
-// 图标全量注册：菜单里用 <component :is="'Tickets'"/> 这种字符串形式，
-// 不注册的话 Element Plus 只认组件引用，动态字符串会渲染成空白。
-for (const [name, comp] of Object.entries(ElementPlusIconsVue)) {
+// 图标按实测白名单注册（navigation.js 的 13 个菜单图标 + LayoutShell.vue 的 ArrowDown），
+// 保留动态字符串 <component :is="m.icon"/> 渲染能力，避免把未使用的图标打进入口包。
+const REGISTERED_ICONS = {
+    ArrowDown,
+    Avatar,
+    Calendar,
+    CircleCheck,
+    CirclePlus,
+    DataAnalysis,
+    Document,
+    Guide,
+    List,
+    Ship,
+    Tickets,
+    TrendCharts,
+    UserFilled,
+    Van
+}
+for (const [name, comp] of Object.entries(REGISTERED_ICONS)) {
     app.component(name, comp)
 }
 

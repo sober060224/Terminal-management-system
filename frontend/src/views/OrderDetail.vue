@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { orderApi } from '../api'
@@ -15,15 +15,25 @@ const loading = ref(false)
 const qrVisible = ref(false)
 const qrTicket = ref(null)
 
+let detailController = null
+
 async function load() {
+    detailController?.abort()
+    const controller = new AbortController()
+    detailController = controller
     loading.value = true
     try {
-        const res = await orderApi.detail(route.params.id)
+        const res = await orderApi.detail(route.params.id, { signal: controller.signal })
+        if (detailController !== controller) return
         order.value = res.data
     } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || detailController !== controller) return
         ElMessage.error(e.message || '加载订单失败')
     } finally {
-        loading.value = false
+        if (detailController === controller) {
+            detailController = null
+            loading.value = false
+        }
     }
 }
 
@@ -33,6 +43,10 @@ function openQr(ticket) {
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+    detailController?.abort()
+    detailController = null
+})
 </script>
 
 <template>

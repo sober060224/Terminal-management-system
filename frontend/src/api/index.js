@@ -20,15 +20,15 @@ export const adminUserApi = {
 }
 
 export const scheduleApi = {
-    list: () => request.get('/schedules'),
-    detail: (id) => request.get(`/schedules/${id}`),
-    seats: (id) => request.get(`/schedules/${id}/seats`)
+    list: ({ signal } = {}) => request.get('/schedules', { signal }),
+    detail: (id, { signal } = {}) => request.get(`/schedules/${id}`, { signal }),
+    seats: (id, { signal } = {}) => request.get(`/schedules/${id}/seats`, { signal })
 }
 
 export const orderApi = {
     // 分页 + 状态筛选都走 query，后端 PageView 返回 { total, page, size, items }
     mine: (params) => request.get('/orders/mine', { params }),
-    detail: (id) => request.get(`/orders/${id}`),
+    detail: (id, { signal } = {}) => request.get(`/orders/${id}`, { signal }),
     create: (data) => request.post('/orders', data),
     pay: (id) => request.post(`/orders/${id}/pay`),
     cancel: (id) => request.post(`/orders/${id}/cancel`)
@@ -42,15 +42,15 @@ export const ticketApi = {
 // 模块二：航线 / 船舶 / 班次管理（docs/api.md §8.2–§8.4）
 // 列表接口统一是 PageResult：res.data.items / total / page / size（page 从 1 开始，size 默认 10）。
 export const adminRouteApi = {
-    list: (params) => request.get('/admin/routes', { params }),
-    detail: (id) => request.get(`/admin/routes/${id}`),
+    list: (params, { signal } = {}) => request.get('/admin/routes', { params, signal }),
+    detail: (id, { signal } = {}) => request.get(`/admin/routes/${id}`, { signal }),
     create: (data) => request.post('/admin/routes', data),
     update: (id, data) => request.put(`/admin/routes/${id}`, data),
     remove: (id) => request.delete(`/admin/routes/${id}`)
 }
 
 export const adminShipApi = {
-    list: (params) => request.get('/admin/ships', { params }),
+    list: (params, { signal } = {}) => request.get('/admin/ships', { params, signal }),
     detail: (id) => request.get(`/admin/ships/${id}`),
     create: (data) => request.post('/admin/ships', data),
     update: (id, data) => request.put(`/admin/ships/${id}`, data),
@@ -58,7 +58,7 @@ export const adminShipApi = {
 }
 
 export const adminScheduleApi = {
-    list: (params) => request.get('/admin/schedules', { params }),
+    list: (params, { signal } = {}) => request.get('/admin/schedules', { params, signal }),
     detail: (id) => request.get(`/admin/schedules/${id}`),
     create: (data) => request.post('/admin/schedules', data),
     update: (id, data) => request.put(`/admin/schedules/${id}`, data),
