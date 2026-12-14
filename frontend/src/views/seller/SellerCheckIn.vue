@@ -53,6 +53,7 @@ const selectedSchedule = computed(() => {
 
 // 管理端没有代售开票页，提示里别提 F2，免得按下去没反应
 const showSellShortcut = computed(() => canGoSell(route.path))
+
 const inputPlaceholder = computed(() => (
     mode.value === INPUT_MODES.ORDER ? '请输入订单号' : '请输入票号'
 ))
