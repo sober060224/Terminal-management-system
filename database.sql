@@ -22,7 +22,6 @@ CREATE TABLE user (
     status ENUM('PENDING', 'ACTIVE', 'REJECTED', 'DISABLED') NOT NULL DEFAULT 'ACTIVE',
     auth_version BIGINT NOT NULL DEFAULT 0 COMMENT '认证快照版本',
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_username (username),
     INDEX idx_id_card (id_card)
 ) ENGINE=InnoDB COMMENT='用户表';
 

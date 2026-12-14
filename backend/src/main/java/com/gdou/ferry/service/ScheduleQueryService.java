@@ -16,8 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 班次查询：售票中班次列表、班次座位实时状态。
@@ -48,10 +52,10 @@ public class ScheduleQueryService {
         LocalDateTime now = LocalDateTime.now(clock);
         // 已发船但状态还停在「售票中」的班次不该出现在列表里（班次状态流转属模块四，
         // 这里只在读侧按发船时间过滤，下单入口还有一道同样的校验）
-        return scheduleRepository.findByStatusOrderByDepartTimeAsc("售票中").stream()
+        List<Schedule> onSale = scheduleRepository.findByStatusOrderByDepartTimeAsc("售票中").stream()
                 .filter(schedule -> schedule.getDepartTime().isAfter(now))
-                .map(this::scheduleView)
                 .toList();
+        return scheduleViews(onSale, now);
     }
 
     /**
@@ -61,7 +65,7 @@ public class ScheduleQueryService {
     public Map<String, Object> detail(Long scheduleId) {
         Schedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new BizException("班次不存在", HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND));
-        return scheduleView(schedule);
+        return scheduleViews(List.of(schedule), LocalDateTime.now(clock)).get(0);
     }
 
     /**
@@ -87,28 +91,50 @@ public class ScheduleQueryService {
         return result;
     }
 
-    private Map<String, Object> scheduleView(Schedule schedule) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", schedule.getId());
-        m.put("routeId", schedule.getRouteId());
-        m.put("shipId", schedule.getShipId());
-        m.put("departTime", schedule.getDepartTime());
-        m.put("arriveTime", schedule.getArriveTime());
-        m.put("price", schedule.getPrice());
-        m.put("totalSeats", schedule.getTotalSeats());
-        Route route = routeRepository.findById(schedule.getRouteId()).orElse(null);
-        Ship ship = shipRepository.findById(schedule.getShipId()).orElse(null);
-        m.put("routeName", route == null ? null : route.getRouteName());
-        m.put("startPort", route == null ? null : route.getStartPort());
-        m.put("endPort", route == null ? null : route.getEndPort());
-        m.put("shipName", ship == null ? null : ship.getShipName());
-        // 余票按座位表实时统计：座位表是占用状态的唯一事实来源（ADR-0003），
-        // 不读 schedule.sold_seats，避免该冗余列与座位表脱节后算错。
-        // 已售 + 未过期的锁定都算占用，与 v_schedule_remaining 同口径；
-        // 只减「已售」会让界面显示还有票、下单却一直 409（M-10）
-        long taken = seatRepository.countUnavailable(schedule.getId(), LocalDateTime.now(clock));
-        m.put("remainingSeats", schedule.getTotalSeats() - taken);
-        return m;
+    private List<Map<String, Object>> scheduleViews(List<Schedule> schedules, LocalDateTime now) {
+        if (schedules.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> routeIds = new LinkedHashSet<>();
+        Set<Long> shipIds = new LinkedHashSet<>();
+        Set<Long> scheduleIds = new LinkedHashSet<>();
+        for (Schedule schedule : schedules) {
+            routeIds.add(schedule.getRouteId());
+            shipIds.add(schedule.getShipId());
+            scheduleIds.add(schedule.getId());
+        }
+        Map<Long, Route> routesById = routeRepository.findAllById(routeIds).stream()
+                .collect(Collectors.toMap(Route::getId, Function.identity()));
+        Map<Long, Ship> shipsById = shipRepository.findAllById(shipIds).stream()
+                .collect(Collectors.toMap(Ship::getId, Function.identity()));
+        Map<Long, SeatRepository.SeatCountSummary> countsByScheduleId = seatRepository
+                .summarizeByScheduleIds(scheduleIds, now).stream()
+                .collect(Collectors.toMap(SeatRepository.SeatCountSummary::getScheduleId, Function.identity()));
+
+        return schedules.stream().map(schedule -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", schedule.getId());
+            m.put("routeId", schedule.getRouteId());
+            m.put("shipId", schedule.getShipId());
+            m.put("departTime", schedule.getDepartTime());
+            m.put("arriveTime", schedule.getArriveTime());
+            m.put("price", schedule.getPrice());
+            m.put("totalSeats", schedule.getTotalSeats());
+            Route route = routesById.get(schedule.getRouteId());
+            Ship ship = shipsById.get(schedule.getShipId());
+            m.put("routeName", route == null ? null : route.getRouteName());
+            m.put("startPort", route == null ? null : route.getStartPort());
+            m.put("endPort", route == null ? null : route.getEndPort());
+            m.put("shipName", ship == null ? null : ship.getShipName());
+            // 余票按座位表实时统计：座位表是占用状态的唯一事实来源（ADR-0003），
+            // 不读 schedule.sold_seats，避免该冗余列与座位表脱节后算错。
+            // 已售 + 未过期的锁定都算占用，与 v_schedule_remaining 同口径；
+            // 只减「已售」会让界面显示还有票、下单却一直 409（M-10）
+            SeatRepository.SeatCountSummary summary = countsByScheduleId.get(schedule.getId());
+            long taken = summary == null ? 0L : summary.getUnavailableCount();
+            m.put("remainingSeats", schedule.getTotalSeats() - taken);
+            return m;
+        }).toList();
     }
 
 }

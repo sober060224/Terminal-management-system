@@ -1,10 +1,11 @@
 package com.gdou.ferry.service;
 
 import com.gdou.ferry.dto.AdminViews;
+import com.gdou.ferry.entity.Route;
 import com.gdou.ferry.entity.Schedule;
 import com.gdou.ferry.entity.Seat;
+import com.gdou.ferry.entity.Ship;
 import com.gdou.ferry.repository.RouteRepository;
-import com.gdou.ferry.repository.ScheduleRepository;
 import com.gdou.ferry.repository.SeatRepository;
 import com.gdou.ferry.repository.ShipRepository;
 import org.springframework.stereotype.Component;
@@ -12,7 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 班次视图组装：把 {@link Schedule} 变成管理端要的行视图。
@@ -43,17 +49,7 @@ public class ScheduleViewAssembler {
      */
     @Transactional(readOnly = true)
     public AdminViews.AdminScheduleRowView toRow(Schedule schedule) {
-        var route = routeRepository.findById(schedule.getRouteId()).orElse(null);
-        var ship = shipRepository.findById(schedule.getShipId()).orElse(null);
-        return AdminViews.AdminScheduleRowView.of(
-                schedule,
-                route == null ? null : route.getRouteName(),
-                route == null ? null : route.getStartPort(),
-                route == null ? null : route.getEndPort(),
-                ship == null ? null : ship.getShipName(),
-                seatRepository.countByScheduleIdAndSeatStatus(schedule.getId(), "已售"),
-                seatRepository.countUnavailable(schedule.getId(), LocalDateTime.now(clock))
-        );
+        return toRows(List.of(schedule)).get(0);
     }
 
     /**
@@ -61,7 +57,42 @@ public class ScheduleViewAssembler {
      */
     @Transactional(readOnly = true)
     public List<AdminViews.AdminScheduleRowView> toRows(List<Schedule> schedules) {
-        return schedules.stream().map(this::toRow).toList();
+        if (schedules.isEmpty()) {
+            return List.of();
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        Set<Long> routeIds = new LinkedHashSet<>();
+        Set<Long> shipIds = new LinkedHashSet<>();
+        Set<Long> scheduleIds = new LinkedHashSet<>();
+        for (Schedule schedule : schedules) {
+            routeIds.add(schedule.getRouteId());
+            shipIds.add(schedule.getShipId());
+            scheduleIds.add(schedule.getId());
+        }
+        Map<Long, Route> routesById = routeRepository.findAllById(routeIds).stream()
+                .collect(Collectors.toMap(Route::getId, Function.identity()));
+        Map<Long, Ship> shipsById = shipRepository.findAllById(shipIds).stream()
+                .collect(Collectors.toMap(Ship::getId, Function.identity()));
+        Map<Long, SeatRepository.SeatCountSummary> countsByScheduleId = seatRepository
+                .summarizeByScheduleIds(scheduleIds, now).stream()
+                .collect(Collectors.toMap(SeatRepository.SeatCountSummary::getScheduleId, Function.identity()));
+
+        return schedules.stream().map(schedule -> {
+            Route route = routesById.get(schedule.getRouteId());
+            Ship ship = shipsById.get(schedule.getShipId());
+            SeatRepository.SeatCountSummary summary = countsByScheduleId.get(schedule.getId());
+            long sold = summary == null ? 0L : summary.getSoldCount();
+            long taken = summary == null ? 0L : summary.getUnavailableCount();
+            return AdminViews.AdminScheduleRowView.of(
+                    schedule,
+                    route == null ? null : route.getRouteName(),
+                    route == null ? null : route.getStartPort(),
+                    route == null ? null : route.getEndPort(),
+                    ship == null ? null : ship.getShipName(),
+                    sold,
+                    taken
+            );
+        }).toList();
     }
 
     /**

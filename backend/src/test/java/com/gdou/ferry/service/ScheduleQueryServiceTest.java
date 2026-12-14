@@ -24,16 +24,20 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link ScheduleQueryService} 离线单测（覆盖售票中列表过滤、详情与座位实时状态口径）。
+ * {@link ScheduleQueryService} 离线单测（覆盖售票中列表过滤、批量聚合、详情与座位实时状态口径）。
  */
 @ExtendWith(MockitoExtension.class)
 class ScheduleQueryServiceTest {
@@ -69,9 +73,10 @@ class ScheduleQueryServiceTest {
 
         when(scheduleRepository.findByStatusOrderByDepartTimeAsc("售票中"))
                 .thenReturn(List.of(departed, exactNow, upcoming));
-        when(routeRepository.findById(10L)).thenReturn(Optional.of(route));
-        when(shipRepository.findById(20L)).thenReturn(Optional.of(ship));
-        when(seatRepository.countUnavailable(3L, NOW)).thenReturn(27L);
+        when(routeRepository.findAllById(Set.of(10L))).thenReturn(List.of(route));
+        when(shipRepository.findAllById(Set.of(20L))).thenReturn(List.of(ship));
+        when(seatRepository.summarizeByScheduleIds(Set.of(3L), NOW))
+                .thenReturn(List.of(summary(3L, 20L, 27L)));
 
         List<Map<String, Object>> rows = service.listOnSale();
 
@@ -92,6 +97,31 @@ class ScheduleQueryServiceTest {
     }
 
     @Test
+    void listOnSale多班次共享航线船舶时各仓储仅批量查询一次且无占用班次满余票() {
+        Schedule first = schedule(3L, 10L, 20L, NOW.plusHours(2), NOW.plusHours(3), "68.50", 100);
+        Schedule second = schedule(4L, 10L, 20L, NOW.plusHours(4), NOW.plusHours(5), "78.00", 80);
+
+        when(scheduleRepository.findByStatusOrderByDepartTimeAsc("售票中"))
+                .thenReturn(List.of(first, second));
+        when(routeRepository.findAllById(Set.of(10L)))
+                .thenReturn(List.of(route(10L, "海安线", "徐闻港", "海口新海港")));
+        when(shipRepository.findAllById(Set.of(20L)))
+                .thenReturn(List.of(ship(20L, "紫荆二十二号")));
+        when(seatRepository.summarizeByScheduleIds(Set.of(3L, 4L), NOW))
+                .thenReturn(List.of(summary(3L, 12L, 15L)));
+
+        List<Map<String, Object>> rows = service.listOnSale();
+
+        assertEquals(2, rows.size());
+        assertEquals(85L, rows.get(0).get("remainingSeats"));
+        assertEquals(80L, rows.get(1).get("remainingSeats"));
+        verify(routeRepository, times(1)).findAllById(Set.of(10L));
+        verify(shipRepository, times(1)).findAllById(Set.of(20L));
+        verify(seatRepository, times(1)).summarizeByScheduleIds(Set.of(3L, 4L), NOW);
+        verifyNoMoreInteractions(routeRepository, shipRepository, seatRepository);
+    }
+
+    @Test
     void listOnSale无在售班次时返回空列表且不查关联仓储() {
         when(scheduleRepository.findByStatusOrderByDepartTimeAsc("售票中")).thenReturn(List.of());
 
@@ -105,9 +135,10 @@ class ScheduleQueryServiceTest {
     void listOnSale关联航线或船舶缺失时展示字段置空() {
         Schedule upcoming = schedule(4L, 99L, 88L, NOW.plusHours(1), NOW.plusHours(2), "40.00", 60);
         when(scheduleRepository.findByStatusOrderByDepartTimeAsc("售票中")).thenReturn(List.of(upcoming));
-        when(routeRepository.findById(99L)).thenReturn(Optional.empty());
-        when(shipRepository.findById(88L)).thenReturn(Optional.empty());
-        when(seatRepository.countUnavailable(4L, NOW)).thenReturn(10L);
+        when(routeRepository.findAllById(Set.of(99L))).thenReturn(List.of());
+        when(shipRepository.findAllById(Set.of(88L))).thenReturn(List.of());
+        when(seatRepository.summarizeByScheduleIds(Set.of(4L), NOW))
+                .thenReturn(List.of(summary(4L, 6L, 10L)));
 
         List<Map<String, Object>> rows = service.listOnSale();
 
@@ -124,9 +155,12 @@ class ScheduleQueryServiceTest {
     void detail返回班次视图并在缺失时抛404() {
         Schedule target = schedule(5L, 11L, 21L, NOW.plusHours(4), NOW.plusHours(5), "80.00", 120);
         when(scheduleRepository.findById(5L)).thenReturn(Optional.of(target));
-        when(routeRepository.findById(11L)).thenReturn(Optional.of(route(11L, "北海线", "北海港", "涠洲岛")));
-        when(shipRepository.findById(21L)).thenReturn(Optional.of(ship(21L, "北游25")));
-        when(seatRepository.countUnavailable(5L, NOW)).thenReturn(5L);
+        when(routeRepository.findAllById(Set.of(11L)))
+                .thenReturn(List.of(route(11L, "北海线", "北海港", "涠洲岛")));
+        when(shipRepository.findAllById(Set.of(21L)))
+                .thenReturn(List.of(ship(21L, "北游25")));
+        when(seatRepository.summarizeByScheduleIds(Set.of(5L), NOW))
+                .thenReturn(List.of(summary(5L, 3L, 5L)));
 
         Map<String, Object> view = service.detail(5L);
         assertEquals(5L, view.get("id"));
@@ -146,20 +180,20 @@ class ScheduleQueryServiceTest {
         Schedule target = schedule(6L, 11L, 21L, NOW.plusHours(2), NOW.plusHours(3), "60.00", 4);
         when(scheduleRepository.findById(6L)).thenReturn(Optional.of(target));
         when(seatRepository.findByScheduleIdOrderByIdAsc(6L)).thenReturn(List.of(
-                seat(101L, 6L, "A01", "已售", null),
-                seat(102L, 6L, "A02", "锁定", NOW.plusMinutes(5)),
-                seat(103L, 6L, "A03", "锁定", NOW),
-                seat(104L, 6L, "A04", "可选", null)
+                seat(101L, 6L, "A1", "已售", null),
+                seat(102L, 6L, "A2", "锁定", NOW.plusMinutes(5)),
+                seat(103L, 6L, "A3", "锁定", NOW),
+                seat(104L, 6L, "A4", "可选", null)
         ));
 
         Map<String, Object> result = service.seatState(6L);
         assertEquals(6L, result.get("scheduleId"));
         List<Map<String, Object>> seats = (List<Map<String, Object>>) result.get("seats");
         assertEquals(4, seats.size());
-        assertEquals(Map.of("seatId", 101L, "seatNo", "A01", "state", "已售"), seats.get(0));
-        assertEquals(Map.of("seatId", 102L, "seatNo", "A02", "state", "锁定"), seats.get(1));
-        assertEquals(Map.of("seatId", 103L, "seatNo", "A03", "state", "可选"), seats.get(2));
-        assertEquals(Map.of("seatId", 104L, "seatNo", "A04", "state", "可选"), seats.get(3));
+        assertEquals(Map.of("seatId", 101L, "seatNo", "A1", "state", "已售"), seats.get(0));
+        assertEquals(Map.of("seatId", 102L, "seatNo", "A2", "state", "锁定"), seats.get(1));
+        assertEquals(Map.of("seatId", 103L, "seatNo", "A3", "state", "可选"), seats.get(2));
+        assertEquals(Map.of("seatId", 104L, "seatNo", "A4", "state", "可选"), seats.get(3));
     }
 
     @Test
@@ -170,6 +204,25 @@ class ScheduleQueryServiceTest {
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
         assertEquals(ErrorCodes.NOT_FOUND, ex.getCode());
         verifyNoInteractions(seatRepository);
+    }
+
+    private static SeatRepository.SeatCountSummary summary(Long scheduleId, long sold, long unavailable) {
+        return new SeatRepository.SeatCountSummary() {
+            @Override
+            public Long getScheduleId() {
+                return scheduleId;
+            }
+
+            @Override
+            public long getSoldCount() {
+                return sold;
+            }
+
+            @Override
+            public long getUnavailableCount() {
+                return unavailable;
+            }
+        };
     }
 
     private static Schedule schedule(Long id, Long routeId, Long shipId,

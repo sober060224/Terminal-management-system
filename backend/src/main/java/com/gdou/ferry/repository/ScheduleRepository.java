@@ -27,20 +27,20 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
     Optional<Schedule> findByIdForUpdate(@Param("id") Long id);
 
     /**
-     * 班次列表（需求 2.2 功能3）：按航线 / 船舶 / 日期区间 / 状态过滤。
-     * 日期比较用 {@code function('date', s.departTime)}，即按发船**日期**过滤（两端都含）。
+     * 班次列表（需求 2.2 功能3）：按航线 / 船舶 / 发船时间半开区间 [dateFrom, dateToExclusive) / 状态过滤。
+     * 与 {@link #findForCheckIn} 保持一致，避免对 {@code depart_time} 施加日期函数阻断 {@code idx_schedule_depart}。
      */
     @Query("select s from Schedule s where "
             + "(:routeId is null or s.routeId = :routeId) and "
             + "(:shipId is null or s.shipId = :shipId) and "
             + "(:status is null or s.status = :status) and "
-            + "(:dateFrom is null or function('date', s.departTime) >= :dateFrom) and "
-            + "(:dateTo is null or function('date', s.departTime) <= :dateTo)")
+            + "(:dateFrom is null or s.departTime >= :dateFrom) and "
+            + "(:dateToExclusive is null or s.departTime < :dateToExclusive)")
     Page<Schedule> search(@Param("routeId") Long routeId,
                            @Param("shipId") Long shipId,
                            @Param("status") String status,
                            @Param("dateFrom") LocalDateTime dateFrom,
-                           @Param("dateTo") LocalDateTime dateTo,
+                           @Param("dateToExclusive") LocalDateTime dateToExclusive,
                            Pageable pageable);
 
     /**
