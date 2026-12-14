@@ -105,7 +105,7 @@ def next_id_card():
     seq = int(time.time() * 1000) % 100000
     weights = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
     digits = "10X98765432"
-    body = "440100199001%05d" % seq
+    body = "440100199001%02d%03d" % (seq // 1000 % 28 + 1, seq % 1000)
     return body + digits[sum(int(d) * w for d, w in zip(body, weights)) % 11]
 
 
