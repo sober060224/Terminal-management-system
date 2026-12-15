@@ -263,7 +263,7 @@ try {
     checkContains('low route row has warning label', await lowRow.innerText(), '低上座率预警')
     const lowCellBackground = await lowRow.locator('td.el-table__cell').first()
         .evaluate((cell) => getComputedStyle(cell).backgroundColor.replace(/\s+/g, ''))
-    check('low route cell background', lowCellBackground, 'rgb(254,240,240)')
+    check('low route cell background', lowCellBackground, 'rgb(254,226,226)')
 
     const boundaryRow = await findOccupancyRow('low route 50.00% boundary row', () =>
         page.locator('.occupancy-table .el-table__row')
