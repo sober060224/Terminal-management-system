@@ -1,6 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElPagination, ElSelect } from 'element-plus'
-import { describe, expect, it, vi } from 'vitest'
+import ElementPlus, { ElMessage, ElPagination, ElSelect } from 'element-plus'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const copyTextMock = vi.hoisted(() => vi.fn(async () => true))
+vi.mock('../utils/clipboard', () => ({ copyText: copyTextMock }))
 
 // 改签弹窗自己去拉班次列表，这里挡掉真实请求
 vi.mock('../api', () => ({
@@ -17,6 +20,11 @@ vi.mock('../api', () => ({
 
 import OrderList from './OrderList.vue'
 import RebookDialog from './RebookDialog.vue'
+
+beforeEach(() => {
+    copyTextMock.mockReset()
+    copyTextMock.mockResolvedValue(true)
+})
 
 const ORDERS = [
     {
@@ -376,5 +384,112 @@ describe('OrderList', () => {
 
         expect(wrapper.text()).toContain('2099-01-01 08:00')
         expect(wrapper.text()).toContain('2099-02-02 09:00')
+    })
+
+    it('待支付订单实时倒计时，归零不改状态且卸载清理定时器', async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'))
+        const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+        const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval')
+        try {
+            const pending = [{
+                ...ORDERS[0],
+                id: 21,
+                status: '待支付',
+                createTime: new Date(Date.now()).toISOString(),
+                tickets: [{ ...ORDERS[0].tickets[0], status: '待支付' }]
+            }]
+            const { wrapper } = mountList({ list: vi.fn(async () => pageOf(pending)) })
+            await flushPromises()
+
+            expect(wrapper.text()).toContain('请在 15:00 内支付')
+            expect(wrapper.text()).toContain('倒计时仅供参考，超时请刷新状态')
+            expect(buttonWithText(wrapper, '去支付').classes()).toContain('btn-cta-accent')
+            expect(buttonWithText(wrapper, '取消订单').classes()).toEqual(
+                expect.arrayContaining(['el-button--danger', 'is-plain'])
+            )
+
+            vi.advanceTimersByTime(61000)
+            await flushPromises()
+            expect(wrapper.text()).toContain('请在 13:59 内支付')
+
+            vi.advanceTimersByTime(14 * 60 * 1000)
+            await flushPromises()
+            expect(wrapper.text()).toContain('请在 00:00 内支付')
+            expect(wrapper.text()).toContain('待支付')
+            expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+            const countdownIds = setIntervalSpy.mock.calls
+                .map((call, index) => call[1] === 1000 ? setIntervalSpy.mock.results[index].value : null)
+                .filter(value => value !== null && value !== undefined)
+            expect(countdownIds.length).toBeGreaterThan(0)
+            wrapper.unmount()
+            expect(clearIntervalSpy.mock.calls.some(([id]) => countdownIds.includes(id))).toBe(true)
+        } finally {
+            setIntervalSpy.mockRestore()
+            clearIntervalSpy.mockRestore()
+            vi.useRealTimers()
+        }
+    })
+
+    it('订单号与票号使用等宽字体复制按钮，并提示成功或失败', async () => {
+        const success = vi.spyOn(ElMessage, 'success')
+        const error = vi.spyOn(ElMessage, 'error')
+        copyTextMock.mockReset()
+        copyTextMock
+            .mockResolvedValueOnce(true)
+            .mockResolvedValueOnce(true)
+            .mockResolvedValueOnce(false)
+        try {
+            const { wrapper } = mountList()
+            await flushPromises()
+            const buttons = wrapper.findAll('.copy-button')
+            expect(buttons).toHaveLength(2)
+            expect(wrapper.find('.oid').classes()).toContain('mono')
+
+            await buttons[0].trigger('click')
+            await flushPromises()
+            expect(copyTextMock).toHaveBeenNthCalledWith(1, '1')
+            expect(success).toHaveBeenCalledWith('订单号已复制')
+
+            await buttons[1].trigger('click')
+            await flushPromises()
+            expect(copyTextMock).toHaveBeenNthCalledWith(2, '10')
+            expect(success).toHaveBeenCalledWith('票号已复制')
+
+            await buttons[0].trigger('click')
+            await flushPromises()
+            expect(error).toHaveBeenCalledWith('订单号复制失败，请手动复制')
+        } finally {
+            success.mockRestore()
+            error.mockRestore()
+        }
+    })
+
+    it('筛选区套用 filter-panel 并支持回车查询，已退票订单突出退款金额', async () => {
+        const refunded = [{
+            ...ORDERS[0],
+            id: 31,
+            status: '已退票',
+            tickets: [{
+                ...ORDERS[0].tickets[0],
+                id: 131,
+                status: '已退票',
+                refundAmount: '64.00'
+            }]
+        }]
+        const list = vi.fn(async () => pageOf(refunded))
+        const { wrapper } = mountList({ list })
+        await flushPromises()
+
+        expect(wrapper.find('.order-filter').classes()).toContain('filter-panel')
+        expect(wrapper.findAll('.table-actions').length).toBeGreaterThan(0)
+        const callsBefore = list.mock.calls.length
+        await wrapper.find('.order-filter').trigger('keyup.enter')
+        await flushPromises()
+        expect(list.mock.calls.length).toBe(callsBefore + 1)
+
+        expect(wrapper.find('.order').classes()).toContain('is-refunded')
+        expect(wrapper.find('.refund-highlight').text()).toContain('退款金额 64.00 元')
     })
 })

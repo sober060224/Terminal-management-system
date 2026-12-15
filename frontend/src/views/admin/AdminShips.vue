@@ -189,15 +189,14 @@ onBeforeUnmount(() => {
 
 <template>
     <div>
-        <div class="card search-card">
-            <el-form :inline="true" @submit.prevent>
+        <div class="filter-panel search-card">
+            <el-form :inline="true" @submit.prevent @keyup.enter="search">
                 <el-form-item label="船名">
                     <el-input
                         v-model="filters.name"
                         placeholder="模糊搜索"
                         clearable
                         style="width: 200px"
-                        @keyup.enter="search"
                     />
                 </el-form-item>
                 <el-form-item>
@@ -230,8 +229,10 @@ onBeforeUnmount(() => {
                 </el-table-column>
                 <el-table-column label="操作" width="140" fixed="right">
                     <template #default="{ row }">
-                        <el-button size="small" link type="primary" @click="openEdit(row)">编辑</el-button>
-                        <el-button size="small" link type="danger" @click="remove(row)">删除</el-button>
+                        <div class="table-actions">
+                            <el-button size="small" type="primary" plain @click="openEdit(row)">编辑</el-button>
+                            <el-button size="small" type="danger" plain @click="remove(row)">删除</el-button>
+                        </div>
                     </template>
                 </el-table-column>
             </el-table>

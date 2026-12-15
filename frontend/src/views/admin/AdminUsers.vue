@@ -257,8 +257,8 @@ onMounted(loadPage)
 
 <template>
     <div class="users-page">
-        <div class="card">
-            <el-form :inline="true" @submit.prevent>
+        <div class="filter-panel">
+            <el-form :inline="true" @submit.prevent @keyup.enter="search">
                 <el-form-item label="用户名">
                     <el-input v-model="filters.username" clearable placeholder="用户名子串" style="width: 180px" />
                 </el-form-item>
@@ -281,15 +281,15 @@ onMounted(loadPage)
 
         <div class="card">
             <el-table v-loading="loading" :data="items" border size="small" empty-text="暂无用户">
-                <el-table-column prop="id" label="ID" width="56" />
-                <el-table-column prop="username" label="用户名" min-width="96" show-overflow-tooltip />
-                <el-table-column prop="name" label="姓名" min-width="76" show-overflow-tooltip />
-                <el-table-column prop="role" label="角色" width="76">
+                <el-table-column prop="id" label="ID" width="52" />
+                <el-table-column prop="username" label="用户名" min-width="116" show-overflow-tooltip />
+                <el-table-column prop="name" label="姓名" min-width="92" show-overflow-tooltip />
+                <el-table-column prop="role" label="角色" width="72">
                     <template #default="{ row }">{{ roleLabel(row.role) }}</template>
                 </el-table-column>
-                <el-table-column prop="phone" label="手机号" width="108" />
-                <el-table-column prop="idCard" label="身份证号" min-width="150" show-overflow-tooltip />
-                <el-table-column prop="status" label="状态" width="68">
+                <el-table-column prop="phone" label="手机号" width="104" />
+                <el-table-column prop="idCard" label="身份证号" min-width="144" show-overflow-tooltip />
+                <el-table-column prop="status" label="状态" width="64">
                     <template #default="{ row }">
                         <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'danger'" size="small">
                             {{ statusLabel(row.status) }}
@@ -299,19 +299,21 @@ onMounted(loadPage)
                 <el-table-column prop="createTime" label="创建时间" width="148">
                     <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
                 </el-table-column>
-                <el-table-column label="操作" width="178" fixed="right">
+                <el-table-column label="操作" width="184" fixed="right">
                     <template #default="{ row }">
-                        <el-button size="small" link type="primary" @click="openEdit(row)">编辑</el-button>
-                        <el-button size="small" link type="warning" @click="openPassword(row)">重置密码</el-button>
-                        <el-button
-                            size="small"
-                            link
-                            :type="row.status === 'ACTIVE' ? 'danger' : 'success'"
-                            :loading="actingId === row.id"
-                            @click="toggleStatus(row)"
-                        >
-                            {{ row.status === 'ACTIVE' ? '禁用' : '启用' }}
-                        </el-button>
+                        <div class="table-actions">
+                            <el-button size="small" type="primary" plain @click="openEdit(row)">编辑</el-button>
+                            <el-button size="small" type="warning" plain @click="openPassword(row)">重置密码</el-button>
+                            <el-button
+                                size="small"
+                                plain
+                                :type="row.status === 'ACTIVE' ? 'danger' : 'success'"
+                                :loading="actingId === row.id"
+                                @click="toggleStatus(row)"
+                            >
+                                {{ row.status === 'ACTIVE' ? '禁用' : '启用' }}
+                            </el-button>
+                        </div>
                     </template>
                 </el-table-column>
             </el-table>

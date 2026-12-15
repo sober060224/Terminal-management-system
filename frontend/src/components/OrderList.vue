@@ -11,6 +11,8 @@ import {
     ticketDisplayStatus
 } from '../utils/ticketDisplay'
 import { formatDateTime, formatMoney } from '../utils/format'
+import { copyText } from '../utils/clipboard'
+import { formatPaymentCountdown, paymentRemainingMs } from '../utils/orderCountdown'
 
 // 三端通用订单列表：乘客、售票员、管理员只是在传进来的 api 上不同，
 // 列表/支付/取消/退票/改签的交互完全一致，抽出来避免三份重复实现。
@@ -44,6 +46,8 @@ const qrLoading = ref(false)
 let qrSeq = 0
 // 支付/取消/退票共用一个在途标志：连点时不会重复发请求、不会弹两次报错
 const acting = ref(false)
+const nowMs = ref(Date.now())
+let paymentTimer = null
 
 // 分页与状态筛选都交给后端：每单一个嵌套表格，300 单一次性下发+渲染要几十秒，界面像卡死
 const searchParams = computed(() => {
@@ -64,6 +68,54 @@ const {
     changePage,
     changeSize
 } = usePaging((extra) => props.api.list(extra))
+
+function stopPaymentTimer() {
+    if (paymentTimer !== null) {
+        clearInterval(paymentTimer)
+        paymentTimer = null
+    }
+}
+
+function syncPaymentTimer(list) {
+    stopPaymentTimer()
+    nowMs.value = Date.now()
+    if (!Array.isArray(list) || !list.some(order => order?.status === '待支付')) return
+    paymentTimer = setInterval(() => {
+        nowMs.value = Date.now()
+    }, 1000)
+}
+
+watch(orders, (list) => syncPaymentTimer(list), { immediate: true })
+
+function paymentRemaining(order) {
+    return paymentRemainingMs(order?.createTime, nowMs.value)
+}
+
+function paymentCountdown(order) {
+    return formatPaymentCountdown(paymentRemaining(order))
+}
+
+function orderRefundAmount(order) {
+    const direct = order?.refundAmount
+    if (direct !== null && direct !== undefined && direct !== '') {
+        const amount = Number(direct)
+        if (Number.isFinite(amount)) return amount
+    }
+    const tickets = Array.isArray(order?.tickets) ? order.tickets : []
+    return tickets.reduce((sum, ticket) => {
+        const amount = Number(ticket?.refundAmount)
+        return Number.isFinite(amount) ? sum + amount : sum
+    }, 0)
+}
+
+async function copyValue(value, label) {
+    const copied = await copyText(value === null || value === undefined ? '' : String(value))
+    if (copied) {
+        ElMessage.success(`${label}已复制`)
+    } else {
+        ElMessage.error(`${label}复制失败，请手动复制`)
+    }
+}
 
 watch(error, (message) => {
     if (message) ElMessage.error(message)
@@ -210,6 +262,7 @@ watch(qrVisible, (visible) => {
 onBeforeUnmount(() => {
     qrSeq += 1
     qrLoading.value = false
+    stopPaymentTimer()
 })
 
 // 筛选条件一变就回第 1 页重新查，否则会停在一个新结果集里不存在的页码上
@@ -224,73 +277,123 @@ onMounted(() => load(searchParams.value))
     <div class="card">
         <div class="head">
             <h2 class="page-title">{{ title }}</h2>
-            <div class="head-actions">
-                <el-select v-model="statusFilter" style="width: 130px">
-                    <el-option v-for="s in STATUS_OPTIONS" :key="s" :label="s" :value="s" />
-                </el-select>
-                <el-button :loading="loading" @click="refresh">刷新</el-button>
-            </div>
+            <el-button :loading="loading" @click="refresh">刷新</el-button>
+        </div>
+
+        <div class="filter-panel order-filter" @keyup.enter="refresh">
+            <span class="filter-label">订单状态</span>
+            <el-select v-model="statusFilter" style="width: 130px">
+                <el-option v-for="s in STATUS_OPTIONS" :key="s" :label="s" :value="s" />
+            </el-select>
+            <el-button type="primary" :loading="loading" @click="refresh">查询</el-button>
         </div>
 
         <el-empty v-if="!loading && !orders.length" description="暂无订单" />
 
-        <div class="order" v-for="o in orders" :key="o.id">
+        <div class="order" :class="{ 'is-refunded': o.status === '已退票' }" v-for="o in orders" :key="o.id">
             <div class="order-head">
-                <span class="oid">订单 #{{ o.id }}</span>
+                <span class="oid-group">
+                    <span class="oid mono">订单 #{{ o.id }}</span>
+                    <el-button
+                        class="copy-button"
+                        size="small"
+                        link
+                        type="primary"
+                        @click="copyValue(o.id, '订单号')"
+                    >复制</el-button>
+                </span>
                 <el-tag :type="orderStatusTagType(o.status)">{{ o.status }}</el-tag>
                 <span class="amount">实收 {{ formatMoney(o.totalAmount) }}</span>
                 <span class="time">{{ formatDateTime(o.createTime) }}</span>
-                <el-button size="small" link type="primary" @click="openDetail(o)">详情</el-button>
+                <el-button size="small" type="primary" plain @click="openDetail(o)">详情</el-button>
+            </div>
+            <div v-if="o.status === '已退票'" class="refund-highlight">
+                <span class="refund-label">已退票</span>
+                <strong>退款金额 {{ formatMoney(orderRefundAmount(o), '0.00 元') }}</strong>
             </div>
 
             <el-table :data="o.tickets" size="small" border>
-                <el-table-column prop="id" label="票号" width="60" />
-                <el-table-column prop="seatNo" label="座位号" width="68" />
-                <el-table-column prop="passengerName" label="乘船人" width="78" show-overflow-tooltip />
-                <el-table-column prop="idCard" label="身份证号" min-width="150" show-overflow-tooltip />
-                <el-table-column prop="phone" label="手机号" width="108" />
-                <el-table-column prop="price" label="票价" width="82">
+                <el-table-column prop="id" label="票号" width="112">
+                    <template #default="{ row }">
+                        <span class="ticket-id">
+                            <span class="mono">{{ row.id }}</span>
+                            <el-button
+                                class="copy-button"
+                                size="small"
+                                link
+                                type="primary"
+                                @click="copyValue(row.id, '票号')"
+                            >复制</el-button>
+                        </span>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="seatNo" label="座位号" width="58" />
+                <el-table-column prop="passengerName" label="乘船人" width="72" show-overflow-tooltip />
+                <el-table-column prop="idCard" label="身份证号" min-width="138" show-overflow-tooltip />
+                <el-table-column prop="phone" label="手机号" width="96" />
+                <el-table-column prop="price" label="票价" width="78">
                     <template #default="{ row }">{{ formatMoney(row.price) }}</template>
                 </el-table-column>
-                <el-table-column prop="departTime" label="发船时间" min-width="142">
+                <el-table-column prop="departTime" label="发船时间" min-width="132">
                     <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
                 </el-table-column>
-                <el-table-column prop="status" label="票状态" width="78">
+                <el-table-column prop="status" label="票状态" width="72">
                     <template #default="{ row }">
                         <el-tag size="small" :type="ticketDisplayStatus(row).type">
                             {{ ticketDisplayStatus(row).label }}
                         </el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="操作" min-width="152">
+                <el-table-column label="操作" min-width="184">
                     <template #default="{ row }">
-                        <template v-if="row.status === '已支付' && !isDeparted(row)">
-                            <el-button
-                                size="small"
-                                type="danger"
-                                link
-                                @click="openRefund(row)"
-                            >退票</el-button>
-                            <el-tooltip :content="rebookTip(row)" :disabled="!rebookTip(row)">
-                                <span>
-                                    <el-button
-                                        size="small"
-                                        type="primary"
-                                        link
-                                        :disabled="!!rebookTip(row)"
-                                        @click="openRebook(row, o)"
-                                    >改签</el-button>
-                                </span>
-                            </el-tooltip>
-                        </template>
-                        <el-button size="small" type="info" link @click="openQr(row, o)">电子票</el-button>
+                        <div class="table-actions">
+                            <template v-if="row.status === '已支付' && !isDeparted(row)">
+                                <el-button
+                                    size="small"
+                                    type="danger"
+                                    plain
+                                    @click="openRefund(row)"
+                                >退票</el-button>
+                                <el-tooltip :content="rebookTip(row)" :disabled="!rebookTip(row)">
+                                    <span>
+                                        <el-button
+                                            size="small"
+                                            type="primary"
+                                            plain
+                                            :disabled="!!rebookTip(row)"
+                                            @click="openRebook(row, o)"
+                                        >改签</el-button>
+                                    </span>
+                                </el-tooltip>
+                            </template>
+                            <el-button size="small" plain @click="openQr(row, o)">电子票</el-button>
+                        </div>
                     </template>
                 </el-table-column>
             </el-table>
 
             <div class="order-actions" v-if="o.status === '待支付'">
-                <el-button type="primary" size="small" :loading="acting" @click="pay(o)">去支付</el-button>
-                <el-button size="small" :loading="acting" @click="cancel(o)">取消订单</el-button>
+                <div class="payment-countdown">
+                    <span class="countdown-main">
+                        请在 <strong>{{ paymentCountdown(o) }}</strong> 内支付
+                    </span>
+                    <span class="countdown-note">倒计时仅供参考，超时请刷新状态</span>
+                </div>
+                <div class="table-actions">
+                    <el-button
+                        class="btn-cta-accent"
+                        size="small"
+                        :loading="acting"
+                        @click="pay(o)"
+                    >去支付</el-button>
+                    <el-button
+                        size="small"
+                        type="danger"
+                        plain
+                        :loading="acting"
+                        @click="cancel(o)"
+                    >取消订单</el-button>
+                </div>
             </div>
         </div>
 
@@ -342,17 +445,31 @@ onMounted(() => load(searchParams.value))
     margin-bottom: 14px;
 }
 
-.head-actions {
+.order-filter {
     display: flex;
     align-items: center;
     gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.filter-label {
+    color: var(--ferry-text-regular);
+    font-size: 13px;
+    font-weight: 600;
 }
 
 .order {
-    border: 1px solid #ebeef5;
-    border-radius: 6px;
-    padding: 12px;
+    border: 1px solid var(--ferry-border);
+    border-radius: var(--ferry-radius-lg);
+    padding: 14px;
     margin-bottom: 14px;
+    background: var(--ferry-bg-surface);
+}
+
+.order.is-refunded {
+    border-color: #F4B4B4;
+    background: #FFF9F9;
 }
 
 .order-head {
@@ -363,24 +480,94 @@ onMounted(() => load(searchParams.value))
     flex-wrap: wrap;
 }
 
+.oid-group,
+.ticket-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
 .oid {
     font-weight: 600;
 }
 
+.copy-button {
+    height: 22px;
+    padding: 0 4px;
+    font-size: 12px;
+}
+
 .amount {
-    color: #e6a23c;
+    color: var(--ferry-cta-bg);
     font-weight: 600;
 }
 
 .time {
-    color: #909399;
+    color: var(--ferry-text-muted);
     font-size: 12px;
 }
 
-.order-actions {
-    margin-top: 10px;
+.refund-highlight {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: -2px 0 10px;
+    padding: 8px 12px;
+    border: 1px solid #F5B8B8;
+    border-radius: var(--ferry-radius-md);
+    background: var(--ferry-danger-bg);
+    color: #991B1B;
+    font-size: 13px;
+}
+
+.refund-highlight strong {
+    font-size: 15px;
+}
+
+.refund-label {
+    font-weight: 700;
+}
+
+.order-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: var(--ferry-radius-md);
+    background: #F6FAFC;
+}
+
+.payment-countdown {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+}
+
+.countdown-main {
+    color: var(--ferry-text-primary);
+    font-weight: 600;
+}
+
+.countdown-main strong {
+    color: var(--ferry-warning);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 16px;
+}
+
+.countdown-note {
+    color: var(--ferry-text-muted);
+    font-size: 12px;
 }
 
 .pager {
@@ -393,5 +580,17 @@ onMounted(() => load(searchParams.value))
     color: #606266;
     font-size: 13px;
     line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+    .order {
+        padding: 12px;
+    }
+
+    .order-actions,
+    .refund-highlight {
+        align-items: flex-start;
+        flex-direction: column;
+    }
 }
 </style>

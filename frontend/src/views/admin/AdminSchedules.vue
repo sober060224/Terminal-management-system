@@ -14,7 +14,7 @@ import {
     validateScheduleForm,
     validateBatchForm
 } from './scheduleRules'
-import { formatDateTime } from '../../utils/format'
+import { formatDateTime, formatMoney } from '../../utils/format'
 
 // 班次管理（docs/api.md §8.4）
 // 列表：GET /admin/schedules?routeId&shipId&dateFrom&dateTo&status&page&size
@@ -350,7 +350,7 @@ async function submitBatch() {
 async function publish(row) {
     try {
         await ElMessageBox.confirm(
-            `确认发布班次「${row.routeName} ${row.departTime}」？发布后乘客即可购票。`,
+            `确认发布班次「${row.routeName} ${formatDateTime(row.departTime)}」？发布后乘客即可购票。`,
             '发布班次',
             { type: 'warning', confirmButtonText: '确认发布', cancelButtonText: '取消' }
         )
@@ -373,7 +373,7 @@ async function publish(row) {
 async function cancel(row) {
     try {
         await ElMessageBox.confirm(
-            `确认取消班次「${row.routeName} ${row.departTime}」？` +
+            `确认取消班次「${row.routeName} ${formatDateTime(row.departTime)}」？` +
             '取消后将对该班次全部已支付与已检票的票全额退款，待支付订单将一并取消。',
             '取消班次',
             { type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '返回' }
@@ -386,7 +386,7 @@ async function cancel(row) {
     try {
         const res = await adminScheduleApi.cancel(row.id)
         const data = res.data || {}
-        const refund = `退款 ${data.refundedTickets || 0} 张，共 ${data.refundedAmount || 0} 元，` +
+        const refund = `退款 ${data.refundedTickets || 0} 张，共 ${formatMoney(data.refundedAmount, '0.00 元')}，` +
             `取消待支付订单 ${data.cancelledOrders || 0} 个`
         ElMessage.success(`${res.message || '班次已取消'}（${refund}）`)
         load()
@@ -401,7 +401,7 @@ async function cancel(row) {
 async function removeSchedule(row) {
     try {
         await ElMessageBox.confirm(
-            `确认删除班次「${row.routeName} ${row.departTime}」？` +
+            `确认删除班次「${row.routeName} ${formatDateTime(row.departTime)}」？` +
             '删除为逻辑删除：班次不再出现在列表与排班校验中，历史数据仍保留。',
             '删除班次',
             { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '返回' }
@@ -458,8 +458,8 @@ onBeforeUnmount(() => {
 
 <template>
     <div>
-        <div class="card search-card">
-            <el-form :inline="true" @submit.prevent>
+        <div class="filter-panel search-card">
+            <el-form :inline="true" @submit.prevent @keyup.enter="search">
                 <el-form-item label="航线">
                     <el-select
                         v-model="filters.routeId"
@@ -520,63 +520,67 @@ onBeforeUnmount(() => {
             </div>
 
             <el-table v-loading="loading" :data="rows" border size="small" empty-text="暂无班次">
-                <el-table-column prop="id" label="ID" width="52" />
-                <el-table-column label="航线" min-width="116" show-overflow-tooltip>
+                <el-table-column prop="id" label="ID" width="44" />
+                <el-table-column label="航线" min-width="108" show-overflow-tooltip>
                     <template #default="{ row }">
                         <div>{{ row.routeName }}</div>
                         <div class="muted">{{ row.startPort }} → {{ row.endPort }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column prop="shipName" label="船舶" width="78" show-overflow-tooltip />
-                <el-table-column prop="departTime" label="发船时间" width="144">
+                <el-table-column prop="shipName" label="船舶" width="66" show-overflow-tooltip />
+                <el-table-column prop="departTime" label="发船时间" width="130">
                     <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
                 </el-table-column>
-                <el-table-column label="到达时间" width="162">
+                <el-table-column label="到达时间" width="136">
                     <template #default="{ row }">
                         {{ arriveText(row) }}
                     </template>
                 </el-table-column>
-                <el-table-column prop="price" label="票价" width="66" />
+                <el-table-column prop="price" label="票价" width="88">
+                    <template #default="{ row }">{{ formatMoney(row.price) }}</template>
+                </el-table-column>
                 <el-table-column label="已售/余票" width="74">
                     <template #default="{ row }">
                         {{ row.soldSeats }} / {{ row.remainingSeats }}
                     </template>
                 </el-table-column>
-                <el-table-column label="状态" width="72">
+                <el-table-column label="状态" width="70">
                     <template #default="{ row }">
                         <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="操作" width="184" fixed="right">
+                <el-table-column label="操作" width="266" fixed="right">
                     <template #default="{ row }">
-                        <el-button
-                            v-if="row.status === '待发布'"
-                            size="small"
-                            link
-                            type="success"
-                            @click="publish(row)"
-                        >发布</el-button>
-                        <el-button
-                            v-if="row.status === '待发布' || row.status === '售票中'"
-                            size="small"
-                            link
-                            type="danger"
-                            @click="cancel(row)"
-                        >取消</el-button>
-                        <el-button size="small" link type="primary" @click="openDetail(row)">详情</el-button>
-                        <el-button
-                            v-if="row.status === '待发布' || row.status === '售票中'"
-                            size="small"
-                            link
-                            @click="openEdit(row)"
-                        >编辑</el-button>
-                        <el-button
-                            v-if="row.status === '待发布' || row.status === '已取消'"
-                            size="small"
-                            link
-                            type="danger"
-                            @click="removeSchedule(row)"
-                        >删除</el-button>
+                        <div class="table-actions">
+                            <el-button
+                                v-if="row.status === '待发布'"
+                                size="small"
+                                type="success"
+                                plain
+                                @click="publish(row)"
+                            >发布</el-button>
+                            <el-button
+                                v-if="row.status === '待发布' || row.status === '售票中'"
+                                size="small"
+                                type="danger"
+                                plain
+                                @click="cancel(row)"
+                            >取消</el-button>
+                            <el-button size="small" type="primary" plain @click="openDetail(row)">详情</el-button>
+                            <el-button
+                                v-if="row.status === '待发布' || row.status === '售票中'"
+                                size="small"
+                                plain
+                                @click="openEdit(row)"
+                            >编辑</el-button>
+                            <el-button
+                                v-if="row.status === '待发布' || row.status === '已取消'"
+                                size="small"
+                                type="danger"
+                                plain
+                                @click="removeSchedule(row)"
+                            >删除</el-button>
+                        </div>
                     </template>
                 </el-table-column>
             </el-table>
@@ -640,7 +644,7 @@ onBeforeUnmount(() => {
                 </el-form-item>
                 <el-form-item label="预计到达">
                     <span v-if="estimatedArrive">
-                        {{ estimatedArrive }}
+                        {{ formatDateTime(estimatedArrive) }}
                         <el-tag v-if="estimatedCrosses" size="small" type="warning">+1天</el-tag>
                         <span class="muted arrive-tip">
                             （发船 + {{ selectedRoute.durationMin }} 分钟，跨零点班次由服务端自动加 1 天）
@@ -716,7 +720,7 @@ onBeforeUnmount(() => {
                 </el-form-item>
                 <el-form-item label="首日预览">
                     <span v-if="batchPreview">
-                        {{ batchPreview.depart }} 发船 → {{ batchPreview.arrive }} 到达
+                        {{ formatDateTime(batchPreview.depart) }} 发船 → {{ formatDateTime(batchPreview.arrive) }} 到达
                         <el-tag v-if="batchPreview.crosses" size="small" type="warning">+1天</el-tag>
                         <span class="muted arrive-tip">
                             （后续每天的发船时刻相同，到达时间由服务端按航线航程自动计算）

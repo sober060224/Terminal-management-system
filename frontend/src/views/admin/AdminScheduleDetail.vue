@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import SeatMap from '../../components/SeatMap.vue'
 import { adminScheduleApi } from '../../api'
 import { crossesMidnight, effectiveArrive } from './scheduleRules'
+import { formatDateTime, formatMoney } from '../../utils/format'
 
 // 班次详情（docs/api.md §8.4.2）
 // GET /admin/schedules/{id} → { schedule: AdminScheduleRowView, seats: [{ seatId, seatNo, state }] }
@@ -30,9 +31,10 @@ const arriveText = computed(() => {
     if (!detail.value) return '—'
     const arrive = effectiveArrive(detail.value.departTime, detail.value.arriveTime)
     if (!arrive) return '—'
+    const formatted = formatDateTime(arrive)
     return crossesMidnight(detail.value.departTime, detail.value.arriveTime)
-        ? `${arrive}（+1天）`
-        : arrive
+        ? `${formatted}（+1天）`
+        : formatted
 })
 
 async function load() {
@@ -90,9 +92,9 @@ onMounted(load)
                     <el-descriptions-item label="状态">
                         <el-tag size="small" :type="statusType(detail.status)">{{ detail.status }}</el-tag>
                     </el-descriptions-item>
-                    <el-descriptions-item label="发船时间">{{ detail.departTime }}</el-descriptions-item>
+                    <el-descriptions-item label="发船时间">{{ formatDateTime(detail.departTime) }}</el-descriptions-item>
                     <el-descriptions-item label="到达时间">{{ arriveText }}</el-descriptions-item>
-                    <el-descriptions-item label="票价">{{ detail.price }} 元</el-descriptions-item>
+                    <el-descriptions-item label="票价">{{ formatMoney(detail.price) }}</el-descriptions-item>
                     <el-descriptions-item label="总座位数">{{ detail.totalSeats }}</el-descriptions-item>
                     <el-descriptions-item label="已售座位数">{{ detail.soldSeats }}</el-descriptions-item>
                     <el-descriptions-item label="余票">{{ detail.remainingSeats }}</el-descriptions-item>

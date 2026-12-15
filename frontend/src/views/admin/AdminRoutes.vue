@@ -2,6 +2,7 @@
 import { ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminRouteApi } from '../../api'
+import { formatDateTime, formatMoney } from '../../utils/format'
 
 // 航线管理（docs/api.md §8.2）
 // 列表：GET /admin/routes?page&size&name&startPort&endPort
@@ -236,15 +237,14 @@ onBeforeUnmount(() => {
 
 <template>
     <div>
-        <div class="card search-card">
-            <el-form :inline="true" @submit.prevent>
+        <div class="filter-panel search-card">
+            <el-form :inline="true" @submit.prevent @keyup.enter="search">
                 <el-form-item label="航线名称">
                     <el-input
                         v-model="filters.name"
                         placeholder="模糊搜索"
                         clearable
                         style="width: 180px"
-                        @keyup.enter="search"
                     />
                 </el-form-item>
                 <el-form-item label="出发港">
@@ -253,7 +253,6 @@ onBeforeUnmount(() => {
                         placeholder="模糊搜索"
                         clearable
                         style="width: 160px"
-                        @keyup.enter="search"
                     />
                 </el-form-item>
                 <el-form-item label="到达港">
@@ -262,7 +261,6 @@ onBeforeUnmount(() => {
                         placeholder="模糊搜索"
                         clearable
                         style="width: 160px"
-                        @keyup.enter="search"
                     />
                 </el-form-item>
                 <el-form-item>
@@ -296,9 +294,11 @@ onBeforeUnmount(() => {
                 </el-table-column>
                 <el-table-column label="操作" width="178" fixed="right">
                     <template #default="{ row }">
-                        <el-button size="small" link type="primary" @click="openEdit(row)">编辑</el-button>
-                        <el-button size="small" link @click="openSchedules(row)">查看班次</el-button>
-                        <el-button size="small" link type="danger" @click="remove(row)">删除</el-button>
+                        <div class="table-actions">
+                            <el-button size="small" type="primary" plain @click="openEdit(row)">编辑</el-button>
+                            <el-button size="small" plain @click="openSchedules(row)">查看班次</el-button>
+                            <el-button size="small" type="danger" plain @click="remove(row)">删除</el-button>
+                        </div>
                     </template>
                 </el-table-column>
             </el-table>
@@ -380,14 +380,20 @@ onBeforeUnmount(() => {
                 >
                     <el-table-column prop="id" label="ID" width="70" />
                     <el-table-column prop="shipName" label="船舶" width="110" />
-                    <el-table-column prop="departTime" label="发船时间" width="160" />
-                    <el-table-column prop="arriveTime" label="到达时间" width="160" />
-                    <el-table-column prop="price" label="票价" width="90" />
+                    <el-table-column prop="departTime" label="发船时间" width="160">
+                        <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
+                    </el-table-column>
+                    <el-table-column prop="arriveTime" label="到达时间" width="160">
+                        <template #default="{ row }">{{ formatDateTime(row.arriveTime) }}</template>
+                    </el-table-column>
+                    <el-table-column prop="price" label="票价" width="90">
+                        <template #default="{ row }">{{ formatMoney(row.price) }}</template>
+                    </el-table-column>
                     <el-table-column prop="soldSeats" label="已售" width="80" />
                     <el-table-column prop="remainingSeats" label="余票" width="80" />
                     <el-table-column label="状态" width="90">
                         <template #default="{ row }">
-                            <el-tag size="small">{{ row.status }}</el-tag>
+                            <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
                         </template>
                     </el-table-column>
                 </el-table>
