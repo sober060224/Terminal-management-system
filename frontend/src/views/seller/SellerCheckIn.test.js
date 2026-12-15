@@ -200,6 +200,51 @@ describe('SellerCheckIn 检票核验台', () => {
         expect(wrapper.text()).toContain('A1')
     })
 
+    it('核验结束后清空并重新聚焦输入框，会话快显仅保留最近 5 条并区分绿红状态', async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date('2026-12-12T08:30:00.000Z'))
+        const wrapper = mountPage()
+        await flushPromises()
+        const input = inputOf(wrapper)
+        const base = successSubmit()
+
+        for (let index = 1; index <= 6; index += 1) {
+            const succeeded = index % 2 === 0
+            api.submit.mockResolvedValueOnce({
+                data: {
+                    ...base,
+                    successCount: succeeded ? 1 : 0,
+                    failedCount: succeeded ? 0 : 1,
+                    skippedCount: 0,
+                    items: [{
+                        ...base.items[0],
+                        ticketId: 100 + index,
+                        outcome: succeeded ? 'SUCCESS' : 'FAILED',
+                        failReason: succeeded ? null : `第${index}次失败`,
+                        checkTime: '2026-12-12T08:30:00'
+                    }]
+                }
+            })
+            await input.setValue(String(100 + index))
+            await clickText(wrapper, '确认检票')
+            await flushPromises()
+
+            expect(input.element.value).toBe('')
+            expect(document.activeElement).toBe(input.element)
+        }
+
+        const items = wrapper.findAll('.recent-item')
+        expect(items).toHaveLength(5)
+        expect(wrapper.findAll('.recent-item.is-success')).toHaveLength(3)
+        expect(wrapper.findAll('.recent-item.is-failure')).toHaveLength(2)
+        expect(items[0].text()).toContain('检票成功')
+        expect(items[0].text()).toContain('核验通过')
+        expect(items[0].text()).toContain('2026-12-12 08:30:00')
+        expect(items[1].text()).toContain('检票失败')
+        expect(items[1].text()).toContain('第5次失败')
+        expect(wrapper.find('.recent-results').text()).not.toContain('第1次失败')
+    })
+
     it('整单部分成功展示成功、跳过与失败明细，警告横幅不自动收起', async () => {
         const wrapper = mountPage()
         await flushPromises()

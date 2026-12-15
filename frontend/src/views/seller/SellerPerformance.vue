@@ -173,19 +173,19 @@ onBeforeUnmount(() => {
             <div class="summary-panel card">
                 <h3>累计汇总</h3>
                 <div class="summary-grid">
-                    <div class="summary-item">
+                    <div class="summary-item summary-item--primary">
                         <span>累计订单数</span>
                         <strong>{{ formatCount(allTime.totalOrders) }}</strong>
                     </div>
-                    <div class="summary-item">
+                    <div class="summary-item summary-item--warning">
                         <span>累计开票数</span>
                         <strong>{{ formatCount(allTime.totalTickets) }}</strong>
                     </div>
-                    <div class="summary-item">
+                    <div class="summary-item summary-item--success">
                         <span>累计有效票数</span>
                         <strong>{{ formatCount(allTime.validTickets) }}</strong>
                     </div>
-                    <div class="summary-item">
+                    <div class="summary-item summary-item--accent">
                         <span>累计实收现金净额</span>
                         <strong>{{ formatMoney(allTime.totalRevenue) }}</strong>
                     </div>
@@ -198,19 +198,19 @@ onBeforeUnmount(() => {
                     <span class="muted">{{ periodRangeLabel }}</span>
                 </div>
                 <div class="summary-grid">
-                    <div class="summary-item">
+                    <div class="summary-item summary-item--primary">
                         <span>区间订单数</span>
                         <strong>{{ formatCount(period.totalOrders) }}</strong>
                     </div>
-                    <div class="summary-item">
+                    <div class="summary-item summary-item--warning">
                         <span>区间开票数</span>
                         <strong>{{ formatCount(period.totalTickets) }}</strong>
                     </div>
-                    <div class="summary-item">
+                    <div class="summary-item summary-item--success">
                         <span>区间有效票数</span>
                         <strong>{{ formatCount(period.validTickets) }}</strong>
                     </div>
-                    <div class="summary-item">
+                    <div class="summary-item summary-item--accent">
                         <span>区间实收现金净额</span>
                         <strong>{{ formatMoney(period.totalRevenue) }}</strong>
                     </div>
@@ -344,24 +344,67 @@ onBeforeUnmount(() => {
 }
 
 .summary-item {
+    --kpi-accent: var(--ferry-primary);
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 8px;
     min-height: 100px;
-    padding: 14px;
-    border: 1px solid #ebeef5;
-    border-radius: 8px;
-    background: #f7f9fc;
+    padding: 15px 14px 14px 18px;
+    border: 1px solid var(--ferry-card-border);
+    border-radius: var(--ferry-radius-lg);
+    background: var(--ferry-bg-surface);
+    box-shadow: var(--ferry-card-shadow);
+    overflow: hidden;
+}
+
+.summary-item::before {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 4px;
+    background: var(--kpi-accent);
+    content: '';
+}
+
+.summary-item::after {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--kpi-accent), transparent 82%);
+    content: '';
+    opacity: 0.8;
+}
+
+.summary-item--primary {
+    --kpi-accent: var(--ferry-primary);
+}
+
+.summary-item--success {
+    --kpi-accent: var(--ferry-success);
+}
+
+.summary-item--warning {
+    --kpi-accent: var(--ferry-warning);
+}
+
+.summary-item--accent {
+    --kpi-accent: var(--ferry-cta-bg);
 }
 
 .summary-item span {
-    color: #606266;
+    color: var(--ferry-text-muted);
     font-size: 13px;
+    font-weight: 600;
 }
 
 .summary-item strong {
-    color: #303133;
+    color: var(--ferry-text-primary);
     font-size: 22px;
+    font-weight: 800;
     line-height: 1.15;
     word-break: break-word;
 }

@@ -37,12 +37,14 @@ const feedback = ref(null)
 const summary = ref(null)
 const summaryLoading = ref(false)
 const summaryError = ref('')
+const recentResults = ref([])
 
 let scheduleSeq = 0
 let summarySeq = 0
 let previewSeq = 0
 let submitSeq = 0
 let feedbackTimer = null
+let recentSeq = 0
 
 const selectedSchedule = computed(() => {
     if (selectedScheduleId.value === null || selectedScheduleId.value === undefined) return null
@@ -90,6 +92,41 @@ function invalidatePreview() {
     preview.value = null
     previewKey.value = ''
     previewLoading.value = false
+}
+
+function clockTime(date = new Date()) {
+    const pad = value => String(value).padStart(2, '0')
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function appendRecentResults(items, result) {
+    const source = Array.isArray(items) && items.length
+        ? items
+        : [{
+            outcome: result.kind === 'success' ? 'SUCCESS' : 'FAILED',
+            failReason: result.reasons[0] || result.detail || result.title
+        }]
+    const submittedAt = clockTime()
+    const rows = source.map((item) => {
+        const outcome = item?.outcome || (result.kind === 'success' ? 'SUCCESS' : 'FAILED')
+        const meta = outcomeMeta(outcome)
+        const checkTime = formatDateTime(item?.checkTime)
+        const statusClass = outcome === 'SUCCESS'
+            ? 'is-success'
+            : outcome === 'FAILED' ? 'is-failure' : 'is-skipped'
+        return {
+            id: `${Date.now()}-${submitSeq}-${recentSeq++}`,
+            label: meta.label,
+            statusClass,
+            ticketId: item?.ticketId ?? null,
+            orderId: item?.orderId ?? null,
+            reason: outcome === 'SUCCESS'
+                ? '核验通过'
+                : (item?.failReason || result.reasons[0] || result.detail || '未提供原因'),
+            time: checkTime === '—' ? submittedAt : checkTime
+        }
+    })
+    recentResults.value = [...rows, ...recentResults.value].slice(0, 5)
 }
 
 async function focusInput({ select = false } = {}) {
@@ -218,12 +255,11 @@ async function handleSubmit() {
         const result = classifySubmitResult(data)
         feedback.value = result
         armFeedbackTimer(result)
+        appendRecentResults(data.items, result)
+        rawInput.value = ''
+        focusInput()
         if (result.kind === 'success' || result.kind === 'partial') {
-            rawInput.value = ''
-            focusInput()
             await loadSummary(selectedScheduleId.value)
-        } else {
-            focusInput({ select: true })
         }
     } catch (e) {
         if (seq !== submitSeq) return
@@ -364,6 +400,21 @@ onBeforeUnmount(() => {
                     :disabled="previewLoading"
                     @click="handleSubmit"
                 >确认检票</el-button>
+            </div>
+            <div v-if="recentResults.length" class="recent-results" aria-label="本次会话最近核验结果">
+                <div class="recent-heading">本次会话最近核验</div>
+                <div class="recent-strip">
+                    <div
+                        v-for="item in recentResults"
+                        :key="item.id"
+                        class="recent-item"
+                        :class="item.statusClass"
+                    >
+                        <strong>{{ item.label }}</strong>
+                        <span class="recent-reason">{{ item.reason }}</span>
+                        <time>{{ item.time }}</time>
+                    </div>
+                </div>
             </div>
             <div class="muted shortcut-tip">
                 快捷键：Enter 预览 / 再次 Enter 确认检票，F3 聚焦输入框
@@ -532,6 +583,73 @@ onBeforeUnmount(() => {
 .shortcut-tip {
     margin-top: 8px;
     font-size: 12px;
+}
+
+.recent-results {
+    margin-top: 12px;
+    min-width: 0;
+}
+
+.recent-heading {
+    margin-bottom: 6px;
+    color: var(--ferry-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.recent-strip {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    max-width: 100%;
+    overflow-x: auto;
+    padding-bottom: 2px;
+}
+
+.recent-item {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    max-width: 360px;
+    padding: 6px 10px;
+    border: 1px solid var(--ferry-border);
+    border-radius: 999px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.recent-item strong {
+    font-weight: 700;
+}
+
+.recent-item time {
+    color: var(--ferry-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.recent-item.is-success {
+    border-color: #86D4C9;
+    background: var(--ferry-success-bg);
+    color: #0F5F59;
+}
+
+.recent-item.is-failure {
+    border-color: #FCA5A5;
+    background: var(--ferry-danger-bg);
+    color: #991B1B;
+}
+
+.recent-item.is-skipped {
+    border-color: #E9CBB5;
+    background: var(--ferry-warning-bg);
+    color: #92400E;
+}
+
+.recent-reason {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .checkin-feedback {

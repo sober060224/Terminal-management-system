@@ -194,6 +194,44 @@ body {
     background: #F6FAFC;
 }
 
+.el-tag:not(.user-role-tag) {
+    --el-tag-bg-color: var(--ferry-primary-soft);
+    --el-tag-border-color: #9CCBDD;
+    --el-tag-text-color: var(--ferry-primary-hover);
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+.el-tag:not(.user-role-tag).el-tag--primary {
+    --el-tag-bg-color: var(--ferry-primary-soft);
+    --el-tag-border-color: #9CCBDD;
+    --el-tag-text-color: #075985;
+}
+
+.el-tag:not(.user-role-tag).el-tag--success {
+    --el-tag-bg-color: var(--ferry-success-bg);
+    --el-tag-border-color: #86D4C9;
+    --el-tag-text-color: #0F5F59;
+}
+
+.el-tag:not(.user-role-tag).el-tag--warning {
+    --el-tag-bg-color: var(--ferry-warning-bg);
+    --el-tag-border-color: #E9CBB5;
+    --el-tag-text-color: #92400E;
+}
+
+.el-tag:not(.user-role-tag).el-tag--danger {
+    --el-tag-bg-color: var(--ferry-danger-bg);
+    --el-tag-border-color: #FCA5A5;
+    --el-tag-text-color: #991B1B;
+}
+
+.el-tag:not(.user-role-tag).el-tag--info {
+    --el-tag-bg-color: #F1F5F9;
+    --el-tag-border-color: #CBD5E1;
+    --el-tag-text-color: #475569;
+}
+
 .table-actions {
     display: inline-flex;
     align-items: center;
@@ -489,6 +527,7 @@ body {
     border-right-color: transparent;
 }
 
+/* 斑马纹对所有数据表全局生效，不依赖 el-table 的 stripe 属性。 */
 .el-table__body-wrapper tbody tr.el-table__row > td.el-table__cell,
 .el-table__body-wrapper tbody tr.el-table__row > td.el-table__cell.el-table-fixed-column--left,
 .el-table__body-wrapper tbody tr.el-table__row > td.el-table__cell.el-table-fixed-column--right {

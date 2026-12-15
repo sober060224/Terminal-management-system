@@ -476,37 +476,42 @@ onBeforeUnmount(() => {
         />
 
         <section class="kpi-grid" v-loading="loading">
-            <div class="card kpi-card">
+            <div class="card kpi-card kpi-card--primary">
                 <span>有效票数</span>
                 <strong>{{ overview ? formatCount(overview.validTickets) : '—' }}</strong>
                 <small>按支付时间 · 历史开票 {{ overview ? formatCount(overview.issuedTickets) : '—' }}</small>
             </div>
-            <div class="card kpi-card">
+            <div class="card kpi-card kpi-card--warning">
                 <span>退票数</span>
                 <strong>{{ overview ? formatCount(overview.refundedTickets) : '—' }}</strong>
                 <small>区间退票张数</small>
             </div>
-            <div class="card kpi-card">
+            <div class="card kpi-card kpi-card--success">
                 <span>净收入</span>
                 <strong>{{ overview ? formatMoney(overview.netRevenue) : '—' }}</strong>
                 <small>已支付订单净额</small>
             </div>
-            <div class="card kpi-card">
+            <div class="card kpi-card kpi-card--danger">
                 <span>退票损失</span>
                 <strong>{{ overview ? formatMoney(overview.refundLoss) : '—' }}</strong>
                 <small>退票金额合计</small>
             </div>
-            <div class="card kpi-card">
+            <div class="card kpi-card kpi-card--primary">
                 <span>活跃班次数</span>
                 <strong>{{ overview ? formatCount(overview.scheduleCount) : '—' }}</strong>
                 <small>总座位数 {{ overview ? formatCount(overview.totalSeats) : '—' }}</small>
             </div>
-            <div class="card kpi-card">
+            <div class="card kpi-card kpi-card--success">
                 <span>平均上座率</span>
                 <strong>{{ overview ? formatPercent(overview.averageOccupancyRate) : '—' }}</strong>
                 <small>按发船时间 · 班次有效票数 {{ overview ? formatCount(overview.scheduleValidTickets) : '—' }}</small>
             </div>
-            <div class="card kpi-card" :class="{ 'kpi-warning': Number(overview?.lowOccupancyCount) > 0 }">
+            <div
+                class="card kpi-card"
+                :class="Number(overview?.lowOccupancyCount) > 0
+                    ? 'kpi-card--danger kpi-warning'
+                    : 'kpi-card--primary'"
+            >
                 <span>低上座率预警班次</span>
                 <strong>{{ overview ? formatCount(overview.lowOccupancyCount) : '—' }}</strong>
                 <small>低于 50% 的班次</small>
@@ -905,31 +910,74 @@ onBeforeUnmount(() => {
 }
 
 .kpi-card {
+    --kpi-accent: var(--ferry-primary);
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 8px;
     min-height: 118px;
+    overflow: hidden;
+    padding-left: 19px;
+}
+
+.kpi-card::before {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 4px;
+    background: var(--kpi-accent);
+    content: '';
+}
+
+.kpi-card::after {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--kpi-accent), transparent 82%);
+    content: '';
+    opacity: 0.8;
+}
+
+.kpi-card--primary {
+    --kpi-accent: var(--ferry-primary);
+}
+
+.kpi-card--success {
+    --kpi-accent: var(--ferry-success);
+}
+
+.kpi-card--warning {
+    --kpi-accent: var(--ferry-warning);
+}
+
+.kpi-card--danger {
+    --kpi-accent: var(--ferry-danger);
 }
 
 .kpi-card span {
-    color: #606266;
+    color: var(--ferry-text-muted);
     font-size: 13px;
+    font-weight: 600;
 }
 
 .kpi-card strong {
-    color: #303133;
+    color: var(--ferry-text-primary);
     font-size: 24px;
+    font-weight: 800;
     line-height: 1.1;
     word-break: break-word;
 }
 
 .kpi-card small {
-    color: #909399;
+    color: var(--ferry-text-muted);
     font-size: 12px;
 }
 
 .kpi-warning strong {
-    color: #c45656;
+    color: var(--ferry-danger);
 }
 
 .report-section {
@@ -1010,13 +1058,13 @@ onBeforeUnmount(() => {
 }
 
 :deep(.low-occupancy-row) {
-    --el-table-tr-bg-color: #fef0f0;
-    color: #c45656;
+    --el-table-tr-bg-color: var(--ferry-danger-bg);
+    color: var(--ferry-danger);
 }
 
 :deep(.low-occupancy-row td.el-table__cell) {
-    background: #fef0f0 !important;
-    color: #c45656;
+    background: var(--ferry-danger-bg) !important;
+    color: var(--ferry-danger);
 }
 
 @media (max-width: 1320px) {
