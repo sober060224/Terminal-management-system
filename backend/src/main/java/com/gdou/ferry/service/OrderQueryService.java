@@ -218,12 +218,33 @@ public class OrderQueryService {
                 .findAllById(tickets.values().stream().flatMap(List::stream)
                         .map(Ticket::getSeatId).distinct().toList())
                 .stream().collect(Collectors.toMap(Seat::getId, Seat::getSeatNo));
+        List<Long> routeIds = schedules.values().stream()
+                .map(Schedule::getRouteId).filter(id -> id != null).distinct().toList();
+        Map<Long, Route> routes = new HashMap<>();
+        if (!routeIds.isEmpty()) {
+            routeRepository.findAllById(routeIds).forEach(r -> routes.put(r.getId(), r));
+        }
+        List<Long> shipIds = schedules.values().stream()
+                .map(Schedule::getShipId).filter(id -> id != null).distinct().toList();
+        Map<Long, Ship> ships = new HashMap<>();
+        if (!shipIds.isEmpty()) {
+            shipRepository.findAllById(shipIds).forEach(s -> ships.put(s.getId(), s));
+        }
         return orders.stream()
-                .map(order -> OrderRowView.of(order,
-                        tickets.getOrDefault(order.getId(), List.of()).stream()
-                                .map(ticket -> TicketView.of(ticket, seatNos.get(ticket.getSeatId()),
-                                        departTimeOf(schedules.get(ticket.getScheduleId())))).toList(),
-                        routeIdOf(schedules.get(order.getScheduleId()))))
+                .map(order -> {
+                    Schedule orderSchedule = schedules.get(order.getScheduleId());
+                    Route route = orderSchedule == null ? null : routes.get(orderSchedule.getRouteId());
+                    Ship ship = orderSchedule == null ? null : ships.get(orderSchedule.getShipId());
+                    return OrderRowView.of(order,
+                            tickets.getOrDefault(order.getId(), List.of()).stream()
+                                    .map(ticket -> TicketView.of(ticket, seatNos.get(ticket.getSeatId()),
+                                            departTimeOf(schedules.get(ticket.getScheduleId())))).toList(),
+                            routeIdOf(orderSchedule),
+                            route == null ? null : route.getRouteName(),
+                            route == null ? null : route.getStartPort(),
+                            route == null ? null : route.getEndPort(),
+                            ship == null ? null : ship.getShipName());
+                })
                 .toList();
     }
 

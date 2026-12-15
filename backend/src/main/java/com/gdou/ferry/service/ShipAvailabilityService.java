@@ -8,7 +8,9 @@ import com.gdou.ferry.entity.Schedule;
 import com.gdou.ferry.entity.Ship;
 import com.gdou.ferry.repository.RouteRepository;
 import com.gdou.ferry.repository.ScheduleRepository;
+import com.gdou.ferry.repository.SeatRepository;
 import com.gdou.ferry.repository.ShipRepository;
+import com.gdou.ferry.repository.TicketRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,22 +18,23 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
- * 模块二·港口空闲船只（docs/api.md §8.7）。
+ * 模块二·港口空闲船只与三端实时航线态势图（docs/api.md §8.7）。
  *
- * <p>为「安排班次」提供只读的调度参考：按航线起止港与班次时间推导每艘船当前在哪、
- * 什么时候有空，不新增表结构、不写任何业务数据，也不改变现有排班校验。
- *
- * <p>位置推导口径（都只看未取消、未删除的班次）：
+ * <p>位置推导口径（均只看未取消、未删除的班次）：
  * <ol>
  *   <li>若当前时间落在某班次 {@code [depart, arrive)} 内 → 在途，港口为 null；</li>
  *   <li>否则看最近一次已到达（{@code arrive <= now}）的班次 → 在该航线到达港；</li>
@@ -39,8 +42,8 @@ import java.util.Set;
  *   <li>没有任何有效班次 → 未定位。</li>
  * </ol>
  *
- * <p>是否空闲：船舶状态必须为「正常」；若传了排班时段，
- * 该船在该时段内不能有任何未删除班次（与新增/批量排班的 {@code existsOverlapping} 同口径）。
+ * <p>管理端 {@link #idleShips} 保留全量调度与排班时段冲突预测；
+ * 售票员端 {@link #liveMapForSeller} 与乘客端 {@link #liveMapForPassenger} 按角色做严格数据隔离。
  */
 @Service
 public class ShipAvailabilityService {
@@ -49,18 +52,29 @@ public class ShipAvailabilityService {
     static final String LOCATION_IN_TRANSIT = "IN_TRANSIT";
     static final String LOCATION_UNLOCATED = "UNLOCATED";
 
+    static final String SCOPE_PASSENGER = "PASSENGER";
+    static final String SCOPE_SELLER = "SELLER";
+
+    private static final int MAX_UPCOMING_PER_PORT = 5;
+
     private final ShipRepository shipRepository;
     private final RouteRepository routeRepository;
     private final ScheduleRepository scheduleRepository;
+    private final SeatRepository seatRepository;
+    private final TicketRepository ticketRepository;
     private final Clock clock;
 
     public ShipAvailabilityService(ShipRepository shipRepository,
                                    RouteRepository routeRepository,
                                    ScheduleRepository scheduleRepository,
+                                   SeatRepository seatRepository,
+                                   TicketRepository ticketRepository,
                                    Clock clock) {
         this.shipRepository = shipRepository;
         this.routeRepository = routeRepository;
         this.scheduleRepository = scheduleRepository;
+        this.seatRepository = seatRepository;
+        this.ticketRepository = ticketRepository;
         this.clock = clock;
     }
 
@@ -77,7 +91,7 @@ public class ShipAvailabilityService {
                     ErrorCodes.VALIDATION_ERROR);
         }
 
-        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
         List<Route> routes = routeRepository.findAll();
         Map<Long, Route> routeById = new LinkedHashMap<>();
         Set<String> portNames = new LinkedHashSet<>();
@@ -89,10 +103,26 @@ public class ShipAvailabilityService {
 
         List<Ship> ships = shipRepository.findAll();
         List<Long> shipIds = ships.stream().map(Ship::getId).toList();
-        Map<Long, List<Schedule>> schedulesByShip = new HashMap<>();
+        Map<Long, Schedule> activeByShip = new HashMap<>();
+        Map<Long, Schedule> lastArrivedByShip = new HashMap<>();
+        Map<Long, Schedule> nextDepartureByShip = new HashMap<>();
+        Set<Long> overlappingShips = new HashSet<>();
+
         if (!shipIds.isEmpty()) {
-            for (Schedule schedule : scheduleRepository.findByShipIdInOrderByDepartTimeAsc(shipIds)) {
-                schedulesByShip.computeIfAbsent(schedule.getShipId(), key -> new ArrayList<>()).add(schedule);
+            for (Schedule schedule : scheduleRepository.findActiveAt(shipIds, now)) {
+                activeByShip.merge(schedule.getShipId(), schedule,
+                        (a, b) -> b.getDepartTime().isAfter(a.getDepartTime()) ? b : a);
+            }
+            for (Schedule schedule : scheduleRepository.findLatestArrivedBefore(shipIds, now)) {
+                lastArrivedByShip.merge(schedule.getShipId(), schedule,
+                        (a, b) -> b.getArriveTime().isAfter(a.getArriveTime()) ? b : a);
+            }
+            for (Schedule schedule : scheduleRepository.findEarliestUpcomingAfter(shipIds, now)) {
+                nextDepartureByShip.merge(schedule.getShipId(), schedule,
+                        (a, b) -> b.getDepartTime().isBefore(a.getDepartTime()) ? b : a);
+            }
+            if (hasFrom) {
+                overlappingShips.addAll(scheduleRepository.findShipIdsOverlapping(shipIds, departTime, arriveTime));
             }
         }
 
@@ -100,18 +130,10 @@ public class ShipAvailabilityService {
         Map<String, List<PortViews.ShipLocation>> busyByPort = new LinkedHashMap<>();
         List<PortViews.ShipLocation> inTransit = new ArrayList<>();
         List<PortViews.ShipLocation> unlocated = new ArrayList<>();
-        String portFilter = port == null || port.isBlank() ? null : port.trim();
+        String portFilter = normalizePort(port);
 
         for (Ship ship : ships) {
-            List<Schedule> all = schedulesByShip.getOrDefault(ship.getId(), List.of());
-            List<Schedule> effective = all.stream()
-                    .filter(schedule -> !"已取消".equals(schedule.getStatus()))
-                    .toList();
-
-            Schedule active = effective.stream()
-                    .filter(s -> !s.getDepartTime().isAfter(now) && s.getArriveTime().isAfter(now))
-                    .max(Comparator.comparing(Schedule::getDepartTime))
-                    .orElse(null);
+            Schedule active = activeByShip.get(ship.getId());
             if (active != null) {
                 Route route = routeById.get(active.getRouteId());
                 inTransit.add(toLocation(ship, LOCATION_IN_TRANSIT, null, false, "在途",
@@ -119,14 +141,8 @@ public class ShipAvailabilityService {
                 continue;
             }
 
-            Schedule lastArrived = effective.stream()
-                    .filter(s -> !s.getArriveTime().isAfter(now))
-                    .max(Comparator.comparing(Schedule::getArriveTime))
-                    .orElse(null);
-            Schedule nextDeparture = effective.stream()
-                    .filter(s -> s.getDepartTime().isAfter(now))
-                    .min(Comparator.comparing(Schedule::getDepartTime))
-                    .orElse(null);
+            Schedule lastArrived = lastArrivedByShip.get(ship.getId());
+            Schedule nextDeparture = nextDepartureByShip.get(ship.getId());
 
             String currentPort;
             Route locationRoute;
@@ -146,7 +162,7 @@ public class ShipAvailabilityService {
             }
 
             boolean statusOk = "正常".equals(ship.getStatus());
-            boolean windowConflict = hasFrom && hasOverlap(all, departTime, arriveTime);
+            boolean windowConflict = hasFrom && overlappingShips.contains(ship.getId());
             boolean idle = statusOk && !windowConflict;
 
             if (currentPort == null) {
@@ -186,16 +202,249 @@ public class ShipAvailabilityService {
                 inTransit, unlocated, routeInfos);
     }
 
+    /** 乘客视角实时航线地图（仅公开运营态，不返回内部统计与停运/维修信息）。 */
+    @Transactional(readOnly = true)
+    public PortViews.LiveMapView liveMapForPassenger(String port) {
+        return buildLiveMap(port, false);
+    }
+
+    /** 售票员视角实时航线态势图（含在途/近期班次已售、余票与已检统计，不含管理排班冲突与草稿）。 */
+    @Transactional(readOnly = true)
+    public PortViews.LiveMapView liveMapForSeller(String port) {
+        return buildLiveMap(port, true);
+    }
+
+    private PortViews.LiveMapView buildLiveMap(String port, boolean includeStaffMetrics) {
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        String portFilter = normalizePort(port);
+
+        List<Route> activeRoutes = routeRepository.findAll().stream()
+                .filter(r -> "正常".equals(r.getStatus()))
+                .toList();
+        Map<Long, Route> routeById = new LinkedHashMap<>();
+        Set<String> portNames = new LinkedHashSet<>();
+        for (Route route : activeRoutes) {
+            routeById.put(route.getId(), route);
+            addPort(portNames, route.getStartPort());
+            addPort(portNames, route.getEndPort());
+        }
+
+        List<Ship> normalShips = shipRepository.findAll().stream()
+                .filter(s -> "正常".equals(s.getStatus()))
+                .toList();
+        Map<Long, Ship> shipById = normalShips.stream()
+                .collect(Collectors.toMap(Ship::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+        List<Long> shipIds = normalShips.stream().map(Ship::getId).toList();
+
+        Map<Long, Schedule> activeByShip = new HashMap<>();
+        Map<Long, Schedule> lastArrivedByShip = new HashMap<>();
+        Map<Long, Schedule> nextDepartureByShip = new HashMap<>();
+        if (!shipIds.isEmpty()) {
+            for (Schedule schedule : scheduleRepository.findActiveAt(shipIds, now)) {
+                if ("待发布".equals(schedule.getStatus())) {
+                    continue;
+                }
+                activeByShip.merge(schedule.getShipId(), schedule,
+                        (a, b) -> b.getDepartTime().isAfter(a.getDepartTime()) ? b : a);
+            }
+            for (Schedule schedule : scheduleRepository.findLatestArrivedBefore(shipIds, now)) {
+                if ("待发布".equals(schedule.getStatus())) {
+                    continue;
+                }
+                lastArrivedByShip.merge(schedule.getShipId(), schedule,
+                        (a, b) -> b.getArriveTime().isAfter(a.getArriveTime()) ? b : a);
+            }
+            for (Schedule schedule : scheduleRepository.findEarliestUpcomingAfter(shipIds, now)) {
+                if ("待发布".equals(schedule.getStatus())) {
+                    continue;
+                }
+                nextDepartureByShip.merge(schedule.getShipId(), schedule,
+                        (a, b) -> b.getDepartTime().isBefore(a.getDepartTime()) ? b : a);
+            }
+        }
+
+        List<Schedule> onSaleUpcoming = scheduleRepository.findOnSaleUpcoming(now).stream()
+                .filter(s -> routeById.containsKey(s.getRouteId()) && shipById.containsKey(s.getShipId()))
+                .toList();
+        Map<Long, Schedule> nextOnSaleByShip = new HashMap<>();
+        Map<String, List<Schedule>> upcomingByPort = new LinkedHashMap<>();
+        for (Schedule schedule : onSaleUpcoming) {
+            nextOnSaleByShip.putIfAbsent(schedule.getShipId(), schedule);
+            Route route = routeById.get(schedule.getRouteId());
+            if (route != null && route.getStartPort() != null) {
+                upcomingByPort.computeIfAbsent(route.getStartPort(), k -> new ArrayList<>()).add(schedule);
+            }
+        }
+
+        List<Schedule> transitSchedules = new ArrayList<>();
+        Map<String, List<PortViews.LiveDockedShip>> dockedByPort = new LinkedHashMap<>();
+        for (Ship ship : normalShips) {
+            Schedule active = activeByShip.get(ship.getId());
+            if (active != null) {
+                if (routeById.containsKey(active.getRouteId())) {
+                    transitSchedules.add(active);
+                }
+                // 船只正在停运航线上航行时同样不在港停泊，直接跳过停泊推导
+                continue;
+            }
+            Schedule lastArrived = lastArrivedByShip.get(ship.getId());
+            Schedule nextDeparture = nextDepartureByShip.get(ship.getId());
+            String currentPort = null;
+            if (lastArrived != null) {
+                Route route = routeById.get(lastArrived.getRouteId());
+                if (route != null) {
+                    currentPort = route.getEndPort();
+                }
+            } else if (nextDeparture != null) {
+                Route route = routeById.get(nextDeparture.getRouteId());
+                if (route != null) {
+                    currentPort = route.getStartPort();
+                }
+            }
+            if (currentPort != null) {
+                addPort(portNames, currentPort);
+                Schedule nextOnSale = nextOnSaleByShip.get(ship.getId());
+                Route nextRoute = nextOnSale == null ? null : routeById.get(nextOnSale.getRouteId());
+                dockedByPort.computeIfAbsent(currentPort, k -> new ArrayList<>())
+                        .add(new PortViews.LiveDockedShip(
+                                ship.getId(),
+                                ship.getShipName(),
+                                ship.getShipType(),
+                                ship.getTotalSeats(),
+                                nextOnSale == null ? null : nextOnSale.getId(),
+                                nextRoute == null ? null : nextRoute.getRouteName(),
+                                nextOnSale == null ? null : nextOnSale.getDepartTime()));
+            }
+        }
+
+        // 汇总需要统计座位数与检票数的班次 ID（批量查询，避免 N+1）
+        Set<Long> statScheduleIds = new LinkedHashSet<>();
+        if (includeStaffMetrics) {
+            for (Schedule s : transitSchedules) {
+                statScheduleIds.add(s.getId());
+            }
+        }
+        Map<String, List<Schedule>> limitedUpcomingByPort = new LinkedHashMap<>();
+        for (String name : portNames) {
+            if (portFilter != null && !portFilter.equals(name)) {
+                continue;
+            }
+            List<Schedule> portUpcoming = upcomingByPort.getOrDefault(name, List.of());
+            List<Schedule> capped = portUpcoming.size() > MAX_UPCOMING_PER_PORT
+                    ? portUpcoming.subList(0, MAX_UPCOMING_PER_PORT)
+                    : portUpcoming;
+            limitedUpcomingByPort.put(name, capped);
+            for (Schedule s : capped) {
+                statScheduleIds.add(s.getId());
+            }
+        }
+
+        Map<Long, SeatRepository.SeatCountSummary> seatStats = new HashMap<>();
+        Map<Long, Long> checkedInStats = new HashMap<>();
+        if (!statScheduleIds.isEmpty()) {
+            for (SeatRepository.SeatCountSummary summary : seatRepository.summarizeByScheduleIds(statScheduleIds, now)) {
+                seatStats.put(summary.getScheduleId(), summary);
+            }
+            if (includeStaffMetrics) {
+                for (TicketRepository.ScheduleCount count : ticketRepository.countCheckedInByScheduleIds(statScheduleIds)) {
+                    checkedInStats.put(count.getScheduleId(), count.getTotal());
+                }
+            }
+        }
+
+        List<PortViews.LiveTransitShip> inTransit = transitSchedules.stream()
+                .sorted(Comparator.comparing(Schedule::getDepartTime).thenComparing(Schedule::getId))
+                .map(schedule -> {
+                    Ship ship = shipById.get(schedule.getShipId());
+                    Route route = routeById.get(schedule.getRouteId());
+                    Long sold = null;
+                    Long remaining = null;
+                    Long checkedIn = null;
+                    if (includeStaffMetrics) {
+                        SeatRepository.SeatCountSummary seatSummary = seatStats.get(schedule.getId());
+                        long soldCnt = seatSummary == null ? 0L : seatSummary.getSoldCount();
+                        long takenCnt = seatSummary == null ? 0L : seatSummary.getUnavailableCount();
+                        sold = soldCnt;
+                        remaining = Math.max(0L, schedule.getTotalSeats() - takenCnt);
+                        checkedIn = checkedInStats.getOrDefault(schedule.getId(), 0L);
+                    }
+                    return new PortViews.LiveTransitShip(
+                            schedule.getId(),
+                            ship.getId(),
+                            ship.getShipName(),
+                            ship.getShipType(),
+                            ship.getTotalSeats(),
+                            route.getId(),
+                            route.getRouteName(),
+                            route.getStartPort(),
+                            route.getEndPort(),
+                            schedule.getDepartTime(),
+                            schedule.getArriveTime(),
+                            progressPercent(schedule, now),
+                            schedule.getStatus(),
+                            sold,
+                            remaining,
+                            checkedIn);
+                })
+                .toList();
+
+        List<PortViews.LivePortGroup> groups = new ArrayList<>();
+        for (String name : portNames) {
+            if (portFilter != null && !portFilter.equals(name)) {
+                continue;
+            }
+            List<PortViews.LiveDockedShip> docked = dockedByPort.getOrDefault(name, List.of());
+            List<Schedule> allUpcoming = upcomingByPort.getOrDefault(name, List.of());
+            List<PortViews.LiveUpcomingSchedule> upcomingViews = limitedUpcomingByPort
+                    .getOrDefault(name, List.of()).stream()
+                    .map(schedule -> {
+                        Route route = routeById.get(schedule.getRouteId());
+                        Ship ship = shipById.get(schedule.getShipId());
+                        SeatRepository.SeatCountSummary seatSummary = seatStats.get(schedule.getId());
+                        long soldCnt = seatSummary == null ? 0L : seatSummary.getSoldCount();
+                        long takenCnt = seatSummary == null ? 0L : seatSummary.getUnavailableCount();
+                        long remainingCnt = Math.max(0L, schedule.getTotalSeats() - takenCnt);
+                        return new PortViews.LiveUpcomingSchedule(
+                                schedule.getId(),
+                                route.getId(),
+                                route.getRouteName(),
+                                route.getStartPort(),
+                                route.getEndPort(),
+                                ship.getId(),
+                                ship.getShipName(),
+                                schedule.getDepartTime(),
+                                schedule.getArriveTime(),
+                                schedule.getPrice(),
+                                schedule.getTotalSeats(),
+                                includeStaffMetrics ? soldCnt : null,
+                                remainingCnt,
+                                includeStaffMetrics ? checkedInStats.getOrDefault(schedule.getId(), 0L) : null);
+                    })
+                    .toList();
+            groups.add(new PortViews.LivePortGroup(name, docked.size(), docked, allUpcoming.size(), upcomingViews));
+        }
+
+        List<PortViews.RouteInfo> routeInfos = activeRoutes.stream()
+                .map(r -> new PortViews.RouteInfo(r.getId(), r.getRouteName(), r.getStartPort(),
+                        r.getEndPort(), r.getDurationMin(), r.getStatus()))
+                .toList();
+
+        return new PortViews.LiveMapView(
+                includeStaffMetrics ? SCOPE_SELLER : SCOPE_PASSENGER,
+                now,
+                groups,
+                inTransit,
+                routeInfos);
+    }
+
+    private static String normalizePort(String port) {
+        return port == null || port.isBlank() ? null : port.trim();
+    }
+
     private static void addPort(Set<String> ports, String port) {
         if (port != null && !port.isBlank()) {
             ports.add(port);
         }
-    }
-
-    private static boolean hasOverlap(List<Schedule> schedules,
-                                      LocalDateTime from, LocalDateTime to) {
-        return schedules.stream().anyMatch(s ->
-                s.getDepartTime().isBefore(to) && s.getArriveTime().isAfter(from));
     }
 
     private static String busyReason(boolean statusOk, boolean windowConflict) {
@@ -239,7 +488,8 @@ public class ShipAvailabilityService {
                 route == null ? null : route.getEndPort(),
                 schedule == null ? null : schedule.getDepartTime(),
                 schedule == null ? null : schedule.getArriveTime(),
-                progress
+                progress,
+                schedule == null ? null : schedule.getId()
         );
     }
 }

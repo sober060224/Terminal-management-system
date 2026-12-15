@@ -11,11 +11,14 @@ import com.gdou.ferry.entity.RouteFare;
 import com.gdou.ferry.repository.RouteFareRepository;
 import com.gdou.ferry.repository.RouteRepository;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +31,9 @@ import java.util.Map;
  */
 @Service
 public class RouteFareService {
+
+    /** 与 schedule.price DECIMAL(10,2)（最多 8 位整数、2 位小数）对齐，防止标准价带入排班必败。 */
+    static final BigDecimal MAX_STANDARD_PRICE = new BigDecimal("99999999.99");
 
     private final RouteRepository routeRepository;
     private final RouteFareRepository routeFareRepository;
@@ -46,7 +52,9 @@ public class RouteFareService {
      */
     @Transactional(readOnly = true)
     public PageView<RouteFareView> search(String port, Integer page, Integer size) {
-        Page<Route> routes = routeRepository.searchByPort(blankToNull(port), PageQuery.toPageable(page, size));
+        Page<Route> routes = routeRepository.searchByPort(
+                blankToNull(port),
+                PageQuery.toPageable(page, size, Sort.by(Sort.Direction.ASC, "id")));
         List<Long> routeIds = routes.getContent().stream().map(Route::getId).toList();
         Map<Long, RouteFare> fareByRoute = new HashMap<>();
         if (!routeIds.isEmpty()) {
@@ -87,8 +95,8 @@ public class RouteFareService {
             created.setRouteId(routeId);
             return created;
         });
-        fare.setBasePrice(form.basePrice());
-        fare.setExtraFee(form.extraFee());
+        fare.setBasePrice(form.basePrice().setScale(2, RoundingMode.HALF_UP));
+        fare.setExtraFee(form.extraFee().setScale(2, RoundingMode.HALF_UP));
         RouteFare saved = routeFareRepository.save(fare);
         return RouteFareView.of(route, saved);
     }
@@ -112,6 +120,10 @@ public class RouteFareService {
         }
         if (form.extraFee() == null || form.extraFee().signum() < 0) {
             throw new BizException("航程附加费不能为负数", HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR);
+        }
+        if (form.basePrice().add(form.extraFee()).compareTo(MAX_STANDARD_PRICE) > 0) {
+            throw new BizException("标准票价（基础票价 + 航程附加费）不能超过 99999999.99",
+                    HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR);
         }
     }
 

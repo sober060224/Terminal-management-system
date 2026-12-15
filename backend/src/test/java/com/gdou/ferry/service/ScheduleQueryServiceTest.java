@@ -92,7 +92,9 @@ class ScheduleQueryServiceTest {
         assertEquals("海安线", row.get("routeName"));
         assertEquals("徐闻港", row.get("startPort"));
         assertEquals("海口新海港", row.get("endPort"));
+        assertEquals(60, row.get("durationMin"));
         assertEquals("紫荆二十二号", row.get("shipName"));
+        assertEquals("高速船", row.get("shipType"));
         assertEquals(73L, row.get("remainingSeats"));
     }
 
@@ -147,7 +149,9 @@ class ScheduleQueryServiceTest {
         assertNull(row.get("routeName"));
         assertNull(row.get("startPort"));
         assertNull(row.get("endPort"));
+        assertNull(row.get("durationMin"));
         assertNull(row.get("shipName"));
+        assertNull(row.get("shipType"));
         assertEquals(50L, row.get("remainingSeats"));
     }
 
@@ -246,6 +250,7 @@ class ScheduleQueryServiceTest {
         r.setRouteName(name);
         r.setStartPort(startPort);
         r.setEndPort(endPort);
+        r.setDurationMin(60);
         return r;
     }
 
@@ -253,6 +258,7 @@ class ScheduleQueryServiceTest {
         Ship s = new Ship();
         s.setId(id);
         s.setShipName(name);
+        s.setShipType("高速船");
         return s;
     }
 
