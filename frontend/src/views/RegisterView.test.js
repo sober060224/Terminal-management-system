@@ -136,4 +136,28 @@ describe('RegisterView', () => {
             query: { username: 'server_user' }
         })
     })
+
+    it('接口未返回用户名时使用表单用户名收录本人并跳转登录页', async () => {
+        mocks.register.mockResolvedValue({
+            data: {
+                role: 'PASSENGER',
+                name: '张三',
+                phone: '13800138000',
+                idCard: '44010019900101100X'
+            }
+        })
+        mountPage()
+        await flushPromises()
+        await fillValidForm()
+        await submitForm()
+
+        expect(mocks.ensure).toHaveBeenCalledWith(
+            expect.objectContaining({ username: 'form_user', role: 'PASSENGER' }),
+            { force: true }
+        )
+        expect(mocks.push).toHaveBeenCalledWith({
+            path: '/login',
+            query: { username: 'form_user' }
+        })
+    })
 })

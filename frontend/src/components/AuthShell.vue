@@ -384,6 +384,13 @@ defineProps({
     line-height: 1.3;
 }
 
+.auth-card :deep(.el-form-item__error) {
+    position: static;
+    width: 100%;
+    padding-top: 4px;
+    line-height: 1.35;
+}
+
 .auth-card :deep(.el-input__wrapper) {
     border-radius: 10px;
     background: #fbfdfe;
@@ -482,7 +489,7 @@ defineProps({
     }
 
     .auth-card :deep(.el-form-item) {
-        margin-bottom: 9px;
+        margin-bottom: 12px;
     }
 
     .auth-card :deep(.el-form-item__label) {

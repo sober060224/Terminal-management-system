@@ -66,7 +66,12 @@ async function submit() {
             phone: normalizePhone(form.phone),
             idCard: normalizeIdCard(form.idCard)
         })
-        const ensured = ensureSelfPreset(res.data, { force: true })
+        const responseData = res?.data && typeof res.data === 'object' ? res.data : {}
+        const returnedUsername = typeof responseData.username === 'string'
+            ? responseData.username.trim()
+            : ''
+        const username = returnedUsername || form.username.trim()
+        const ensured = ensureSelfPreset({ ...responseData, username }, { force: true })
         if (ensured.action !== 'skipped' && ensured.persisted) {
             ElMessage.success('注册成功，已将本人加入常用乘客，请登录')
         } else if (ensured.action !== 'skipped' && !ensured.persisted) {
@@ -74,12 +79,9 @@ async function submit() {
         } else {
             ElMessage.success('注册成功，请登录')
         }
-        const returnedUsername = typeof res.data?.username === 'string'
-            ? res.data.username.trim()
-            : ''
         router.push({
             path: '/login',
-            query: { username: returnedUsername || form.username.trim() }
+            query: { username }
         })
     } catch (e) {
         errorText.value = e.message || '注册失败'
@@ -212,6 +214,7 @@ async function submit() {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 14px;
+    row-gap: 2px;
 }
 
 .span-2 {
