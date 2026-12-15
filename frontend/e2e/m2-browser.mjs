@@ -74,7 +74,8 @@ check('管理员登录后落 /admin', (await page.evaluate(() => window.location
 const pages = [
     { hash: '#/admin/routes', keyword: '航线', label: '航线管理', shot: 'm2-01-routes.png' },
     { hash: '#/admin/ships', keyword: '船舶', label: '船舶管理', shot: 'm2-02-ships.png' },
-    { hash: '#/admin/schedules', keyword: '班次', label: '班次管理', shot: 'm2-03-schedules.png' }
+    { hash: '#/admin/schedules', keyword: '班次', label: '班次管理', shot: 'm2-03-schedules.png' },
+    { hash: '#/admin/route-fares', keyword: '票价', label: '票价标准', shot: 'm2-07-route-fares.png' }
 ]
 
 for (const p of pages) {
@@ -93,6 +94,23 @@ for (const p of pages) {
 
     await page.screenshot({ path: path.join(SHOTS, p.shot), fullPage: true })
 }
+
+// ---------- 票价标准（§8.8）：选航线后自动带入默认票价 ----------
+console.log('\n[票价标准] 排班弹窗自动带入')
+await page.goto(`${BASE}/#/admin/schedules`, { waitUntil: 'networkidle' })
+await page.waitForTimeout(600)
+await page.getByRole('button', { name: '新增班次' }).click()
+const fareDialog = page.locator('.el-dialog:visible').first()
+await fareDialog.waitFor({ timeout: 5000 })
+await fareDialog.locator('.el-select').first().click()
+await page.locator('.el-select-dropdown__item:visible').filter({ hasText: '广州-香港' }).first().click()
+await page.waitForTimeout(800)
+const autoPrice = await fareDialog.locator('.el-input-number input').first().inputValue().catch(() => '')
+check('新增班次选航线后自动带入标准价 150', Number(autoPrice), 150)
+const fareHint = await fareDialog.locator('.arrive-tip').filter({ hasText: '票价标准' }).first().innerText().catch(() => '')
+check('弹窗提示标准价来源', fareHint.includes('标准价'), true)
+await fareDialog.getByRole('button', { name: '取消' }).click().catch(() => {})
+await page.waitForTimeout(300)
 
 // ---------- 班次详情页（P1-2 回归防线：契约是 data = {schedule, seats} 嵌套） ----------
 // 前端若按扁平读取（data.id / data.routeName ...），详情页字段会长成空文本，下面的非空断言必须失败。

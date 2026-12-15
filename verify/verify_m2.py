@@ -846,6 +846,32 @@ def main():
     else:
         failures.append("重新排班没有返回 id，跳过只改票价用例")
 
+    # 7.7 航线票价标准（§8.8）：upsert / lookup / 校验 / 清除
+    print("\n[9] 航线票价标准：基础价 + 航程附加费")
+    st, body = admin.put(f"/api/admin/route-fares/{route_work}", {"basePrice": 100, "extraFee": 50})
+    check_status("票价标准保存 200", st, body, 200)
+    check("标准价 = 基础价 + 附加费",
+          ((body.get("data") or {}).get("standardPrice") if isinstance(body, dict) else None), 150, body)
+    st, body = admin.get_json(f"/api/admin/route-fares/{route_work}")
+    check_status("票价标准查询 200", st, body, 200)
+    check("查询标准价 150",
+          ((body.get("data") or {}).get("standardPrice") if isinstance(body, dict) else None), 150, body)
+
+    st, body = admin.put(f"/api/admin/route-fares/{route_work}", {"basePrice": 0, "extraFee": 0})
+    check_status("基础价 0 返回 400", st, body, 400)
+    st, body = admin.put(f"/api/admin/route-fares/{route_work}", {"basePrice": 100, "extraFee": -1})
+    check_status("附加费负数返回 400", st, body, 400)
+    st, body = admin.put("/api/admin/route-fares/999999", {"basePrice": 100, "extraFee": 0})
+    check_status("不存在的航线保存返回 404", st, body, 404)
+
+    st, body = admin.delete(f"/api/admin/route-fares/{route_work}")
+    check_status("清除票价标准 200", st, body, 200)
+    st, body = admin.get_json(f"/api/admin/route-fares/{route_work}")
+    check_status("清除后查询 200", st, body, 200)
+    check("清除后 data 为 null", (body.get("data") if isinstance(body, dict) else None), None, body)
+    st, body = admin.delete(f"/api/admin/route-fares/{route_work}")
+    check_status("重复清除返回 404", st, body, 404)
+
     return 0 if not failures else 1
 
 

@@ -1,4 +1,4 @@
-import { createApp } from 'vue'
+﻿import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
@@ -15,6 +15,7 @@ import {
     Guide,
     List,
     Menu,
+    Money,
     Ship,
     Tickets,
     TrendCharts,
@@ -26,7 +27,7 @@ import './styles/main.css'
 
 const app = createApp(App)
 
-// 图标按实测白名单注册（navigation.js 的 13 个菜单图标 + LayoutShell.vue 的 ArrowDown / Menu），
+// 图标按实测白名单注册（navigation.js 的 14 个菜单图标 + LayoutShell.vue 的 ArrowDown / Menu），
 // 保留动态字符串 <component :is="m.icon"/> 渲染能力，避免把未使用的图标打进入口包。
 const REGISTERED_ICONS = {
     ArrowDown,
@@ -40,6 +41,7 @@ const REGISTERED_ICONS = {
     Guide,
     List,
     Menu,
+    Money,
     Ship,
     Tickets,
     TrendCharts,
