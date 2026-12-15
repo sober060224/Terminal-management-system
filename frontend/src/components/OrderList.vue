@@ -10,7 +10,7 @@ import {
     orderStatusTagType,
     ticketDisplayStatus
 } from '../utils/ticketDisplay'
-import { formatDateTime, formatMoney } from '../utils/format'
+import { formatDateTime, formatMoney, formatMoneyNumber, formatRouteParts } from '../utils/format'
 import { copyText } from '../utils/clipboard'
 import { formatPaymentCountdown, paymentRemainingMs } from '../utils/orderCountdown'
 
@@ -48,6 +48,30 @@ let qrSeq = 0
 const acting = ref(false)
 const nowMs = ref(Date.now())
 let paymentTimer = null
+
+// 12306 梯次退票手续费实时试算（与后端 FareRules 对齐：>2h 全额退，<=2h 扣 20%）
+const refundPreview = computed(() => {
+    const ticket = refundTicket.value
+    if (!ticket) return null
+    const price = Number(ticket.price)
+    if (!Number.isFinite(price)) return null
+    const raw = typeof ticket.departTime === 'string' ? ticket.departTime.trim().replace(' ', 'T') : ''
+    const departMs = raw ? Date.parse(raw) : NaN
+    if (!Number.isFinite(departMs)) {
+        return { hoursText: '以系统核定为准', feeRate: 0, feeAmount: 0, refundAmount: price, uncertain: true }
+    }
+    const diffMs = departMs - Date.now()
+    if (diffMs <= 0) {
+        return { hoursText: '已过发船时间', feeRate: 100, feeAmount: price, refundAmount: 0, departed: true }
+    }
+    const hours = diffMs / (3600 * 1000)
+    const free = hours > 2
+    const feeRate = free ? 0 : 20
+    const feeAmount = free ? 0 : Math.round(price * 20) / 100
+    const refundAmount = Math.max(0, Math.round((price - feeAmount) * 100) / 100)
+    const hoursText = hours >= 24 ? `${Math.floor(hours / 24)} 天 ${Math.floor(hours % 24)} 小时` : `${hours.toFixed(1)} 小时`
+    return { hoursText, feeRate, feeAmount, refundAmount, free }
+})
 
 // 分页与状态筛选都交给后端：每单一个嵌套表格，300 单一次性下发+渲染要几十秒，界面像卡死
 const searchParams = computed(() => {
@@ -218,8 +242,13 @@ async function openQr(ticket, order) {
     qrOrder.value = order
     qrVisible.value = true
 
+    const crossScheduleMissingShip = Boolean(
+        ticket?.scheduleId && order?.scheduleId
+        && ticket.scheduleId !== order.scheduleId
+        && !ticket?.shipName
+    )
     const needsDetail = Boolean(props.detailLoader && order?.id
-        && (!ticket?.seatNo || !(ticket?.routeName || order?.routeName)))
+        && (!ticket?.seatNo || !(ticket?.routeName || order?.routeName) || crossScheduleMissingShip))
     if (!needsDetail) {
         qrLoading.value = false
         return
@@ -281,17 +310,31 @@ onMounted(() => load(searchParams.value))
         </div>
 
         <div class="filter-panel order-filter" @keyup.enter="refresh">
-            <span class="filter-label">订单状态</span>
-            <el-select v-model="statusFilter" style="width: 130px">
-                <el-option v-for="s in STATUS_OPTIONS" :key="s" :label="s" :value="s" />
-            </el-select>
-            <el-button type="primary" :loading="loading" @click="refresh">查询</el-button>
+            <div class="status-tabs" role="tablist" aria-label="订单状态筛选">
+                <button
+                    v-for="s in STATUS_OPTIONS"
+                    :key="s"
+                    type="button"
+                    role="tab"
+                    class="status-tab"
+                    :class="{ active: statusFilter === s }"
+                    :aria-selected="statusFilter === s"
+                    @click="statusFilter = s"
+                >{{ s }}</button>
+            </div>
+            <el-button type="primary" size="small" :loading="loading" @click="refresh">查询</el-button>
         </div>
 
         <el-empty v-if="!loading && !orders.length" description="暂无订单" />
 
         <div class="order" :class="{ 'is-refunded': o.status === '已退票' }" v-for="o in orders" :key="o.id">
             <div class="order-head">
+                <span v-if="o.startPort || o.endPort || o.routeName" class="route-hero order-route">
+                    <span>{{ formatRouteParts(o.startPort, o.endPort, o.routeName).from }}</span>
+                    <span v-if="formatRouteParts(o.startPort, o.endPort, o.routeName).to" class="route-hero-arrow">→</span>
+                    <span v-if="formatRouteParts(o.startPort, o.endPort, o.routeName).to">{{ formatRouteParts(o.startPort, o.endPort, o.routeName).to }}</span>
+                </span>
+                <span v-if="o.shipName" class="order-ship">{{ o.shipName }}</span>
                 <span class="oid-group">
                     <span class="oid mono">订单 #{{ o.id }}</span>
                     <el-button
@@ -303,7 +346,7 @@ onMounted(() => load(searchParams.value))
                     >复制</el-button>
                 </span>
                 <el-tag :type="orderStatusTagType(o.status)">{{ o.status }}</el-tag>
-                <span class="amount">实收 {{ formatMoney(o.totalAmount) }}</span>
+                <span class="amount">实收 <strong class="money-hero">¥{{ formatMoneyNumber(o.totalAmount) }}</strong></span>
                 <span class="time">{{ formatDateTime(o.createTime) }}</span>
                 <el-button size="small" type="primary" plain @click="openDetail(o)">详情</el-button>
             </div>
@@ -412,6 +455,11 @@ onMounted(() => load(searchParams.value))
             <div v-if="refundTicket" class="refund-tip">
                 确认退掉 {{ refundTicket.passengerName }} 的这张 {{ formatMoney(refundTicket.price) }} 船票？可退金额以提交结果为准。
                 <br />距发船超过 2 小时全额退，不足或等于 2 小时扣 20% 手续费，发船后不能退票。
+                <div v-if="refundPreview && !refundPreview.uncertain" class="refund-calc">
+                    <span>距发船 <strong>{{ refundPreview.hoursText }}</strong></span>
+                    <span>手续费 <strong>{{ refundPreview.feeRate }}%（¥{{ formatMoneyNumber(refundPreview.feeAmount) }}）</strong></span>
+                    <span>预计实退 <strong class="money-hero">¥{{ formatMoneyNumber(refundPreview.refundAmount) }}</strong></span>
+                </div>
             </div>
             <el-select v-model="refundReason" placeholder="请选择退票原因" class="full-width">
                 <el-option v-for="r in REFUND_REASONS" :key="r" :label="r" :value="r" />
@@ -438,6 +486,63 @@ onMounted(() => load(searchParams.value))
 </template>
 
 <style scoped>
+.status-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.status-tab {
+    padding: 5px 12px;
+    border: 1px solid #D5E3EC;
+    border-radius: 999px;
+    background: #FFFFFF;
+    color: #334155;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.status-tab:hover {
+    border-color: #0B6E99;
+    color: #0B6E99;
+}
+
+.status-tab.active {
+    border-color: #0B6E99;
+    background: #0B6E99;
+    color: #FFFFFF;
+}
+
+.order-route {
+    margin-right: 4px;
+}
+
+.order-ship {
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #F1F5F9;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.refund-calc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    align-items: baseline;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    color: #334155;
+    font-size: 12px;
+}
 .head {
     display: flex;
     align-items: center;

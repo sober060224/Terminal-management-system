@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import SeatMap from '../../components/SeatMap.vue'
 import { adminScheduleApi } from '../../api'
 import { crossesMidnight, effectiveArrive } from './scheduleRules'
-import { formatDateTime, formatMoney } from '../../utils/format'
+import { formatClock, formatDateTime, formatMoney, formatMoneyNumber, formatRouteTitle } from '../../utils/format'
 
 // 班次详情（docs/api.md §8.4.2）
 // GET /admin/schedules/{id} → { schedule: AdminScheduleRowView, seats: [{ seatId, seatNo, state }] }
@@ -83,6 +83,14 @@ onMounted(load)
             <el-empty v-if="!loading && !detail" description="班次不存在" />
 
             <template v-else-if="detail">
+                <div class="detail-hero">
+                    <div class="route-hero route-hero-lg">{{ formatRouteTitle(detail.startPort, detail.endPort, detail.routeName) }}</div>
+                    <div class="hero-meta">
+                        <span class="time-hero-sm">{{ formatClock(detail.departTime) }} → {{ formatClock(effectiveArrive(detail.departTime, detail.arriveTime)) }}</span>
+                        <strong class="money-hero">¥{{ formatMoneyNumber(detail.price) }}</strong>
+                        <el-tag size="small" :type="statusType(detail.status)">{{ detail.status }}</el-tag>
+                    </div>
+                </div>
                 <el-descriptions :column="3" border size="small">
                     <el-descriptions-item label="班次 ID">{{ detail.id }}</el-descriptions-item>
                     <el-descriptions-item label="航线">{{ detail.routeName }}</el-descriptions-item>
@@ -117,6 +125,26 @@ onMounted(load)
 </template>
 
 <style scoped>
+.detail-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    padding: 12px 16px;
+    border: 1px solid #C7E0EC;
+    border-radius: 10px;
+    background: linear-gradient(115deg, #E6F4FA 0%, #F7FBFD 70%, #FFFFFF 100%);
+}
+
+.hero-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
 .head {
     display: flex;
     align-items: center;

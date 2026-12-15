@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { orderApi } from '../api'
 import TicketQrDialog from '../components/TicketQrDialog.vue'
 import { orderStatusTagType, ticketDisplayStatus } from '../utils/ticketDisplay'
-import { formatDateTime, formatMoney } from '../utils/format'
+import { formatDateTime, formatMoney, formatMoneyNumber, formatRouteTitle } from '../utils/format'
 import { copyText } from '../utils/clipboard'
 import { formatPaymentCountdown, paymentRemainingMs } from '../utils/orderCountdown'
 
@@ -125,10 +125,12 @@ onBeforeUnmount(() => {
             </div>
 
             <el-descriptions title="订单信息" :column="2" border size="small" class="order-info">
-                <el-descriptions-item label="航线">{{ order.routeName }}</el-descriptions-item>
+                <el-descriptions-item label="航线">
+                    <span class="route-hero">{{ formatRouteTitle(order.startPort, order.endPort, order.routeName) }}</span>
+                </el-descriptions-item>
                 <el-descriptions-item label="船舶">{{ order.shipName }}</el-descriptions-item>
                 <el-descriptions-item label="下单时间">{{ formatDateTime(order.createTime) }}</el-descriptions-item>
-                <el-descriptions-item label="实收金额">{{ formatMoney(order.totalAmount) }}</el-descriptions-item>
+                <el-descriptions-item label="实收金额"><strong class="money-hero">¥{{ formatMoneyNumber(order.totalAmount) }}</strong></el-descriptions-item>
                 <el-descriptions-item label="订单号">
                     <span class="inline-copy">
                         <span class="mono">{{ order.id }}</span>

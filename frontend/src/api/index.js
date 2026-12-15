@@ -57,9 +57,17 @@ export const adminShipApi = {
     remove: (id) => request.delete(`/admin/ships/${id}`)
 }
 
-// 港口空闲船只（docs/api.md §8.7）：只读调度辅助数据，位置由航线与班次推导
+// 港口空闲船只与三端实时航线态势图（docs/api.md §8.7）
 export const adminPortApi = {
     idleShips: (params, { signal } = {}) => request.get('/admin/ports/idle-ships', { params, signal })
+}
+
+export const sellerPortApi = {
+    liveMap: (params, { signal } = {}) => request.get('/seller/ports/map', { params, signal })
+}
+
+export const portApi = {
+    liveMap: (params, { signal } = {}) => request.get('/ports/map', { params, signal })
 }
 
 // 航线票价标准（docs/api.md §8.8）：基础价 + 航程附加费，只做排班默认价

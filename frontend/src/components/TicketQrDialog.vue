@@ -7,7 +7,7 @@ import {
     isScheduleCancelledRefund,
     ticketDisplayStatus
 } from '../utils/ticketDisplay'
-import { formatDateTime } from '../utils/format'
+import { formatDateTime, formatRouteTitle } from '../utils/format'
 
 const props = defineProps({
     modelValue: { type: Boolean, default: false },
@@ -73,7 +73,9 @@ const refundDescription = computed(() =>
             <el-descriptions :column="2" border size="small">
                 <el-descriptions-item label="票号">{{ ticket.id ?? '—' }}</el-descriptions-item>
                 <el-descriptions-item label="订单号">{{ ticket.orderId ?? order?.id ?? '—' }}</el-descriptions-item>
-                <el-descriptions-item label="航线">{{ ticket.routeName || order?.routeName || '—' }}</el-descriptions-item>
+                <el-descriptions-item label="航线">
+                    <span class="route-hero">{{ formatRouteTitle(ticket.startPort || order?.startPort, ticket.endPort || order?.endPort, ticket.routeName || order?.routeName) }}</span>
+                </el-descriptions-item>
                 <el-descriptions-item label="船舶">{{ ticket.shipName || order?.shipName || '—' }}</el-descriptions-item>
                 <el-descriptions-item label="发船时间">
                     {{ formatDateTime(ticket.departTime || order?.departTime) }}

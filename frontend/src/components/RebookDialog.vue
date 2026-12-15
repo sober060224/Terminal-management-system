@@ -3,7 +3,7 @@ import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { scheduleApi } from '../api'
 import SeatMap from './SeatMap.vue'
-import { formatMoneyNumber, parseMoney } from '../utils/format'
+import { formatMoneyNumber, formatRouteTitle, parseMoney } from '../utils/format'
 
 // 改签对话框：选「同航线 + 售票中 + 距发船 1 小时以上」的目标班次，再选目标座位。
 // 失败时弹窗不关、已选班次与座位保留，用户换个座位就能重试（M-11）。
@@ -58,8 +58,8 @@ const emptyText = computed(() =>
 const originLabel = computed(() => {
     if (!props.origin) return ''
     const s = schedules.value.find(x => x.id === props.origin.scheduleId)
-    if (s) return `${s.routeName} ${s.departTime}`
-    if (props.origin.routeName) return `${props.origin.routeName} ${props.origin.departTime}`
+    if (s) return `${formatRouteTitle(s.startPort, s.endPort, s.routeName)} ${s.departTime}`
+    if (props.origin.routeName) return `${formatRouteTitle(props.origin.startPort, props.origin.endPort, props.origin.routeName)} ${props.origin.departTime}`
     return props.origin.departTime ? String(props.origin.departTime) : String(props.origin.scheduleId ?? '')
 })
 
@@ -191,7 +191,7 @@ async function confirm() {
                     <el-option
                         v-for="s in candidates"
                         :key="s.id"
-                        :label="`${s.routeName} ${s.departTime}（${s.shipName}） 票价 ${formatMoneyNumber(s.price)} 元`"
+                        :label="`${formatRouteTitle(s.startPort, s.endPort, s.routeName)} ${s.departTime}（${s.shipName}） 票价 ${formatMoneyNumber(s.price)} 元`"
                         :value="s"
                     />
                 </el-select>
