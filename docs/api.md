@@ -1,6 +1,6 @@
 # 轮渡码头客运管理系统 API 文档
 
-**版本**: M3 + M1B + 模块二 + 模块四检票 (2026-12-12)<br>
+**版本**: v0.1.1（M0–M5 全量实现，含三端实时航线态势图与航线票价标准）<br>
 **基础路径**: `/api`  
 **认证方式**: Session Cookie (Spring Security)
 
@@ -498,7 +498,9 @@ GET /api/schedules
       "routeName": "广州-香港",
       "startPort": "广州",
       "endPort": "香港",
+      "durationMin": 120,
       "shipName": "海洋一号",
+      "shipType": "高速船",
       "remainingSeats": 30
     }
   ],
@@ -514,8 +516,8 @@ GET /api/schedules
 | `departTime` / `arriveTime` | string | ISO 本地时间（`Asia/Shanghai`） |
 | `price` | number | 票价 |
 | `totalSeats` | number | 总座位数 |
-| `routeName` / `startPort` / `endPort` | string | 航线信息 |
-| `shipName` | string | 船名 |
+| `routeName` / `startPort` / `endPort` / `durationMin` | string / number | 航线信息与航程时长（分钟） |
+| `shipName` / `shipType` | string | 船名与船型（`普通船`/`高速船`/`豪华船`） |
 | `remainingSeats` | number | 余票 = `totalSeats` −（座位表已售 + 尚未到期的锁定），与 GLOSSARY「余票」同一口径 |
 
 #### 7.1.2 班次详情
@@ -615,6 +617,10 @@ GET /api/orders/mine?status=已支付&page=1&size=10
       "id": 501,
       "scheduleId": 10,
       "routeId": 1,
+      "routeName": "广州-香港",
+      "startPort": "广州港",
+      "endPort": "香港港",
+      "shipName": "粤港01",
       "passengerId": 4,
       "sellerId": null,
       "totalAmount": 100.00,
@@ -649,7 +655,7 @@ GET /api/orders/mine?status=已支付&page=1&size=10
 }
 ```
 
-订单视图字段：`id`、`scheduleId`、`routeId`、`passengerId`、`sellerId`、`totalAmount`、`status`、`payTime`、`expireAt`、`createTime`、`tickets[]`。
+订单视图字段：`id`、`scheduleId`、`routeId`、`routeName`、`startPort`、`endPort`、`shipName`、`passengerId`、`sellerId`、`totalAmount`、`status`、`payTime`、`expireAt`、`createTime`、`tickets[]`。
 
 票视图字段：`id`、`orderId`、`scheduleId`、`seatId`、`seatNo`、`passengerName`、`idCard`、`phone`、`price`、`status`、`refundAmount`、`refundReason`、`refundTime`、`changedFromTicketId`、`changedAt`、`departTime`（该票所属班次的发船时间，改签后的票是目标班次的时间；前端据此隐藏已发船的退改签按钮、给距发船不足或等于 1 小时的票置灰）、`routeName`、`shipName`（只有订单详情接口会填：按该票自己的班次取的航线名与船名）。
 
@@ -1232,17 +1238,16 @@ DELETE /api/admin/schedules/{id}
 
 | 错误码 | HTTP | 典型 message |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | 航线名称不能为空 / 航程时长必须在 1–1440 分钟之间 / 船舶名称不能为空 / 总座位数必须在 1–500 之间 / 船舶类型只能是普通船、高速船或豪华船 / 班次不能为空 / 票价必须大于 0 / 票价最多 8 位整数、2 位小数 / 日期范围不合法 / 批量生成最多 62 天 / 发船时刻格式不正确 / 基础票价不能为空 / 基础票价必须大于 0 / 航程附加费不能为空 / 航程附加费不能为负数 |
+| `VALIDATION_ERROR` | 400 | 航线名称不能为空 / 航程时长必须在 1–1440 分钟之间 / 船舶名称不能为空 / 总座位数必须在 1–500 之间 / 船舶类型只能是普通船、高速船或豪华船 / 班次不能为空 / 票价必须大于 0 / 票价最多 8 位整数、2 位小数 / 日期范围不合法 / 批量生成最多 62 天 / 发船时刻格式不正确 / 基础票价不能为空 / 基础票价必须大于 0 / 航程附加费不能为空 / 航程附加费不能为负数 / 标准票价（基础票价 + 航程附加费）不能超过 99999999.99 |
 | `NOT_FOUND` | 404 | 航线不存在 / 船舶不存在 / 班次不存在 / 该航线尚未设置票价标准 |
 | `CONFLICT` | 409 | 航线名称已存在 / 船舶名称已存在 / 该航线还有未完成班次，不能删除 / 该航线已有历史班次，请改为停运 / 该航线已有班次，不能修改航程时长 / 该船舶还有未完成班次，不能删除 / 该船舶已有历史班次，请将状态改为停用 / 该船舶已有班次，不能修改总座位数 / 该船舶在该时段已有班次 / 航线已停运，不能新建班次 / 该船舶当前状态不是正常，不能新建班次 / 班次已发船或已关闭，不能修改 / 班次已到发船时间，不能修改 / 班次已售票，不能修改发船时间或船舶 / 班次已有售票记录，不能更换船舶 / 发船时间不能早于当前时间 / 班次不在待发布状态，不能发布 / 发船时间已过，不能发布 / 只有待发布或售票中的班次可以取消 / 已发船的班次不能取消 / 已发船或已完成的班次不能删除 / 售票中的班次不能删除，请先取消班次 / 该班次还有未完成订单，请先取消班次 |
 | `FORBIDDEN` | 403 | 当前角色没有执行该操作的权限 |
-| `FORBIDDEN` | 403 | 当前角色没有执行该操作的权限 |
 
-### 8.7 港口空闲船只（排班辅助）
+### 8.7 港口空闲船只与三端实时航线态势图
 
-`GET /api/admin/ports/idle-ships?port=&departTime=&arriveTime=`
+#### 8.7.1 管理员调度视图：`GET /api/admin/ports/idle-ships?port=&departTime=&arriveTime=`
 
-只读的调度辅助视图：管理员在排班前查看各港口有哪些空闲船只、哪些船被占用或在途。**不新增表、不写库、不改变任何排班校验**。
+仅限 `ADMIN`（其他角色返回 403 `FORBIDDEN`）。只读的调度辅助视图：管理员在排班前查看各港口有哪些空闲船只、哪些船被占用或在途。**不新增表、不写库、不改变任何排班校验**。
 
 查询参数：
 
@@ -1259,14 +1264,14 @@ DELETE /api/admin/schedules/{id}
 3. 否则取最早一次 `departTime > now` 的班次 → 位于该航线 `start_port`；
 4. 没有任何有效班次 → `UNLOCATED`（未定位）。
 
-是否空闲（`idle = true`）：位置为 `AT_PORT`、船状态为「正常」，且传了 `departTime`/`arriveTime` 时，该时段内没有与该船任何未删除班次重叠（与 8.4.3 / 8.4.8 的区间重叠判定同口径，已取消但未删除的班次也参与占位）。`busyReason` 说明不可用原因。
+是否可安排（`idle = true`）：非在途（`AT_PORT` 或 `UNLOCATED`）、船状态为「正常」，且传了 `departTime`/`arriveTime` 时，该时段内没有与该船任何未删除班次重叠（与 8.4.3 / 8.4.8 的区间重叠判定同口径，已取消但未删除的班次也参与占位）。`busyReason` 说明不可用原因；`routes` 返回全部未删除航线（含停运航线，前端默认隐藏并支持开关虚线显示）；`asOf` 精确到秒。
 
 响应示例：
 
 ```json
 {
   "success": true,
-  "message": "查询成功",
+  "message": "操作成功",
   "data": {
     "asOf": "2026-12-15T13:30:00",
     "windowFrom": null,
@@ -1292,7 +1297,8 @@ DELETE /api/admin/schedules/{id}
             "endPort": "香港港",
             "departTime": "2026-12-16T08:00:00",
             "arriveTime": "2026-12-16T10:00:00",
-            "progressPercent": null
+            "progressPercent": null,
+            "scheduleId": 1
           }
         ],
         "busyShips": []
@@ -1310,13 +1316,26 @@ DELETE /api/admin/schedules/{id}
         "status": "正常"
       }
     ]
-  }
+  },
+  "code": null
 }
 ```
 
 参数错误（只传了其中一个时间，或到达时间不晚于发船时间）返回 400 `VALIDATION_ERROR`。
 
-> 说明：当前没有港口坐标表，因此「位置」是按航线起止港和班次时间推导的调度示意位置，不是 GPS/地图坐标；管理端「港口空闲船只」页的示意图同样按航线关系自动排布。
+#### 8.7.2 售票员实时航线态势：`GET /api/seller/ports/map?port=`
+
+权限：仅 `SELLER` 与 `ADMIN`（乘客返回 403 `FORBIDDEN`，未登录返回 401 `NOT_LOGGED_IN`）。
+
+返回 `LiveMapView`（`scope = "SELLER"`）：仅包含正常运营航线与正常运营船舶（不暴露停运航线、维修/停用船、未定位船、内部 `busyReason` 及草稿班次），在途船只与各港近期可售班次附带实时 `soldSeats`、`remainingSeats`、`checkedInCount`。
+
+#### 8.7.3 乘客实时航线地图：`GET /api/ports/map?port=`
+
+权限：任意已登录用户（未登录返回 401 `NOT_LOGGED_IN`）。
+
+返回 `LiveMapView`（`scope = "PASSENGER"`）：仅包含正常运营航线、正在航行中的船只（航线、进度%、发船/预计到达时间）与各港近期可售班次（`price`、`remainingSeats`）；不返回 `soldSeats`、`checkedInCount`、`busyReason`、`unlocated` 及停运/维修数据。
+
+> 说明：前端采用纯离线珠江口矢量海图按航线关系与班次时间实时推导船位与航向，不是 GPS 定位，不引入外链或第三方地图服务。
 
 ### 8.8 航线票价标准（基础价 + 航程附加费）
 
@@ -1334,7 +1353,7 @@ DELETE /api/admin/schedules/{id}
 ```json
 {
   "success": true,
-  "message": "查询成功",
+  "message": "操作成功",
   "data": {
     "total": 1,
     "page": 1,
@@ -1352,7 +1371,8 @@ DELETE /api/admin/schedules/{id}
         "priced": true
       }
     ]
-  }
+  },
+  "code": null
 }
 ```
 
@@ -1365,7 +1385,7 @@ DELETE /api/admin/schedules/{id}
 ```json
 {
   "success": true,
-  "message": "查询成功",
+  "message": "操作成功",
   "data": {
     "routeId": 1,
     "routeName": "广州-香港",
@@ -1376,7 +1396,8 @@ DELETE /api/admin/schedules/{id}
     "extraFee": 50.00,
     "standardPrice": 150.00,
     "priced": true
-  }
+  },
+  "code": null
 }
 ```
 
@@ -1391,8 +1412,8 @@ DELETE /api/admin/schedules/{id}
 }
 ```
 
-校验：`basePrice > 0`，`extraFee >= 0`，两者最多 8 位整数、2 位小数（`VALIDATION_ERROR`/400）；
-航线不存在返回 404。成功返回保存后的 `RouteFareView`，`standardPrice = basePrice + extraFee`。
+校验：`basePrice > 0`，`extraFee >= 0`，两者最多 8 位整数、2 位小数，且合计 `basePrice + extraFee <= 99999999.99`（`VALIDATION_ERROR`/400）；
+航线不存在返回 404。成功返回保存后的 `RouteFareView`（金额统一两位小数），`standardPrice = basePrice + extraFee`。
 
 #### 8.8.4 清除：`DELETE /api/admin/route-fares/{routeId}`
 

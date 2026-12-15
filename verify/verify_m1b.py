@@ -1,5 +1,6 @@
 """模块一 B 端到端验收：用户管理、个人中心、改密和会话失效。"""
 
+import atexit
 import http.cookiejar
 import json
 import os
@@ -161,6 +162,24 @@ def main():
     if status != 200:
         print(f"无法使用管理员种子账号登录，status={status}, body={body}")
         return 1
+
+    created_users = [
+        "m1bs" + STAMP,
+        "m1ba" + STAMP,
+        "m1ba2" + STAMP,
+        "m1bs2" + STAMP,
+        "m1bs3" + STAMP,
+        "m1bp" + STAMP,
+    ]
+
+    def _cleanup_m1b_users():
+        try:
+            from m3_teardown import teardown_users
+            teardown_users(created_users)
+        except Exception as _exc:
+            print("  [WARN] 清理 M1B 临时账号异常:", _exc)
+
+    atexit.register(_cleanup_m1b_users)
 
     print("\n[0] CSRF 与权限矩阵")
     no_csrf = Client()
