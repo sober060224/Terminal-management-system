@@ -407,6 +407,9 @@ public class OrderService {
 
     private void checkSeatFree(Seat seat, LocalDateTime now) {
         String state = seat.stateAt(now);
+        if ("不可用".equals(state)) {
+            throw new BizException("座位不可用", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+        }
         if ("已售".equals(state)) {
             throw new BizException("座位已被占用", HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
         }

@@ -74,7 +74,10 @@ public class AdminForms {
             String description,
 
             @Pattern(regexp = "正常|维修|停用", message = "船舶状态只能是正常、维修或停用")
-            String status
+            String status,
+
+            /** 船级不可用座位号（可选；传了就整体覆盖，不传表示不修改）。 */
+            java.util.List<String> blockedSeatNos
     ) {}
 
     /**

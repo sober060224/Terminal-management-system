@@ -77,9 +77,14 @@ public class AdminViews {
             Integer totalSeats,
             String shipType,
             String description,
-            String status) {
+            String status,
+            List<String> blockedSeatNos) {
 
         public static ShipView from(Ship ship) {
+            return from(ship, List.of());
+        }
+
+        public static ShipView from(Ship ship, List<String> blockedSeatNos) {
             return new ShipView(
                     ship.getId(),
                     ship.getShipName(),
@@ -87,7 +92,8 @@ public class AdminViews {
                     ship.getTotalSeats(),
                     ship.getShipType(),
                     ship.getDescription(),
-                    ship.getStatus()
+                    ship.getStatus(),
+                    blockedSeatNos == null ? List.of() : blockedSeatNos
             );
         }
     }

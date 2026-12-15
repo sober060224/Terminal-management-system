@@ -2,7 +2,7 @@
 -- Run with --default-character-set=utf8mb4 so the Chinese literals below match.
 USE ferry_system;
 
-SELECT 'base tables' AS 检查项, COUNT(*) AS 实际值, 9 AS 期望值
+SELECT 'base tables' AS 检查项, COUNT(*) AS 实际值, 10 AS 期望值
 FROM information_schema.tables
 WHERE table_schema = 'ferry_system' AND table_type = 'BASE TABLE'
 UNION ALL SELECT 'views', COUNT(*), 3 FROM information_schema.views WHERE table_schema = 'ferry_system'

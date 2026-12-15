@@ -297,7 +297,7 @@ public class AdminScheduleService {
             // 换船：座位按新船的座位数重建（旧船座位数与新船对不上）
             schedule.setShipId(ship.getId());
             schedule.setTotalSeats(ship.getTotalSeats());
-            seatGenerator.rebuild(id, ship.getTotalSeats());
+            seatGenerator.rebuild(id, ship.getId(), ship.getTotalSeats());
         }
         schedule = scheduleRepository.save(schedule);
         return viewAssembler.toRow(schedule);

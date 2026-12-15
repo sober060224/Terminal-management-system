@@ -53,6 +53,16 @@ CREATE TABLE ship (
     CHECK (total_seats > 0 AND total_seats <= 500)
 ) ENGINE=InnoDB COMMENT='船舶表';
 
+-- 船舶不可用座位配置：建班次生成座位时按它把对应座号置为「不可用」
+CREATE TABLE ship_blocked_seat (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    ship_id BIGINT NOT NULL,
+    seat_no VARCHAR(10) NOT NULL COMMENT '被设为不可用的座位号',
+    FOREIGN KEY (ship_id) REFERENCES ship(id),
+    UNIQUE KEY uk_ship_blocked_seat (ship_id, seat_no),
+    CONSTRAINT ck_ship_blocked_seat_no CHECK (seat_no REGEXP '^[A-Z]{1,2}[1-4]$')
+) ENGINE=InnoDB COMMENT='船舶不可用座位配置';
+
 -- 班次表
 CREATE TABLE schedule (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -79,7 +89,7 @@ CREATE TABLE seat (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     schedule_id BIGINT NOT NULL,
     seat_no VARCHAR(10) NOT NULL COMMENT '座位号 A1, A2, B1...',
-    seat_status ENUM('可选', '已售', '锁定') NOT NULL DEFAULT '可选',
+    seat_status ENUM('可选', '已售', '锁定', '不可用') NOT NULL DEFAULT '可选',
     lock_until DATETIME NULL COMMENT '锁定截止时间（跟随订单支付截止，默认 15 分钟）',
     order_id BIGINT NULL COMMENT '下单后写入（15分钟锁）',
     FOREIGN KEY (schedule_id) REFERENCES schedule(id),
@@ -173,6 +183,8 @@ SELECT
     s.schedule_id,
     s.seat_no,
     CASE
+        -- 船舶配置的不可用座位（船级屏蔽，不能售卖）
+        WHEN s.seat_status = '不可用' THEN '不可用'
         -- 票级状态才是真相：已支付/已检票/已完成 的座位都已经卖出去，不能再卖
         WHEN o.status IN ('已支付', '已检票', '已完成') THEN '已售'
         -- 下单锁（15 分钟）未过期：锁定状态跟随订单支付截止时间
@@ -185,17 +197,19 @@ FROM seat s
 LEFT JOIN orders o ON s.order_id = o.id;
 
 -- 视图2: 班次余票
--- 占用 = 已售 + 未过期的锁定，与后端 ScheduleQueryService 同口径；
+-- 占用 = 已售 + 未过期的锁定 + 船级不可用座位，与后端 ScheduleQueryService 同口径；
 -- 只数已支付的票会漏掉「已锁定但还没付」的座位，界面显示有票却买不到。
 CREATE OR REPLACE VIEW v_schedule_remaining AS
 SELECT
     sch.id AS schedule_id,
     sch.total_seats,
     COALESCE(SUM(CASE WHEN st.seat_status = '已售'
+                           OR st.seat_status = '不可用'
                            OR (st.seat_status = '锁定'
                                AND (st.lock_until IS NULL OR st.lock_until > NOW()))
                       THEN 1 ELSE 0 END), 0) AS sold_count,
     sch.total_seats - COALESCE(SUM(CASE WHEN st.seat_status = '已售'
+                                            OR st.seat_status = '不可用'
                                             OR (st.seat_status = '锁定'
                                                 AND (st.lock_until IS NULL OR st.lock_until > NOW()))
                                        THEN 1 ELSE 0 END), 0) AS remaining_seats
@@ -302,6 +316,7 @@ BEGIN
     DECLARE v_row_letter VARCHAR(2);
     DECLARE v_row_num INT;
     DECLARE v_seat_in_row INT;
+    DECLARE v_seat_no VARCHAR(10);
 
     WHILE v_seat_count <= NEW.total_seats DO
         -- 每排4座 A1-A4, B1-B4, C1-C4...
@@ -313,9 +328,13 @@ BEGIN
                               CHAR(64 + v_row_num),
                               CONCAT(CHAR(64 + FLOOR((v_row_num - 1) / 26)),
                                      CHAR(65 + MOD(v_row_num - 1, 26))));
+        SET v_seat_no = CONCAT(v_row_letter, v_seat_in_row);
 
         INSERT INTO seat (schedule_id, seat_no, seat_status)
-        VALUES (NEW.id, CONCAT(v_row_letter, v_seat_in_row), '可选');
+        VALUES (NEW.id, v_seat_no,
+                IF(EXISTS(SELECT 1 FROM ship_blocked_seat b
+                          WHERE b.ship_id = NEW.ship_id AND b.seat_no = v_seat_no),
+                   '不可用', '可选'));
 
         SET v_seat_count = v_seat_count + 1;
     END WHILE;
@@ -366,8 +385,8 @@ INSERT INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_
 -- 6. 验证
 -- ====================
 
--- 表数量：9
-SELECT '表数量检查' AS 检查项, COUNT(*) AS 实际值, 9 AS 期望值
+-- 表数量：10
+SELECT '表数量检查' AS 检查项, COUNT(*) AS 实际值, 10 AS 期望值
 FROM information_schema.tables
 WHERE table_schema = 'ferry_system' AND table_type = 'BASE TABLE';
 

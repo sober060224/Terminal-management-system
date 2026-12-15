@@ -35,10 +35,13 @@ public class Seat {
     private Long orderId;
 
     /**
-     * 座位当前状态（ADR-0003 惰性判断）：已售 > 锁定（未到解锁时间）> 可选。
-     * 锁定期已过按可选算，由调用方决定是否回收。
+     * 座位当前状态（ADR-0003 惰性判断）：不可用 > 已售 > 锁定（未到解锁时间）> 可选。
+     * 不可用是船级屏蔽位，任何订单都不能占用；锁定期已过按可选算，由调用方决定是否回收。
      */
     public String stateAt(LocalDateTime now) {
+        if ("不可用".equals(seatStatus)) {
+            return "不可用";
+        }
         if ("已售".equals(seatStatus)) {
             return "已售";
         }

@@ -404,6 +404,33 @@ class OrderServiceTest {
     }
 
     @Test
+    void 不可用座位不能下单() {
+        Schedule selling = schedule(FIXED_NOW.plusHours(2));
+        selling.setId(1L);
+        selling.setPrice(new BigDecimal("100.00"));
+        Seat seat = new Seat();
+        seat.setId(11L);
+        seat.setScheduleId(1L);
+        seat.setSeatStatus("不可用");
+
+        when(scheduleLock.lock(1L)).thenReturn(selling);
+        when(ordersRepository.save(any(Orders.class))).thenAnswer(invocation -> {
+            Orders saved = invocation.getArgument(0);
+            saved.setId(100L);
+            return saved;
+        });
+        when(seatRepository.findByScheduleIdAndSeatNo(1L, "A1")).thenReturn(Optional.of(seat));
+
+        BizException ex = assertThrows(BizException.class, () -> service.createOrder(1L, 99L, null,
+                java.util.List.of(new com.gdou.ferry.dto.OrderForms.SeatRequest(
+                        "A1", "王乘客", "440100199004041001", "13800000001"))));
+
+        assertEquals("座位不可用", ex.getMessage());
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        verify(ticketRepository, never()).save(any(Ticket.class));
+    }
+
+    @Test
     void 退票原因按预设透传() {
         Orders order = order(1L, 99L, new BigDecimal("100.00"));
         Ticket ticket = ticket(10L, 1L, new BigDecimal("100.00"));

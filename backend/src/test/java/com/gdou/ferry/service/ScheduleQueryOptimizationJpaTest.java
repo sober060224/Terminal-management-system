@@ -67,6 +67,7 @@ class ScheduleQueryOptimizationJpaTest {
                 seat(mixed.getId(), "B1", "锁定", now),
                 seat(mixed.getId(), "B2", "锁定", now.minusMinutes(1)),
                 seat(mixed.getId(), "B3", "可选", null),
+                seat(mixed.getId(), "B4", "不可用", null),
                 seat(allOpen.getId(), "A1", "可选", null),
                 seat(expiredOnly.getId(), "A1", "锁定", now.minusMinutes(2))
         ));
@@ -81,7 +82,7 @@ class ScheduleQueryOptimizationJpaTest {
         SeatRepository.SeatCountSummary mixedRow = byId.get(mixed.getId());
         assertNotNull(mixedRow);
         assertEquals(2L, mixedRow.getSoldCount());
-        assertEquals(4L, mixedRow.getUnavailableCount());
+        assertEquals(5L, mixedRow.getUnavailableCount());
         assertFalse(byId.containsKey(allOpen.getId()));
         SeatRepository.SeatCountSummary expiredRow = byId.get(expiredOnly.getId());
         assertNotNull(expiredRow);

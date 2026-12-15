@@ -100,13 +100,13 @@ public class AdminResourceController {
 
     @PostMapping("/ships")
     public Result<AdminViews.ShipView> createShip(@Valid @RequestBody AdminForms.ShipForm form) {
-        return Result.ok("新增船舶成功", AdminViews.ShipView.from(shipService.create(form)));
+        return Result.ok("新增船舶成功", shipService.create(form));
     }
 
     @PutMapping("/ships/{id}")
     public Result<AdminViews.ShipView> updateShip(@PathVariable Long id,
                                                    @Valid @RequestBody AdminForms.ShipForm form) {
-        return Result.ok("修改船舶成功", AdminViews.ShipView.from(shipService.update(id, form)));
+        return Result.ok("修改船舶成功", shipService.update(id, form));
     }
 
     @DeleteMapping("/ships/{id}")

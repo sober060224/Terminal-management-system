@@ -1,4 +1,4 @@
-"""M2 端到端验收（航线与班次管理）：全部用 check 断言，可重复运行。
+﻿"""M2 端到端验收（航线与班次管理）：全部用 check 断言，可重复运行。
 
 接口口径唯一来源是 docs/api.md 第 8 节（8.1–8.6），本脚本只验证、不改后端/前端源码。
 断言覆盖：
@@ -984,6 +984,60 @@ def main():
     check("售票员地图 scope 为 SELLER", s_map.get("scope"), "SELLER", body)
     st, body = seller.get_json("/api/admin/ports/idle-ships")
     check_status("售票员访问 /api/admin/ports/idle-ships 被拒 403", st, body, 403)
+    # 7.8 船级不可用座位（§8.3）：新建船舶带 blockedSeatNos，建班次继承，下单被拒
+    print("\n[11] 船级不可用座位：建船带配置 → 班次座位继承 → 下单被拒")
+    seat_ship_name = "验收座位船" + STAMP
+    st, body = admin.post("/api/admin/ships", {
+        "shipName": seat_ship_name,
+        "homePort": "验收出发港",
+        "totalSeats": 8,
+        "shipType": "普通船",
+        "description": "验证船级不可用座位",
+        "status": "正常",
+        "blockedSeatNos": ["B2", "A1"],
+    })
+    check_status("带不可用座位的新增船舶 200", st, body, 200)
+    check("新增船舶 blockedSeatNos 按座号返回",
+          ((body.get("data") or {}).get("blockedSeatNos") if isinstance(body, dict) else None),
+          ["A1", "B2"], body)
+    seat_ship_id = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+
+    seat_depart = datetime.combine(today + timedelta(days=80), dtime(9, 0))
+    st, body = create_schedule(admin, route_work, seat_ship_id, seat_depart, 88)
+    check_status("带不可用座位的班次创建 200", st, body, 200)
+    s_seat = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    if isinstance(s_seat, int):
+        seat_row = admin_schedule(admin, s_seat)
+        states = {s.get("seatNo"): s.get("state") for s in seat_row.get("seats", [])}
+        check("班次座位数仍为 8", len(seat_row.get("seats", [])), 8, body)
+        check("船级不可用座位 A1 继承为不可用", states.get("A1"), "不可用", seat_row)
+        check("船级不可用座位 B2 继承为不可用", states.get("B2"), "不可用", seat_row)
+        check("未配置座位 A2 仍可选", states.get("A2"), "可选", seat_row)
+        check("班次余票扣除不可用座位", seat_row.get("remainingSeats"), 6, seat_row)
+
+        st, body = admin.post(f"/api/admin/schedules/{s_seat}/publish")
+        check_status("带不可用座位的班次发布 200", st, body, 200)
+        st, body = passenger.post("/api/orders", {
+            "scheduleId": s_seat,
+            "seats": [{
+                "seatNo": "A1",
+                "passengerName": "验证不可用座乘客",
+                "idCard": next_id_card(),
+                "phone": next_phone(),
+            }],
+        })
+        check_status("不可用座位下单 409", st, body, 409)
+        check_msg("不可用座位下单提示", body, "座位不可用")
+
+        st, body = admin.post(f"/api/admin/schedules/{s_seat}/cancel")
+        check_status("清理带不可用座位的班次（取消）200", st, body, 200)
+        st, body = admin.delete(f"/api/admin/schedules/{s_seat}")
+        check_status("清理带不可用座位的班次（删除）200", st, body, 200)
+    else:
+        failures.append("带不可用座位的班次没有返回 id")
+    if isinstance(seat_ship_id, int):
+        st, body = admin.delete(f"/api/admin/ships/{seat_ship_id}")
+        check_status("清理带不可用座位的船舶 200", st, body, 200)
 
     return 0 if not failures else 1
 

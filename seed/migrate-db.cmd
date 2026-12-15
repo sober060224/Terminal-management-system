@@ -1,7 +1,7 @@
 @echo off
 REM Upgrade an existing ferry_system database in place (no drop, no re-import).
-REM What it does: run seed\migrate-db.sql, which adds route_fare and ship.home_port
-REM   and is safe to run repeatedly.
+REM What it does: run seed\migrate-db.sql, which adds route_fare, ship.home_port,
+REM   ship_blocked_seat, the unavailable seat status and refreshed seat trigger/views; safe to run repeatedly.
 REM Port policy: same as reset-demo-db.cmd (3306 refused unless both flags are set).
 REM Needs: mysql client (FERRY_MYSQL_BIN, else PATH, else ..\mysql-bin.ps1), DB_PASSWORD.
 REM Keep this file ASCII-only and CRLF: cmd.exe reads it as GBK.

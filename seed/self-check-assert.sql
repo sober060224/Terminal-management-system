@@ -8,7 +8,7 @@ USE ferry_system;
 SELECT COUNT(*) AS mismatched FROM (
     SELECT 'base tables' AS check_item HAVING (
         SELECT COUNT(*) FROM information_schema.tables
-        WHERE table_schema = 'ferry_system' AND table_type = 'BASE TABLE') <> 9
+        WHERE table_schema = 'ferry_system' AND table_type = 'BASE TABLE') <> 10
     UNION ALL
     SELECT 'views' HAVING (
         SELECT COUNT(*) FROM information_schema.views

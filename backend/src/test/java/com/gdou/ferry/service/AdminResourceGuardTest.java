@@ -9,6 +9,8 @@ import com.gdou.ferry.entity.Ship;
 import com.gdou.ferry.repository.RouteFareRepository;
 import com.gdou.ferry.repository.RouteRepository;
 import com.gdou.ferry.repository.ScheduleRepository;
+import com.gdou.ferry.repository.SeatRepository;
+import com.gdou.ferry.repository.ShipBlockedSeatRepository;
 import com.gdou.ferry.repository.ShipRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,12 @@ class AdminResourceGuardTest {
     @Mock
     private ConfigLock configLock;
     @Mock
+    private ShipBlockedSeatRepository shipBlockedSeatRepository;
+    @Mock
+    private SeatRepository seatRepository;
+    @Mock
+    private SeatGenerator seatGenerator;
+    @Mock
     private ScheduleViewAssembler viewAssembler;
 
     private RouteService routeService;
@@ -60,7 +68,8 @@ class AdminResourceGuardTest {
     @BeforeEach
     void setUp() {
         routeService = new RouteService(routeRepository, routeFareRepository, scheduleRepository, configLock, viewAssembler);
-        shipService = new ShipService(shipRepository, scheduleRepository, configLock);
+        shipService = new ShipService(shipRepository, scheduleRepository, configLock,
+                shipBlockedSeatRepository, seatRepository, seatGenerator);
         // 两个服务现在通过 ConfigLock 取行锁（PR #8 审阅 P2-3），
         // 这里让锁入口委托给仓库 mock，各用例仍按 findById 造场景。
         lenient().when(configLock.lockRoute(anyLong())).thenAnswer(inv -> routeRepository
@@ -206,7 +215,7 @@ class AdminResourceGuardTest {
         when(shipRepository.findById(1L)).thenReturn(Optional.of(ship()));
         when(scheduleRepository.existsByShipId(1L)).thenReturn(true);
 
-        AdminForms.ShipForm form = new AdminForms.ShipForm("粤港01", "广州港", 999, "高速船", null, "正常");
+        AdminForms.ShipForm form = new AdminForms.ShipForm("粤港01", "广州港", 999, "高速船", null, "正常", null);
         BizException e = assertThrows(BizException.class, () -> shipService.update(1L, form));
         assertEquals("该船舶已有班次，不能修改总座位数", e.getMessage());
     }
@@ -215,7 +224,7 @@ class AdminResourceGuardTest {
     void 船舶名重复时不能新增() {
         when(shipRepository.existsByShipName("粤港01")).thenReturn(true);
 
-        AdminForms.ShipForm form = new AdminForms.ShipForm("粤港01", "广州港", 120, "高速船", null, "正常");
+        AdminForms.ShipForm form = new AdminForms.ShipForm("粤港01", "广州港", 120, "高速船", null, "正常", null);
         BizException e = assertThrows(BizException.class, () -> shipService.create(form));
         assertEquals("船舶名称已存在", e.getMessage());
     }
