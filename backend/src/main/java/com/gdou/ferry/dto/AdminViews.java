@@ -73,6 +73,7 @@ public class AdminViews {
     public record ShipView(
             Long id,
             String shipName,
+            String homePort,
             Integer totalSeats,
             String shipType,
             String description,
@@ -82,6 +83,7 @@ public class AdminViews {
             return new ShipView(
                     ship.getId(),
                     ship.getShipName(),
+                    ship.getHomePort(),
                     ship.getTotalSeats(),
                     ship.getShipType(),
                     ship.getDescription(),

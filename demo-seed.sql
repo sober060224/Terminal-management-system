@@ -299,12 +299,12 @@ WHERE r.deleted = 0
   AND NOT EXISTS (SELECT 1 FROM route_fare rf WHERE rf.route_id = r.id AND rf.deleted = 0);
 
 -- 5.3 补齐 5 艘珠江口主力客轮（全网共 8 艘，覆盖高速船 / 豪华船 / 普通船）
-INSERT IGNORE INTO ship (ship_name, total_seats, ship_type, description, status) VALUES
-('粤港03', 120, '高速船', '双体高速客轮，配备商务观景舱', '正常'),
-('粤澳02', 96,  '高速船', '珠澳快线主力高速客轮', '正常'),
-('深珠01', 100, '普通船', '跨珠江口舒适型双层客轮', '正常'),
-('深港01', 88,  '高速船', '深港黄金水道高频摆渡快船', '正常'),
-('珠江明珠', 64, '豪华船', '豪华观光客轮，全舱软座与甲板休闲区', '正常');
+INSERT IGNORE INTO ship (ship_name, total_seats, ship_type, home_port, description, status) VALUES
+('粤港03', 120, '高速船', '香港港', '双体高速客轮，配备商务观景舱', '正常'),
+('粤澳02', 96,  '高速船', '澳门港', '珠澳快线主力高速客轮', '正常'),
+('深珠01', 100, '普通船', '珠海港', '跨珠江口舒适型双层客轮', '正常'),
+('深港01', 88,  '高速船', '深圳港', '深港黄金水道高频摆渡快船', '正常'),
+('珠江明珠', 64, '豪华船', '广州港', '豪华观光客轮，全舱软座与甲板休闲区', '正常');
 
 -- 5.4 6 名演示乘客账号（密码统一 123456，合法 18 位 GB 11643 身份证，保留用户自建账号）
 INSERT IGNORE INTO user (username, password, role, name, phone, id_card, status) VALUES

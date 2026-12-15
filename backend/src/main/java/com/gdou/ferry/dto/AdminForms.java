@@ -57,6 +57,10 @@ public class AdminForms {
             @Size(max = 50, message = "船舶名称不能超过 50 个字符")
             String shipName,
 
+            @NotBlank(message = "定位港口不能为空")
+            @Size(max = 50, message = "定位港口不能超过 50 个字符")
+            String homePort,
+
             @NotNull(message = "总座位数不能为空")
             @Min(value = 1, message = "总座位数必须在 1-500 之间")
             @Max(value = 500, message = "总座位数必须在 1-500 之间")

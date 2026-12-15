@@ -39,7 +39,7 @@ import java.util.stream.Collectors;
  *   <li>若当前时间落在某班次 {@code [depart, arrive)} 内 → 在途，港口为 null；</li>
  *   <li>否则看最近一次已到达（{@code arrive <= now}）的班次 → 在该航线到达港；</li>
  *   <li>否则看最早一次尚未发船（{@code depart > now}）的班次 → 在该航线出发港；</li>
- *   <li>没有任何有效班次 → 未定位。</li>
+ *   <li>没有任何有效班次 → 回退到船舶的定位港 {@code ship.homePort}；定位港也为空才未定位。</li>
  * </ol>
  *
  * <p>管理端 {@link #idleShips} 保留全量调度与排班时段冲突预测；
@@ -159,6 +159,10 @@ public class ShipAvailabilityService {
                 locationRoute = null;
                 currentPort = null;
                 ref = null;
+            }
+            if (currentPort == null && ship.getHomePort() != null && !ship.getHomePort().isBlank()) {
+                // 新建船舶时填写的定位港：没有班次可推导时作为初始位置
+                currentPort = ship.getHomePort().trim();
             }
 
             boolean statusOk = "正常".equals(ship.getStatus());
@@ -300,6 +304,9 @@ public class ShipAvailabilityService {
                 if (route != null) {
                     currentPort = route.getStartPort();
                 }
+            }
+            if (currentPort == null && ship.getHomePort() != null && !ship.getHomePort().isBlank()) {
+                currentPort = ship.getHomePort().trim();
             }
             if (currentPort != null) {
                 addPort(portNames, currentPort);

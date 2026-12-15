@@ -206,7 +206,7 @@ class AdminResourceGuardTest {
         when(shipRepository.findById(1L)).thenReturn(Optional.of(ship()));
         when(scheduleRepository.existsByShipId(1L)).thenReturn(true);
 
-        AdminForms.ShipForm form = new AdminForms.ShipForm("粤港01", 999, "高速船", null, "正常");
+        AdminForms.ShipForm form = new AdminForms.ShipForm("粤港01", "广州港", 999, "高速船", null, "正常");
         BizException e = assertThrows(BizException.class, () -> shipService.update(1L, form));
         assertEquals("该船舶已有班次，不能修改总座位数", e.getMessage());
     }
@@ -215,7 +215,7 @@ class AdminResourceGuardTest {
     void 船舶名重复时不能新增() {
         when(shipRepository.existsByShipName("粤港01")).thenReturn(true);
 
-        AdminForms.ShipForm form = new AdminForms.ShipForm("粤港01", 120, "高速船", null, "正常");
+        AdminForms.ShipForm form = new AdminForms.ShipForm("粤港01", "广州港", 120, "高速船", null, "正常");
         BizException e = assertThrows(BizException.class, () -> shipService.create(form));
         assertEquals("船舶名称已存在", e.getMessage());
     }
@@ -237,6 +237,7 @@ class AdminResourceGuardTest {
         Ship ship = new Ship();
         ship.setId(1L);
         ship.setShipName("粤港01");
+        ship.setHomePort("广州港");
         ship.setTotalSeats(120);
         ship.setShipType("高速船");
         ship.setStatus("正常");

@@ -121,6 +121,17 @@ check('弹窗提示标准价来源', fareHint.includes('标准价'), true)
 await fareDialog.getByRole('button', { name: '取消' }).click().catch(() => {})
 await page.waitForTimeout(300)
 
+// ---------- 船舶定位港（§8.3）：新增船舶弹窗必须有定位港 ----------
+console.log('\n[船舶] 新增船舶定位港')
+await page.goto(`${BASE}/#/admin/ships`, { waitUntil: 'networkidle' })
+await page.waitForTimeout(700)
+await page.getByRole('button', { name: '新增船舶' }).click()
+const shipDialog = page.locator('.el-dialog:visible').first()
+await shipDialog.waitFor({ timeout: 5000 })
+check('新增船舶弹窗有定位港输入', (await shipDialog.locator('input[placeholder="如：广州港"]').count()) >= 1, true)
+await shipDialog.getByRole('button', { name: '取消' }).click().catch(() => {})
+await page.waitForTimeout(300)
+
 // ---------- 班次详情页（P1-2 回归防线：契约是 data = {schedule, seats} 嵌套） ----------
 // 前端若按扁平读取（data.id / data.routeName ...），详情页字段会长成空文本，下面的非空断言必须失败。
 console.log('\n[班次详情页] #/admin/schedules/{id}')

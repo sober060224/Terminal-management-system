@@ -43,6 +43,7 @@ CREATE TABLE route (
 CREATE TABLE ship (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     ship_name VARCHAR(50) NOT NULL,
+    home_port VARCHAR(50) NOT NULL COMMENT '定位港：新建船舶时填写；没有班次时作为在港位置',
     total_seats INT NOT NULL COMMENT '总座位数',
     ship_type ENUM('普通船', '高速船', '豪华船') NOT NULL,
     description VARCHAR(200) NULL COMMENT '船舶描述（需求2.2功能2）',
@@ -347,10 +348,10 @@ INSERT INTO route_fare (route_id, base_price, extra_fee) VALUES
 (3, 100.00, 20.00);
 
 -- 船舶
-INSERT INTO ship (ship_name, total_seats, ship_type, description, status) VALUES
-('粤港01', 120, '高速船', '双体高速客轮，航速 32 节', '正常'),
-('粤港02', 100, '普通船', '常规客轮，以经济舱为主', '正常'),
-('粤澳01', 80, '豪华船', '带观景甲板与商务舱', '正常');
+INSERT INTO ship (ship_name, home_port, total_seats, ship_type, description, status) VALUES
+('粤港01', '广州港', 120, '高速船', '双体高速客轮，航速 32 节', '正常'),
+('粤港02', '深圳港', 100, '普通船', '常规客轮，以经济舱为主', '正常'),
+('粤澳01', '广州港', 80, '豪华船', '带观景甲板与商务舱', '正常');
 
 -- 班次（插入后触发器自动生成座位）
 -- 时刻用相对 NOW() 的日期，否则演示数据过一天就全部过期、列表为空

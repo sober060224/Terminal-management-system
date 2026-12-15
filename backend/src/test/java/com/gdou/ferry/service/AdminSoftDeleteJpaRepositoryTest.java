@@ -128,6 +128,7 @@ class AdminSoftDeleteJpaRepositoryTest {
     private static Ship ship(String name) {
         Ship ship = new Ship();
         ship.setShipName(name);
+        ship.setHomePort("广州港");
         ship.setTotalSeats(120);
         ship.setShipType("高速船");
         ship.setStatus("正常");

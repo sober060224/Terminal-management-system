@@ -131,6 +131,7 @@ class ScheduleQueryOptimizationJpaTest {
     private static Ship ship(String name) {
         Ship s = new Ship();
         s.setShipName(name);
+        s.setHomePort("广州港");
         s.setTotalSeats(100);
         s.setShipType("高速船");
         s.setStatus("正常");

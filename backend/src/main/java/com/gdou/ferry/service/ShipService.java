@@ -110,6 +110,7 @@ public class ShipService {
 
     private void apply(Ship ship, AdminForms.ShipForm form) {
         ship.setShipName(form.shipName().trim());
+        ship.setHomePort(form.homePort().trim());
         if (form.totalSeats() != null) {
             ship.setTotalSeats(form.totalSeats());
         }

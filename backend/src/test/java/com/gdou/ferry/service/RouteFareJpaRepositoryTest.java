@@ -93,6 +93,7 @@ class RouteFareJpaRepositoryTest {
         Route route = saveRoute("广州-香港", "广州港", "香港港");
         Ship ship = new Ship();
         ship.setShipName("粤港01");
+        ship.setHomePort("广州港");
         ship.setTotalSeats(120);
         ship.setShipType("高速船");
         ship.setStatus("正常");

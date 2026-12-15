@@ -200,6 +200,26 @@ class ShipAvailabilityServiceTest {
     }
 
     @Test
+    void 没有班次的船按定位港落位并视为在港空闲() {
+        Route route = route(1L, "广州-香港", "广州港", "香港港", "正常");
+        Ship ship = ship(6L, "新船", "正常");
+        ship.setHomePort("珠海港");
+
+        when(shipRepository.findAll()).thenReturn(List.of(ship));
+        when(routeRepository.findAll()).thenReturn(List.of(route));
+
+        PortViews.PortIdleShipsView view = service.idleShips("珠海港", null, null);
+
+        assertEquals(1, view.ports().size());
+        PortViews.PortGroup group = view.ports().get(0);
+        assertEquals("珠海港", group.port());
+        assertEquals(1, group.idleCount());
+        assertEquals("AT_PORT", group.idleShips().get(0).locationType());
+        assertEquals("珠海港", group.idleShips().get(0).port());
+        assertTrue(view.unlocated().isEmpty());
+    }
+
+    @Test
     void 只传一个时间参数返回400() {
         BizException e = assertThrows(BizException.class,
                 () -> service.idleShips(null, NOW, null));
