@@ -13,7 +13,7 @@
 
     <groupId>com.gdou</groupId>
     <artifactId>ferry-backend</artifactId>
-    <version>1.0.0</version>
+    <version>0.1.0</version>
     <name>ferry-backend</name>
     <description>轮渡码头客运管理系统 —— 后端服务</description>
 
