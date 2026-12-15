@@ -96,7 +96,7 @@ try {
     }
 
     const exactCell = (value) =>
-        page.locator('td').filter({ hasText: new RegExp(`^\\s*${value}\\s*$`) })
+        page.locator('td').filter({ hasText: new RegExp(`^\\s*${value}(?:\\s*复制)?\\s*$`) })
 
     // 1. Seller shortcuts and schedule selection.
     await login(fixture.sellerUsername, fixture.sellerPassword)
