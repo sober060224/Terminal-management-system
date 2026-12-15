@@ -1,39 +1,44 @@
 import { describe, expect, it } from 'vitest'
-import { formatDateTime, formatMoney, formatMoneyNumber, parseMoney } from './format'
+import {
+    computeDurationMin,
+    dayDiffLabel,
+    formatClock,
+    formatDuration,
+    formatMonthDay,
+    formatPortShort,
+    formatRouteParts,
+    formatRouteTitle
+} from './format'
 
-describe('utils/format 统一日期与金额格式化', () => {
-    it('formatDateTime 只做字符串替换与空白裁剪，不做时区偏移', () => {
-        expect(formatDateTime('2026-03-04T05:06:07')).toBe('2026-03-04 05:06:07')
-        expect(formatDateTime(' 2026-12-12T08:30:00 ')).toBe('2026-12-12 08:30:00')
-        expect(formatDateTime('2026-11-21 10:00')).toBe('2026-11-21 10:00')
-        expect(formatDateTime('')).toBe('—')
-        expect(formatDateTime('   ')).toBe('—')
-        expect(formatDateTime(null)).toBe('—')
-        expect(formatDateTime(123)).toBe('—')
+describe('format 醒目航线与时刻工具', () => {
+    it('formatPortShort 去除常规港口末尾「港」并保留短名', () => {
+        expect(formatPortShort('广州港')).toBe('广州')
+        expect(formatPortShort(' 香港港 ')).toBe('香港')
+        expect(formatPortShort('深圳')).toBe('深圳')
+        expect(formatPortShort('港')).toBe('港')
+        expect(formatPortShort(null)).toBe('')
     })
 
-    it('parseMoney 将空值、纯空白串与非有限数解析为 null', () => {
-        expect(parseMoney(0)).toBe(0)
-        expect(parseMoney('0')).toBe(0)
-        expect(parseMoney('128.50')).toBe(128.5)
-        expect(parseMoney(' 80 ')).toBe(80)
-        expect(parseMoney(null)).toBeNull()
-        expect(parseMoney(undefined)).toBeNull()
-        expect(parseMoney('')).toBeNull()
-        expect(parseMoney('   ')).toBeNull()
-        expect(parseMoney('abc')).toBeNull()
-        expect(parseMoney(Infinity)).toBeNull()
+    it('formatRouteTitle / formatRouteParts 统一输出「广州 → 香港」', () => {
+        expect(formatRouteTitle('广州港', '香港港', '广州-香港')).toBe('广州 → 香港')
+        expect(formatRouteTitle('', '', '深圳-珠海')).toBe('深圳 → 珠海')
+        expect(formatRouteParts('澳门港', '广州港', '')).toEqual({ from: '澳门', to: '广州' })
+        expect(formatRouteTitle('', '', '')).toBe('—')
     })
 
-    it('formatMoneyNumber 与 formatMoney 统一两位小数、归零极小负数并区分缺失回退', () => {
-        expect(formatMoneyNumber(128.5)).toBe('128.50')
-        expect(formatMoneyNumber(-0.004)).toBe('0.00')
-        expect(formatMoneyNumber(-50)).toBe('-50.00')
-        expect(formatMoneyNumber('   ')).toBe('—')
-        expect(formatMoney(100)).toBe('100.00 元')
-        expect(formatMoney(null)).toBe('—')
-        expect(formatMoney('   ')).toBe('—')
-        expect(formatMoney('', '0.00 元')).toBe('0.00 元')
-        expect(formatMoney('abc', '0.00 元')).toBe('0.00 元')
+    it('formatClock / formatMonthDay / dayDiffLabel 正确解析时刻与跨日', () => {
+        expect(formatClock('2026-12-15T08:05:00')).toBe('08:05')
+        expect(formatMonthDay('2026-12-15T08:05:00')).toBe('12-15')
+        expect(dayDiffLabel('2026-12-15T22:30:00', '2026-12-16T00:30:00')).toBe('+1天')
+        expect(dayDiffLabel('2026-12-15T08:00:00', '2026-12-15T10:00:00')).toBe('')
+    })
+
+    it('computeDurationMin 与 formatDuration 正确格式化航程', () => {
+        expect(computeDurationMin(120, null, null)).toBe(120)
+        expect(computeDurationMin(null, '2026-12-15T08:00:00', '2026-12-15T09:30:00')).toBe(90)
+        expect(formatDuration(120)).toBe('2小时')
+        expect(formatDuration(90)).toBe('1小时30分')
+        expect(formatDuration(50)).toBe('50分钟')
+        expect(formatDuration(0)).toBe('—')
     })
 })

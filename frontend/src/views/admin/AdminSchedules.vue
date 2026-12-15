@@ -14,7 +14,7 @@ import {
     validateScheduleForm,
     validateBatchForm
 } from './scheduleRules'
-import { formatDateTime, formatMoney } from '../../utils/format'
+import { formatClock, formatDateTime, formatMoney, formatMoneyNumber, formatRouteParts } from '../../utils/format'
 
 // 班次管理（docs/api.md §8.4）
 // 列表：GET /admin/schedules?routeId&shipId&dateFrom&dateTo&status&page&size
@@ -73,59 +73,129 @@ const batchForm = reactive({
 // 票价标准（§8.8）：选航线后带入默认票价，管理员仍可修改；未定价时保留手工填写
 const priceHint = ref('')
 const batchPriceHint = ref('')
+const priceAutoFilled = ref(false)
+const batchPriceAutoFilled = ref(false)
 let fareSeq = 0
 let batchFareSeq = 0
+let fareController = null
+let batchFareController = null
 
 function fareHint(fare) {
     return `已按票价标准带入：基础价 ${formatMoney(fare.basePrice)} + 航程附加费 ${formatMoney(fare.extraFee)}` +
         ` = 标准价 ${formatMoney(fare.standardPrice)}（航程 ${fare.durationMin} 分钟），可修改`
 }
 
+function abortFareLookup() {
+    fareController?.abort()
+    fareController = null
+    fareSeq += 1
+}
+
+function abortBatchFareLookup() {
+    batchFareController?.abort()
+    batchFareController = null
+    batchFareSeq += 1
+}
+
+function onFormPriceInput() {
+    priceAutoFilled.value = false
+}
+
+function onBatchPriceInput() {
+    batchPriceAutoFilled.value = false
+}
+
+watch(dialogVisible, (visible) => {
+    if (!visible) abortFareLookup()
+})
+
+watch(batchVisible, (visible) => {
+    if (!visible) abortBatchFareLookup()
+})
+
 watch(() => form.routeId, async (routeId) => {
     if (!dialogVisible.value || dialogMode.value !== 'create') return
-    const seq = ++fareSeq
+    abortFareLookup()
+    const seq = fareSeq
     if (!routeId) {
+        if (priceAutoFilled.value) {
+            form.price = null
+            priceAutoFilled.value = false
+        }
         priceHint.value = ''
         return
     }
+    const controller = new AbortController()
+    fareController = controller
     try {
-        const res = await adminRouteFareApi.lookup(routeId)
-        if (seq !== fareSeq) return
+        const res = await adminRouteFareApi.lookup(routeId, { signal: controller.signal })
+        if (seq !== fareSeq || !dialogVisible.value || dialogMode.value !== 'create') return
         const fare = res.data
         if (fare && fare.priced) {
             form.price = Number(fare.standardPrice)
+            priceAutoFilled.value = true
             priceHint.value = fareHint(fare)
         } else {
-            form.price = null
+            if (priceAutoFilled.value) {
+                form.price = null
+                priceAutoFilled.value = false
+            }
             priceHint.value = '该航线尚未设置票价标准，请手工填写，或先到「票价标准」页设置'
         }
     } catch (e) {
-        if (seq !== fareSeq) return
-        priceHint.value = ''
+        if (e?.code === 'ERR_CANCELED' || seq !== fareSeq || !dialogVisible.value || dialogMode.value !== 'create') return
+        if (priceAutoFilled.value) {
+            form.price = null
+            priceAutoFilled.value = false
+        }
+        priceHint.value = '获取航线票价标准失败，请手工填写或确认票价'
+    } finally {
+        if (fareController === controller) {
+            fareController = null
+        }
     }
 })
 
 watch(() => batchForm.routeId, async (routeId) => {
     if (!batchVisible.value) return
-    const seq = ++batchFareSeq
+    abortBatchFareLookup()
+    const seq = batchFareSeq
     if (!routeId) {
+        if (batchPriceAutoFilled.value) {
+            batchForm.price = null
+            batchPriceAutoFilled.value = false
+        }
         batchPriceHint.value = ''
         return
     }
+    const controller = new AbortController()
+    batchFareController = controller
     try {
-        const res = await adminRouteFareApi.lookup(routeId)
-        if (seq !== batchFareSeq) return
+        const res = await adminRouteFareApi.lookup(routeId, { signal: controller.signal })
+        if (seq !== batchFareSeq || !batchVisible.value) return
         const fare = res.data
         if (fare && fare.priced) {
             batchForm.price = Number(fare.standardPrice)
+            batchPriceAutoFilled.value = true
             batchPriceHint.value = fareHint(fare)
         } else {
-            batchForm.price = null
+            if (batchPriceAutoFilled.value) {
+                batchForm.price = null
+                batchPriceAutoFilled.value = false
+            }
             batchPriceHint.value = '该航线尚未设置票价标准，请手工填写，或先到「票价标准」页设置'
         }
     } catch (e) {
-        if (seq !== batchFareSeq) return
-        batchPriceHint.value = ''
+        if (e?.code === 'ERR_CANCELED' || seq !== batchFareSeq || !batchVisible.value) return
+        if (batchPriceAutoFilled.value) {
+            batchForm.price = null
+            batchPriceAutoFilled.value = false
+        }
+        batchPriceHint.value = '获取航线票价标准失败，请手工填写或确认票价'
+    } finally {
+        if (batchFareController === controller) {
+            batchFareController = null
+        }
     }
 })
 
@@ -293,7 +363,8 @@ function onPageQuery(p, s) {
 function openCreate() {
     dialogMode.value = 'create'
     priceHint.value = ''
-    fareSeq += 1
+    priceAutoFilled.value = false
+    abortFareLookup()
     Object.assign(form, {
         id: null,
         routeId: null,
@@ -308,7 +379,8 @@ function openCreate() {
 function openEdit(row) {
     dialogMode.value = 'edit'
     priceHint.value = ''
-    fareSeq += 1
+    priceAutoFilled.value = false
+    abortFareLookup()
     Object.assign(form, {
         id: row.id,
         routeId: row.routeId,
@@ -364,7 +436,8 @@ async function submit() {
 
 function openBatch() {
     batchPriceHint.value = ''
-    batchFareSeq += 1
+    batchPriceAutoFilled.value = false
+    abortBatchFareLookup()
     Object.assign(batchForm, {
         routeId: null,
         shipId: null,
@@ -518,6 +591,8 @@ onBeforeUnmount(() => {
     listController = null
     optionsController?.abort()
     optionsController = null
+    abortFareLookup()
+    abortBatchFareLookup()
 })
 </script>
 
@@ -586,31 +661,43 @@ onBeforeUnmount(() => {
             </div>
 
             <el-table v-loading="loading" :data="rows" border size="small" empty-text="暂无班次">
-                <el-table-column prop="id" label="ID" width="44" />
-                <el-table-column label="航线" min-width="108" show-overflow-tooltip>
+                <el-table-column prop="id" label="ID" width="54" />
+                <el-table-column label="航线" min-width="156">
                     <template #default="{ row }">
-                        <div>{{ row.routeName }}</div>
-                        <div class="muted">{{ row.startPort }} → {{ row.endPort }}</div>
+                        <span class="route-hero">
+                            <span>{{ formatRouteParts(row.startPort, row.endPort, row.routeName).from }}</span>
+                            <span v-if="formatRouteParts(row.startPort, row.endPort, row.routeName).to" class="route-hero-arrow">→</span>
+                            <span v-if="formatRouteParts(row.startPort, row.endPort, row.routeName).to">{{ formatRouteParts(row.startPort, row.endPort, row.routeName).to }}</span>
+                        </span>
                     </template>
                 </el-table-column>
-                <el-table-column prop="shipName" label="船舶" width="66" show-overflow-tooltip />
-                <el-table-column prop="departTime" label="发船时间" width="130">
-                    <template #default="{ row }">{{ formatDateTime(row.departTime) }}</template>
-                </el-table-column>
-                <el-table-column label="到达时间" width="136">
+                <el-table-column prop="shipName" label="船舶" width="88" show-overflow-tooltip />
+                <el-table-column prop="departTime" label="发船时间" width="136">
                     <template #default="{ row }">
-                        {{ arriveText(row) }}
+                        <div class="time-hero-sm">{{ formatClock(row.departTime) }}</div>
+                        <div class="muted" style="font-size: 12px">{{ formatDateTime(row.departTime).slice(0, 10) }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column prop="price" label="票价" width="88">
-                    <template #default="{ row }">{{ formatMoney(row.price) }}</template>
-                </el-table-column>
-                <el-table-column label="已售/余票" width="74">
+                <el-table-column label="到达时间" width="142">
                     <template #default="{ row }">
-                        {{ row.soldSeats }} / {{ row.remainingSeats }}
+                        <div class="time-hero-sm">
+                            {{ formatClock(effectiveArrive(row.departTime, row.arriveTime)) }}
+                            <span v-if="crossesMidnight(row.departTime, row.arriveTime)" class="day-plus">+1天</span>
+                        </div>
+                        <div class="muted" style="font-size: 12px">{{ formatDateTime(effectiveArrive(row.departTime, row.arriveTime)).slice(0, 10) }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column label="状态" width="70">
+                <el-table-column prop="price" label="票价" width="112">
+                    <template #default="{ row }">
+                        <strong class="money-hero">¥{{ formatMoneyNumber(row.price) }}</strong>
+                    </template>
+                </el-table-column>
+                <el-table-column label="已售/余票" width="90">
+                    <template #default="{ row }">
+                        <strong>{{ row.soldSeats }}</strong> / {{ row.remainingSeats }}
+                    </template>
+                </el-table-column>
+                <el-table-column label="状态" width="102">
                     <template #default="{ row }">
                         <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
                     </template>
@@ -719,7 +806,7 @@ onBeforeUnmount(() => {
                     <span v-else class="muted">选择航线和发船时间后自动计算</span>
                 </el-form-item>
                 <el-form-item label="票价" prop="price">
-                    <el-input-number v-model="form.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" />
+                    <el-input-number v-model="form.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" @change="onFormPriceInput" />
                     <span class="muted unit">元（不能为负）</span>
                     <div v-if="priceHint" class="muted arrive-tip">{{ priceHint }}</div>
                 </el-form-item>
@@ -782,7 +869,7 @@ onBeforeUnmount(() => {
                     />
                 </el-form-item>
                 <el-form-item label="票价" prop="price">
-                    <el-input-number v-model="batchForm.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" />
+                    <el-input-number v-model="batchForm.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" @change="onBatchPriceInput" />
                     <span class="muted unit">元（不能为负）</span>
                     <div v-if="batchPriceHint" class="muted arrive-tip">{{ batchPriceHint }}</div>
                 </el-form-item>

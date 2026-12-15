@@ -1,6 +1,6 @@
 {
   "name": "ferry-frontend",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "轮渡码头客运管理系统 —— 前端",
   "type": "module",

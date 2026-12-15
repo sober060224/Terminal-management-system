@@ -10,10 +10,13 @@ import com.gdou.ferry.repository.RouteRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
@@ -105,6 +108,33 @@ class RouteFareServiceTest {
     }
 
     @Test
+    void 标准票价合计超过八位整数上限返回400() {
+        BizException e = assertThrows(BizException.class,
+                () -> service.upsert(1L, form("60000000.00", "40000000.00")));
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+        assertTrue(e.getMessage().contains("99999999.99"));
+        verify(configLock, never()).lockRoute(any());
+        verify(routeFareRepository, never()).save(any());
+    }
+
+    @Test
+    void 整数票价保存后统一归一化为两位小数() {
+        Route route = route(1L, "广州-香港", "广州港", "香港港", 120);
+        when(configLock.lockRoute(1L)).thenReturn(route);
+        when(routeFareRepository.findByRouteId(1L)).thenReturn(Optional.empty());
+        when(routeFareRepository.save(any(RouteFare.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        RouteFareView view = service.upsert(1L, form("100", "50"));
+
+        assertEquals(2, view.basePrice().scale());
+        assertEquals(2, view.extraFee().scale());
+        assertEquals(2, view.standardPrice().scale());
+        assertEquals("100.00", view.basePrice().toPlainString());
+        assertEquals("50.00", view.extraFee().toPlainString());
+        assertEquals("150.00", view.standardPrice().toPlainString());
+    }
+
+    @Test
     void 航线不存在时lookup返回404() {
         when(routeRepository.findById(99L)).thenReturn(Optional.empty());
 
@@ -157,6 +187,9 @@ class RouteFareServiceTest {
 
         var page = service.search(null, 1, 10);
 
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(routeRepository).searchByPort(any(), captor.capture());
+        assertEquals(Sort.by(Sort.Direction.ASC, "id"), captor.getValue().getSort());
         assertEquals(2, page.items().size());
         assertTrue(page.items().get(0).priced());
         assertEquals(0, page.items().get(0).standardPrice().compareTo(new BigDecimal("150.00")));

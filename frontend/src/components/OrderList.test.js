@@ -117,9 +117,9 @@ describe('OrderList', () => {
         expect(wrapper.text()).toContain('订单 #1')
 
         list.mockResolvedValueOnce(pageOf(cancelled))
-        // 顶部第一个下拉是状态筛选
-        const statusSelect = wrapper.findAllComponents(ElSelect)[0]
-        statusSelect.vm.$emit('update:modelValue', '已取消')
+        // 顶部状态筛选使用 12306 横向状态 Tab
+        const cancelTab = wrapper.findAll('.status-tab').find(btn => btn.text().trim() === '已取消')
+        await cancelTab.trigger('click')
         await flushPromises()
 
         // 筛选交给后端：status 进 query，列表只显示后端回来的这一页

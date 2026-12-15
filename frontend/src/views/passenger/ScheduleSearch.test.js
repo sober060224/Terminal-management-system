@@ -16,6 +16,7 @@ vi.mock('../../api', () => ({
 }))
 
 vi.mock('vue-router', () => ({
+    useRoute: () => ({ query: {} }),
     useRouter: () => ({ push })
 }))
 
@@ -52,6 +53,8 @@ function schedules() {
             startPort: '广州港',
             endPort: '香港港',
             shipName: '晨光号',
+            shipType: '高速船',
+            durationMin: 150,
             departTime: `${today}T08:00:00`,
             arriveTime: `${today}T10:30:00`,
             price: '120.00',
@@ -63,6 +66,8 @@ function schedules() {
             startPort: '广州港',
             endPort: '澳门港',
             shipName: '海风号',
+            shipType: '豪华船',
+            durationMin: 90,
             departTime: `${today}T09:15:00`,
             price: '80.00',
             remainingSeats: 5
@@ -73,6 +78,8 @@ function schedules() {
             startPort: '深圳港',
             endPort: '珠海港',
             shipName: '湾区号',
+            shipType: '普通船',
+            durationMin: 180,
             departTime: `${tomorrow}T07:30:00`,
             price: '100.00',
             remainingSeats: 20
@@ -83,7 +90,10 @@ function schedules() {
             startPort: '广州港',
             endPort: '香港港',
             shipName: '暮色号',
-            departTime: `${tomorrow}T12:00:00`,
+            shipType: '高速船',
+            durationMin: 120,
+            departTime: `${tomorrow}T22:30:00`,
+            arriveTime: `${dayAfter}T00:30:00`,
             price: '60.00',
             remainingSeats: 0
         },
@@ -93,6 +103,8 @@ function schedules() {
             startPort: '澳门港',
             endPort: '香港港',
             shipName: '星帆号',
+            shipType: '高速船',
+            durationMin: 90,
             departTime: `${dayAfter}T10:00:00`,
             arriveTime: `${dayAfter}T11:30:00`,
             price: '90.00',
@@ -104,7 +116,9 @@ function schedules() {
             startPort: '香港港',
             endPort: '广州港',
             shipName: '维港号',
-            departTime: `${today}T11:00:00`,
+            shipType: '普通船',
+            durationMin: 120,
+            departTime: `${today}T14:00:00`,
             price: '110.00',
             remainingSeats: 8
         }
@@ -124,7 +138,7 @@ function mountPage() {
 }
 
 function rows(wrapper) {
-    return wrapper.findAll('.el-table__body tbody tr')
+    return wrapper.findAll('.schedule-card')
 }
 
 function rowTexts(wrapper) {
@@ -132,7 +146,10 @@ function rowTexts(wrapper) {
 }
 
 function buttonByText(wrapper, text) {
-    return wrapper.findAll('button').find(button => button.text().trim() === text)
+    return wrapper.findAll('button').find(button => {
+        const label = button.find('.cal-label')
+        return (label.exists() ? label.text().trim() : button.text().trim()) === text
+    })
 }
 
 async function setSelect(wrapper, index, value) {
@@ -158,6 +175,8 @@ describe('ScheduleSearch 乘客查票页', () => {
         expect(wrapper.text()).toContain(weekdayOf(today))
         expect(wrapper.text()).toContain(today.slice(5))
         expect(wrapper.text()).toContain('到达 10:30')
+        expect(wrapper.text()).toContain('+1天')
+        expect(wrapper.findAll('.card-route')[0].text().replace(/\s+/g, '')).toBe('广州→香港')
         expect(wrapper.text()).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)
 
         expect(wrapper.findAll('.price-amount')[0].text()).toBe('120.00')
@@ -233,10 +252,34 @@ describe('ScheduleSearch 乘客查票页', () => {
         expect(rowTexts(wrapper)[0]).toContain('暮色号')
         expect(rowTexts(wrapper).at(-1)).toContain('晨光号')
 
+        wrapper.findComponent(ElRadioGroup).vm.$emit('update:modelValue', 'duration')
+        await settle()
+        expect(rowTexts(wrapper)[0]).toContain('海风号')
+
         wrapper.findComponent(ElRadioGroup).vm.$emit('update:modelValue', 'remainingSeats')
         await settle()
         expect(rowTexts(wrapper)[0]).toContain('湾区号')
         expect(rowTexts(wrapper).at(-1)).toContain('暮色号')
+    })
+
+    it('支持 12306 船型快捷筛选与发船时段筛选，且日期条含 14 天', async () => {
+        const wrapper = mountPage()
+        await settle()
+
+        // 全部日期 + 14 天 = 15 项
+        expect(wrapper.findAll('.cal-day')).toHaveLength(15)
+
+        await buttonByText(wrapper, '只看豪华船').trigger('click')
+        await settle()
+        expect(rowTexts(wrapper)).toHaveLength(1)
+        expect(rowTexts(wrapper)[0]).toContain('海风号')
+
+        await buttonByText(wrapper, '全部船型').trigger('click')
+        await settle()
+        await buttonByText(wrapper, '晚班 18-24').trigger('click')
+        await settle()
+        expect(rowTexts(wrapper)).toHaveLength(1)
+        expect(rowTexts(wrapper)[0]).toContain('暮色号')
     })
 
     it('写入 sessionStorage 并在返回时还原，重置后同步清空', async () => {

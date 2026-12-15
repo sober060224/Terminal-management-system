@@ -2,7 +2,7 @@
 import { ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminRouteApi } from '../../api'
-import { formatDateTime, formatMoney } from '../../utils/format'
+import { formatDateTime, formatDuration, formatMoney, formatRouteParts } from '../../utils/format'
 
 // 航线管理（docs/api.md §8.2）
 // 列表：GET /admin/routes?page&size&name&startPort&endPort
@@ -278,10 +278,22 @@ onBeforeUnmount(() => {
 
             <el-table v-loading="loading" :data="rows" border size="small" empty-text="暂无航线">
                 <el-table-column prop="id" label="ID" width="58" />
-                <el-table-column prop="routeName" label="航线名称" min-width="120" show-overflow-tooltip />
+                <el-table-column label="航线" min-width="160">
+                    <template #default="{ row }">
+                        <span class="route-hero">
+                            <span>{{ formatRouteParts(row.startPort, row.endPort, row.routeName).from }}</span>
+                            <span v-if="formatRouteParts(row.startPort, row.endPort, row.routeName).to" class="route-hero-arrow">→</span>
+                            <span v-if="formatRouteParts(row.startPort, row.endPort, row.routeName).to">{{ formatRouteParts(row.startPort, row.endPort, row.routeName).to }}</span>
+                        </span>
+                    </template>
+                </el-table-column>
                 <el-table-column prop="startPort" label="出发港" width="98" show-overflow-tooltip />
                 <el-table-column prop="endPort" label="到达港" width="98" show-overflow-tooltip />
-                <el-table-column prop="durationMin" label="航程（分钟）" width="96" />
+                <el-table-column prop="durationMin" label="航程" width="98">
+                    <template #default="{ row }">
+                        <strong>{{ formatDuration(row.durationMin) }}</strong>
+                    </template>
+                </el-table-column>
                 <el-table-column label="描述" min-width="140" show-overflow-tooltip>
                     <template #default="{ row }">
                         <span class="muted">{{ row.description || '—' }}</span>
@@ -292,7 +304,7 @@ onBeforeUnmount(() => {
                         <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
                     </template>
                 </el-table-column>
-                <el-table-column label="操作" width="178" fixed="right">
+                <el-table-column label="操作" width="206" fixed="right">
                     <template #default="{ row }">
                         <div class="table-actions">
                             <el-button size="small" type="primary" plain @click="openEdit(row)">编辑</el-button>

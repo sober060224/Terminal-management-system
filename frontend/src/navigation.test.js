@@ -36,14 +36,16 @@ describe('navigation', () => {
             { path: '/seller/check-in', title: '检票核验', icon: 'CircleCheck' },
             { path: '/seller/check-ins', title: '检票记录', icon: 'Tickets' },
             { path: '/seller/performance', title: '个人业绩', icon: 'TrendCharts' },
+            { path: '/seller/ports', title: '航线态势', icon: 'Location' },
             { path: '/seller/presets', title: '常用乘客', icon: 'Avatar' }
         ])
     })
 
-    it('乘客看到查询和我的船票', () => {
+    it('乘客看到查询、我的船票和航线地图', () => {
         expect(withoutRoles(navigationFor('PASSENGER'))).toEqual([
             { path: '/', title: '查询班次', icon: 'Compass' },
             { path: '/my-orders', title: '我的船票', icon: 'Document' },
+            { path: '/ports', title: '航线地图', icon: 'Location' },
             { path: '/presets', title: '常用乘客', icon: 'Avatar' }
         ])
     })

@@ -65,6 +65,10 @@ async function handleLogout() {
 }
 
 function handleCommand(command) {
+    if (command === 'admin-home') {
+        router.push('/admin')
+        return
+    }
     if (command === 'profile') {
         router.push(profilePath.value)
         return
@@ -184,22 +188,35 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
                     <span class="crumb-divider" aria-hidden="true">/</span>
                     <div class="crumb">{{ route.meta.title || '首页' }}</div>
                 </div>
-                <el-dropdown @command="handleCommand">
-                    <span class="user">
-                        <span class="user-avatar" aria-hidden="true">{{ avatarInitial }}</span>
-                        <span class="user-name">{{ displayName }}</span>
-                        <el-tag class="user-role-tag" size="small" type="info" effect="plain" disable-transitions>
-                            {{ displayRoleName }}
-                        </el-tag>
-                        <el-icon><ArrowDown/></el-icon>
-                    </span>
-                    <template #dropdown>
-                        <el-dropdown-menu>
-                            <el-dropdown-item command="profile">个人中心</el-dropdown-item>
-                            <el-dropdown-item command="logout">退出登录</el-dropdown-item>
-                        </el-dropdown-menu>
-                    </template>
-                </el-dropdown>
+                <div class="header-right">
+                    <el-button
+                        v-if="store.role === 'ADMIN' && props.role !== 'ADMIN'"
+                        size="small"
+                        type="primary"
+                        plain
+                        @click="router.push('/admin')"
+                    >返回管理工作台</el-button>
+                    <el-dropdown @command="handleCommand">
+                        <span class="user">
+                            <span class="user-avatar" aria-hidden="true">{{ avatarInitial }}</span>
+                            <span class="user-name">{{ displayName }}</span>
+                            <el-tag class="user-role-tag" size="small" type="info" effect="plain" disable-transitions>
+                                {{ displayRoleName }}
+                            </el-tag>
+                            <el-icon><ArrowDown/></el-icon>
+                        </span>
+                        <template #dropdown>
+                            <el-dropdown-menu>
+                                <el-dropdown-item
+                                    v-if="store.role === 'ADMIN' && props.role !== 'ADMIN'"
+                                    command="admin-home"
+                                >返回管理工作台</el-dropdown-item>
+                                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
+                                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+                            </el-dropdown-menu>
+                        </template>
+                    </el-dropdown>
+                </div>
             </el-header>
 
             <el-main class="main">
@@ -353,6 +370,13 @@ const displayRoleName = computed(() => ROLE_NAMES[store.role] || ROLE_NAMES[prop
     align-items: center;
     gap: 10px;
     min-width: 0;
+}
+
+.header-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
 }
 
 .menu-toggle {

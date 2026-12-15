@@ -15,7 +15,7 @@ import {
     normalizePhone,
     presetOptionsFor
 } from '../../utils/presetPassengers'
-import { formatDateTime, formatMoney } from '../../utils/format'
+import { formatDateTime, formatMoney, formatMoneyNumber, formatRouteParts, formatRouteTitle } from '../../utils/format'
 import SeatMap from '../../components/SeatMap.vue'
 
 const router = useRouter()
@@ -67,7 +67,10 @@ function refreshKnownIdCards() {
 }
 
 function scheduleLabel(schedule) {
-    return `${schedule.routeName || '—'} ${formatDateTime(schedule.departTime)}（${schedule.shipName || '—'}）票价 ${formatMoney(schedule.price)}`
+    const title = formatRouteTitle(schedule.startPort, schedule.endPort, schedule.routeName)
+    const shipInfo = schedule.shipType ? `${schedule.shipName || '—'}·${schedule.shipType}` : (schedule.shipName || '—')
+    const remain = schedule.remainingSeats != null ? ` · 余 ${schedule.remainingSeats} 座` : ''
+    return `${title} · ${formatDateTime(schedule.departTime)} · ${shipInfo} · ¥${formatMoneyNumber(schedule.price)}${remain}`
 }
 
 async function loadSchedules() {
@@ -318,8 +321,9 @@ onMounted(() => {
             <el-select
                 v-model="target"
                 class="schedule-select"
-                placeholder="请选择班次"
+                placeholder="搜索或选择在售班次"
                 value-key="id"
+                filterable
                 @change="onPickSchedule"
             >
                 <el-option
@@ -327,6 +331,7 @@ onMounted(() => {
                     :key="s.id"
                     :label="scheduleLabel(s)"
                     :value="s"
+                    :disabled="s.remainingSeats != null && Number(s.remainingSeats) <= 0"
                 />
             </el-select>
         </div>
@@ -334,12 +339,11 @@ onMounted(() => {
         <section class="trip-summary" :class="{ empty: !target }">
             <template v-if="target">
                 <div class="trip-route">
-                    <div v-if="target.startPort && target.endPort" class="trip-endpoints">
-                        <strong>{{ target.startPort }}</strong>
-                        <span>→</span>
-                        <strong>{{ target.endPort }}</strong>
+                    <div class="trip-endpoints">
+                        <strong>{{ formatRouteParts(target.startPort, target.endPort, target.routeName).from }}</strong>
+                        <span v-if="formatRouteParts(target.startPort, target.endPort, target.routeName).to">→</span>
+                        <strong v-if="formatRouteParts(target.startPort, target.endPort, target.routeName).to">{{ formatRouteParts(target.startPort, target.endPort, target.routeName).to }}</strong>
                     </div>
-                    <div class="trip-route-name">{{ target.routeName || '—' }}</div>
                 </div>
                 <div class="trip-facts">
                     <div class="trip-fact">

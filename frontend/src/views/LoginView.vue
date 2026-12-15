@@ -32,6 +32,18 @@ function applyUsernameQuery() {
 onMounted(applyUsernameQuery)
 watch(() => route.query.username, applyUsernameQuery, { flush: 'post' })
 
+function resolvePostLoginTarget(rawRedirect, role) {
+    const raw = Array.isArray(rawRedirect) ? rawRedirect[0] : rawRedirect
+    const target = typeof raw === 'string' ? raw.trim() : ''
+    // 从根路径 '/' 被拦截跳到 /login?redirect=%2F 属于通用入口，按登录后实际角色落地，
+    // 避免管理员/售票员被误带进乘客端布局（保留 /admin/reports、/my-orders 等显式深链回跳）
+    if (!target || target === '/' || target.startsWith('/login') || target.startsWith('/register')
+        || !target.startsWith('/') || target.startsWith('//')) {
+        return LANDING[role] || '/'
+    }
+    return target
+}
+
 async function submit() {
     if (loading.value) return
     errorText.value = ''
@@ -45,9 +57,7 @@ async function submit() {
         }
         await store.login({ username: form.username, password: form.password, rememberMe: form.rememberMe })
         ElMessage.success('登录成功')
-        // 登录前被踢下线时带了 redirect，回原页面；否则按角色落地
-        const back = route.query.redirect
-        router.push(back ? String(back) : (LANDING[store.role] || '/'))
+        router.push(resolvePostLoginTarget(route.query.redirect, store.role))
     } catch (e) {
         errorText.value = e.message || '登录失败'
     } finally {

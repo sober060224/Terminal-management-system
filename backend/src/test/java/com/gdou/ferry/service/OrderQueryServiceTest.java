@@ -260,6 +260,35 @@ class OrderQueryServiceTest {
     }
 
     @Test
+    void 订单列表补齐航线起止港与船舶展示字段() {
+        Orders order = order(1L, 2L, 99L);
+        Schedule schedule = schedule(2L, 7L, LocalDateTime.of(2026, 11, 21, 18, 0));
+        schedule.setShipId(3L);
+        Route route = new Route();
+        route.setId(7L);
+        route.setRouteName("广州-香港");
+        route.setStartPort("广州港");
+        route.setEndPort("香港港");
+        Ship ship = new Ship();
+        ship.setId(3L);
+        ship.setShipName("粤港01");
+
+        when(ordersRepository.searchMine(eq(99L), isNull(), any(Pageable.class))).thenReturn(pageOf(order));
+        when(ticketRepository.findByOrderIdInOrderByIdAsc(List.of(1L))).thenReturn(List.of(ticket(10L, 1L, 2L)));
+        when(scheduleRepository.findAllById(List.of(2L))).thenReturn(List.of(schedule));
+        when(seatRepository.findAllById(List.of(11L))).thenReturn(List.of());
+        when(routeRepository.findAllById(List.of(7L))).thenReturn(List.of(route));
+        when(shipRepository.findAllById(List.of(3L))).thenReturn(List.of(ship));
+
+        List<OrderRowView> views = service.myOrders(99L, null, new PageQuery(1, 10)).items();
+        assertEquals(1, views.size());
+        assertEquals("广州-香港", views.get(0).routeName());
+        assertEquals("广州港", views.get(0).startPort());
+        assertEquals("香港港", views.get(0).endPort());
+        assertEquals("粤港01", views.get(0).shipName());
+    }
+
+    @Test
     void 分页排序带id第二排序键防止同秒订单跨页错乱() {
         when(ordersRepository.searchMine(eq(99L), isNull(), any(Pageable.class))).thenReturn(pageOf());
 

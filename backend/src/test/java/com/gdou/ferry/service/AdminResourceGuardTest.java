@@ -3,8 +3,10 @@ package com.gdou.ferry.service;
 import com.gdou.ferry.common.BizException;
 import com.gdou.ferry.dto.AdminForms;
 import com.gdou.ferry.entity.Route;
+import com.gdou.ferry.entity.RouteFare;
 import com.gdou.ferry.entity.Schedule;
 import com.gdou.ferry.entity.Ship;
+import com.gdou.ferry.repository.RouteFareRepository;
 import com.gdou.ferry.repository.RouteRepository;
 import com.gdou.ferry.repository.ScheduleRepository;
 import com.gdou.ferry.repository.ShipRepository;
@@ -42,6 +44,8 @@ class AdminResourceGuardTest {
     @Mock
     private RouteRepository routeRepository;
     @Mock
+    private RouteFareRepository routeFareRepository;
+    @Mock
     private ShipRepository shipRepository;
     @Mock
     private ScheduleRepository scheduleRepository;
@@ -55,7 +59,7 @@ class AdminResourceGuardTest {
 
     @BeforeEach
     void setUp() {
-        routeService = new RouteService(routeRepository, scheduleRepository, configLock, viewAssembler);
+        routeService = new RouteService(routeRepository, routeFareRepository, scheduleRepository, configLock, viewAssembler);
         shipService = new ShipService(shipRepository, scheduleRepository, configLock);
         // 两个服务现在通过 ConfigLock 取行锁（PR #8 审阅 P2-3），
         // 这里让锁入口委托给仓库 mock，各用例仍按 findById 造场景。
@@ -95,17 +99,24 @@ class AdminResourceGuardTest {
     @Test
     void 航线没有任何班次时是逻辑删除而不是物理删除() {
         Route route = route();
+        RouteFare fare = new RouteFare();
+        fare.setId(99L);
+        fare.setRouteId(1L);
         when(routeRepository.findById(1L)).thenReturn(Optional.of(route));
         when(scheduleRepository.countByRouteIdAndStatusIn(1L, List.of("待发布", "售票中"))).thenReturn(0L);
         when(scheduleRepository.existsByRouteId(1L)).thenReturn(false);
         when(routeRepository.save(any(Route.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(routeFareRepository.findByRouteId(1L)).thenReturn(Optional.of(fare));
+        when(routeFareRepository.save(any(RouteFare.class))).thenAnswer(inv -> inv.getArgument(0));
 
         routeService.delete(1L);
 
-        // 需求 2.2 功能1：不允许物理删除，只把 deleted 写成行 id（PR #11 审阅 P1-1）
+        // 需求 2.2 功能1：不允许物理删除，只把 deleted 写成行 id（PR #11 审阅 P1-1），并联动清理票价标准
         assertEquals(1L, route.getDeleted());
         assertTrue(route.isDeleted());
+        assertEquals(99L, fare.getDeleted());
         verify(routeRepository).save(route);
+        verify(routeFareRepository).save(fare);
         verify(routeRepository, never()).delete(any(Route.class));
     }
 

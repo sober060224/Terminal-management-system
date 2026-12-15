@@ -52,6 +52,9 @@ STATE = {
     "ship_work_desc": None,
     "ship_seats": 20,
     "route_duration": 90,
+    "all_route_ids": set(),
+    "all_ship_ids": set(),
+    "all_order_ids": set(),
 }
 
 failures = []
@@ -342,6 +345,26 @@ def cleanup():
                 print(f"  船舶 {ship_id} 改停用 -> {st}")
             else:
                 cleanup_fail(f"船舶 {ship_id} 改停用失败: {st} {_short(bd)}")
+
+        if route_id:
+            st, _ = admin.delete(f"/api/admin/route-fares/{route_id}")
+            if st not in (200, 404):
+                cleanup_fail(f"清理航线 {route_id} 票价标准失败: {st}")
+
+        # 物理清除本轮 M2 验收创建的临时记录，防止库内堆积停运/停用的「验收...」数据
+        from m3_teardown import teardown_m2
+        rids = set(STATE.get("all_route_ids") or ())
+        if route_id:
+            rids.add(route_id)
+        if STATE.get("route_crud"):
+            rids.add(STATE["route_crud"])
+        sids = set(STATE.get("all_ship_ids") or ())
+        if ship_id:
+            sids.add(ship_id)
+        oids = set(STATE.get("all_order_ids") or ())
+        rc = teardown_m2(rids, sids, oids)
+        if rc != 0:
+            cleanup_fail(f"数据库级清理 M2 验收残留返回 {rc}")
     except Exception as e:  # 收尾异常同样计入失败集合，不再静默吞掉
         cleanup_fail(f"收尾异常: {e}")
 
@@ -393,6 +416,8 @@ def main():
     check_msg("新增航线提示", body, "新增航线成功")
     route_crud = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
     STATE["route_crud"] = route_crud
+    if isinstance(route_crud, int):
+        STATE["all_route_ids"].add(route_crud)
     check("新增航线返回 id", isinstance(route_crud, int), True, body)
     if not isinstance(route_crud, int):
         raise SystemExit("[1] 新增航线没有返回 id，后续用例无法继续")
@@ -756,6 +781,8 @@ def main():
     st, body = admin.post("/api/admin/routes", payload_route)
     check_status("逻辑删除用航线创建 200", st, body, 200)
     route_del = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    if isinstance(route_del, int):
+        STATE["all_route_ids"].add(route_del)
     st, body = admin.delete(f"/api/admin/routes/{route_del}")
     check_status("删除无班次航线 200", st, body, 200)
 
@@ -769,6 +796,7 @@ def main():
     check_status("逻辑删除后可重建同名航线 200", st, body, 200)
     route_reborn = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
     if isinstance(route_reborn, int):
+        STATE["all_route_ids"].add(route_reborn)
         st, body = admin.delete(f"/api/admin/routes/{route_reborn}")
         check_status("清理重建的航线 200", st, body, 200)
     else:
@@ -782,6 +810,8 @@ def main():
     })
     check_status("逻辑删除用船舶创建 200", st, body, 200)
     ship_del = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
+    if isinstance(ship_del, int):
+        STATE["all_ship_ids"].add(ship_del)
     st, body = admin.delete(f"/api/admin/ships/{ship_del}")
     check_status("删除无班次船舶 200", st, body, 200)
 
@@ -795,6 +825,7 @@ def main():
     check_status("逻辑删除后可重建同名船舶 200", st, body, 200)
     ship_reborn = (body.get("data") or {}).get("id") if isinstance(body, dict) else None
     if isinstance(ship_reborn, int):
+        STATE["all_ship_ids"].add(ship_reborn)
         st, body = admin.delete(f"/api/admin/ships/{ship_reborn}")
         check_status("清理重建的船舶 200", st, body, 200)
     else:
@@ -915,6 +946,8 @@ def main():
     check_status("基础价 0 返回 400", st, body, 400)
     st, body = admin.put(f"/api/admin/route-fares/{route_work}", {"basePrice": 100, "extraFee": -1})
     check_status("附加费负数返回 400", st, body, 400)
+    st, body = admin.put(f"/api/admin/route-fares/{route_work}", {"basePrice": 60000000, "extraFee": 50000000})
+    check_status("标准票价合计超八位整数上限返回 400", st, body, 400)
     st, body = admin.put("/api/admin/route-fares/999999", {"basePrice": 100, "extraFee": 0})
     check_status("不存在的航线保存返回 404", st, body, 404)
 
@@ -925,6 +958,32 @@ def main():
     check("清除后 data 为 null", (body.get("data") if isinstance(body, dict) else None), None, body)
     st, body = admin.delete(f"/api/admin/route-fares/{route_work}")
     check_status("重复清除返回 404", st, body, 404)
+
+    # 7.8 三端实时航线图分权（§8.7.2 / §8.7.3）
+    print("\n[10] 三端实时航线图分权：乘客 / 售票员 / 管理员权限与字段隔离")
+    st, body = anon.get_json("/api/ports/map")
+    check_status("未登录访问 /api/ports/map 401", st, body, 401)
+    st, body = anon.get_json("/api/seller/ports/map")
+    check_status("未登录访问 /api/seller/ports/map 401", st, body, 401)
+
+    st, body = passenger.get_json("/api/ports/map")
+    check_status("乘客访问 /api/ports/map 200", st, body, 200)
+    p_map = (body.get("data") or {}) if isinstance(body, dict) else {}
+    check("乘客地图 scope 为 PASSENGER", p_map.get("scope"), "PASSENGER", body)
+    check("乘客地图不暴露 unlocated 字段", "unlocated" in p_map, False, body)
+    check("乘客地图不含停运航线", all(r.get("status") == "正常" for r in (p_map.get("routes") or [])), True, body)
+
+    st, body = passenger.get_json("/api/seller/ports/map")
+    check_status("乘客访问 /api/seller/ports/map 被拒 403", st, body, 403)
+    st, body = passenger.get_json("/api/admin/ports/idle-ships")
+    check_status("乘客访问 /api/admin/ports/idle-ships 被拒 403", st, body, 403)
+
+    st, body = seller.get_json("/api/seller/ports/map")
+    check_status("售票员访问 /api/seller/ports/map 200", st, body, 200)
+    s_map = (body.get("data") or {}) if isinstance(body, dict) else {}
+    check("售票员地图 scope 为 SELLER", s_map.get("scope"), "SELLER", body)
+    st, body = seller.get_json("/api/admin/ports/idle-ships")
+    check_status("售票员访问 /api/admin/ports/idle-ships 被拒 403", st, body, 403)
 
     return 0 if not failures else 1
 

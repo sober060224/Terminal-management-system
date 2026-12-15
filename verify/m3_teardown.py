@@ -6,12 +6,14 @@
 """
 
 import os
+import shutil
 import subprocess
 import tempfile
 
 
-# 常见安装位置：环境变量优先，其次按固定路径找。
+# 常见安装位置：环境变量优先，其次 PATH 与固定路径找。
 _CANDIDATE_BINS = [
+    "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysql.exe",
     "C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin\\mysql.exe",
     "C:\\xampp\\mysql\\bin\\mysql.exe",
 ]
@@ -59,11 +61,94 @@ def _mysql_bin():
     path = os.environ.get("FERRY_MYSQL_BIN") or os.environ.get("MYSQL_BIN")
     if path:
         return path
+    found = shutil.which("mysql")
+    if found:
+        return found
     for candidate in _CANDIDATE_BINS:
         if os.path.exists(candidate):
             return candidate
     # 清理是收尾工作，找不到客户端只警告，不该让整个脚本以 SystemExit 收场
     return None
+
+
+def _run_sql(statements):
+    mysql = _mysql_bin()
+    if not mysql:
+        print("  [WARN] 找不到 mysql 客户端，跳过数据库级清理")
+        return 1
+    handle, path = tempfile.mkstemp(suffix=".sql")
+    with os.fdopen(handle, "w", encoding="utf-8") as f:
+        f.write("\n".join(statements) + "\n")
+    cmd = [
+        mysql, "--protocol=TCP", "-h", "127.0.0.1",
+        "-P", db_port(),
+        "-u", db_user(),
+        "--default-character-set=utf8mb4",
+    ]
+    try:
+        with open(path, "rb") as stdin:
+            done = subprocess.run(cmd, stdin=stdin, capture_output=True, env=mysql_env())
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    if done.returncode != 0:
+        print("  清理失败：" + done.stderr.decode("utf-8", "replace").strip())
+        return done.returncode
+    return 0
+
+
+def teardown_users(usernames=()):
+    """删除本轮验收脚本创建的临时账号（无订单引用的测试用户）。"""
+    names = sorted({u for u in usernames if u})
+    if not names:
+        return 0
+    db = os.environ.get("FERRY_DB", "ferry_system")
+    name_list = ",".join("'" + n.replace("'", "''") + "'" for n in names)
+    rc = _run_sql([
+        f"USE {db};",
+        f"DELETE FROM user WHERE username IN ({name_list});",
+    ])
+    if rc == 0:
+        print(f"  已清理本轮创建的 {len(names)} 个临时账号")
+    return rc
+
+
+def teardown_m2(route_ids=(), ship_ids=(), order_ids=()):
+    """按外键安全顺序彻底清理 M2 验收创建的临时航线、船舶、班次、座位、订单与票价标准。"""
+    rids = sorted({int(i) for i in route_ids if i})
+    sids = sorted({int(i) for i in ship_ids if i})
+    oids = sorted({int(i) for i in order_ids if i})
+    if not rids and not sids and not oids:
+        return 0
+    db = os.environ.get("FERRY_DB", "ferry_system")
+    r_list = ",".join(str(i) for i in rids) if rids else "0"
+    s_list = ",".join(str(i) for i in sids) if sids else "0"
+    o_list = ",".join(str(i) for i in oids) if oids else "0"
+    statements = [
+        f"USE {db};",
+        "CREATE TEMPORARY TABLE _m2_sched (id BIGINT PRIMARY KEY);",
+        f"INSERT IGNORE INTO _m2_sched (id) SELECT id FROM schedule WHERE route_id IN ({r_list}) OR ship_id IN ({s_list});",
+        "CREATE TEMPORARY TABLE _m2_ord (id BIGINT PRIMARY KEY);",
+        f"INSERT IGNORE INTO _m2_ord (id) SELECT id FROM orders WHERE id IN ({o_list}) OR schedule_id IN (SELECT id FROM _m2_sched);",
+        "DELETE FROM check_in WHERE ticket_id IN (SELECT id FROM ticket WHERE order_id IN (SELECT id FROM _m2_ord) OR schedule_id IN (SELECT id FROM _m2_sched));",
+        "UPDATE ticket SET changed_from_ticket_id = NULL WHERE order_id IN (SELECT id FROM _m2_ord) OR schedule_id IN (SELECT id FROM _m2_sched);",
+        "DELETE FROM ticket WHERE order_id IN (SELECT id FROM _m2_ord) OR schedule_id IN (SELECT id FROM _m2_sched);",
+        "UPDATE seat SET seat_status='可选', order_id=NULL, lock_until=NULL WHERE order_id IN (SELECT id FROM _m2_ord);",
+        "DELETE FROM seat WHERE schedule_id IN (SELECT id FROM _m2_sched);",
+        "DELETE FROM orders WHERE id IN (SELECT id FROM _m2_ord);",
+        "DELETE FROM schedule WHERE id IN (SELECT id FROM _m2_sched);",
+        f"DELETE FROM route_fare WHERE route_id IN ({r_list});",
+        f"DELETE FROM route WHERE id IN ({r_list});",
+        f"DELETE FROM ship WHERE id IN ({s_list});",
+        "DROP TEMPORARY TABLE _m2_ord;",
+        "DROP TEMPORARY TABLE _m2_sched;",
+    ]
+    rc = _run_sql(statements)
+    if rc == 0:
+        print(f"  已物理清理本轮 M2 验收数据（航线 {len(rids)} / 船舶 {len(sids)} / 订单 {len(oids)}）")
+    return rc
 
 
 def teardown(order_ids, usernames=()):

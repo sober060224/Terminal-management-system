@@ -112,8 +112,8 @@ describe('AUD-A3-002 原生 AbortController 取消与防乱序', () => {
         })
         await flushPromises()
 
-        expect(wrapper.text()).toContain('新航线')
-        expect(wrapper.text()).not.toContain('旧航线')
+        expect(wrapper.text()).toContain('新船')
+        expect(wrapper.text()).not.toContain('旧船')
         expect(errSpy).not.toHaveBeenCalled()
     })
 

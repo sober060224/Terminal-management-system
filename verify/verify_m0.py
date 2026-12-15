@@ -7,6 +7,7 @@
 干净库可重复运行：用户名带时间戳，不依赖预置用户。
 """
 
+import atexit
 import http.cookiejar
 import json
 import os
@@ -26,6 +27,17 @@ STAMP = str(int(time.time() * 1000))[-9:]
 PASSWORD = "Pass123456"
 
 PASSENGER = "m0p" + STAMP
+
+
+def _cleanup_m0_user():
+    try:
+        from m3_teardown import teardown_users
+        teardown_users([PASSENGER])
+    except Exception as _exc:
+        print("  [WARN] 清理 M0 临时账号异常:", _exc)
+
+
+atexit.register(_cleanup_m0_user)
 DUP = "m0d" + STAMP
 BADPHONE = "m0b" + STAMP
 SHORTPW = "m0s" + STAMP
