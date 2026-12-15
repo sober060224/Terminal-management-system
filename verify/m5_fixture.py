@@ -274,8 +274,8 @@ def insert_route(name, start_port, end_port, duration):
 
 def insert_ship(name, total_seats, ship_type):
     exec_sql(
-        f"INSERT INTO ship (ship_name, total_seats, ship_type, description, status, deleted) "
-        f"VALUES ({sql_quote(name)}, {total_seats}, {sql_quote(ship_type)}, NULL, '正常', 0);"
+        f"INSERT INTO ship (ship_name, home_port, total_seats, ship_type, description, status, deleted) "
+        f"VALUES ({sql_quote(name)}, '广州港', {total_seats}, {sql_quote(ship_type)}, NULL, '正常', 0);"
     )
     ship_id = int(sql_scalar(f"SELECT id FROM ship WHERE ship_name={sql_quote(name)} AND deleted=0;"))
     STATE["shipIds"].add(ship_id)

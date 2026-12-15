@@ -99,7 +99,7 @@ class SeatOwnershipIT {
         routeId = jdbc.queryForObject("select id from route where route_name = ?", Long.class, routeName);
 
         String shipName = "IT船" + tag;
-        jdbc.update("insert into ship (ship_name, total_seats, ship_type) values (?, 4, '普通船')", shipName);
+        jdbc.update("insert into ship (ship_name, home_port, total_seats, ship_type) values (?, '广州港', 4, '普通船')", shipName);
         shipId = jdbc.queryForObject("select id from ship where ship_name = ?", Long.class, shipName);
 
         jdbc.update("insert into schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status) "
@@ -185,7 +185,7 @@ class SeatOwnershipIT {
         routeId = jdbc.queryForObject("select id from route where route_name = ?", Long.class, routeName);
 
         String shipName = "IT船" + tag;
-        jdbc.update("insert into ship (ship_name, total_seats, ship_type) values (?, 4, '普通船')", shipName);
+        jdbc.update("insert into ship (ship_name, home_port, total_seats, ship_type) values (?, '广州港', 4, '普通船')", shipName);
         shipId = jdbc.queryForObject("select id from ship where ship_name = ?", Long.class, shipName);
 
         jdbc.update("insert into schedule (route_id, ship_id, depart_time, arrive_time, price, total_seats, status) "

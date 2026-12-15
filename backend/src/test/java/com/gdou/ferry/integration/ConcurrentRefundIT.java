@@ -108,7 +108,7 @@ class ConcurrentRefundIT {
         routeId = jdbc.queryForObject("select id from route where route_name = ?", Long.class, routeName);
 
         String shipName = "IT船" + tag;
-        jdbc.update("insert into ship (ship_name, total_seats, ship_type) values (?, 8, '普通船')", shipName);
+        jdbc.update("insert into ship (ship_name, home_port, total_seats, ship_type) values (?, '广州港', 8, '普通船')", shipName);
         shipId = jdbc.queryForObject("select id from ship where ship_name = ?", Long.class, shipName);
 
         // 两个同航线的班次：同一订单的两张票分挂在这两个班次上
