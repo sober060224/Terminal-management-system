@@ -234,8 +234,8 @@ class ReportJpaRepositoryTest {
 
         jdbc.update("INSERT INTO route (id, route_name, start_port, end_port, duration_min, status, deleted) VALUES (10, 'Active Route', 'A', 'B', 60, '正常', 0)");
         jdbc.update("INSERT INTO route (id, route_name, start_port, end_port, duration_min, status, deleted) VALUES (20, 'Deleted Route', 'C', 'D', 60, '正常', 20)");
-        jdbc.update("INSERT INTO ship (id, ship_name, total_seats, ship_type, status, deleted) VALUES (30, 'Active Ship', 1000, '普通船', '正常', 0)");
-        jdbc.update("INSERT INTO ship (id, ship_name, total_seats, ship_type, status, deleted) VALUES (40, 'Deleted Ship', 10, '高速船', '正常', 40)");
+        jdbc.update("INSERT INTO ship (id, ship_name, home_port, total_seats, ship_type, status, deleted) VALUES (30, 'Active Ship', '广州港', 1000, '普通船', '正常', 0)");
+        jdbc.update("INSERT INTO ship (id, ship_name, home_port, total_seats, ship_type, status, deleted) VALUES (40, 'Deleted Ship', '广州港', 10, '高速船', '正常', 40)");
 
         insertSchedule(100, 10, 30, "2026-12-02 08:00:00", 1000, "售票中", 0);
         insertSchedule(101, 10, 30, "2026-12-02 14:00:00", 10, "已完成", 0);

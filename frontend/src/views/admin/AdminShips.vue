@@ -25,6 +25,7 @@ const formRef = ref(null)
 const form = reactive({
     id: null,
     shipName: '',
+    homePort: '',
     totalSeats: 120,
     shipType: '普通船',
     description: '',
@@ -34,11 +35,16 @@ const form = reactive({
 // 船名长度前后端统一为 50：后端 AdminForms.ShipForm 与数据库列都是 50，
 // 前端原来写 100 会让用户输入到 50 字以上才在提交时被后端拒绝（PR #8 审阅 P3）。
 const SHIP_NAME_MAX = 50
+const HOME_PORT_MAX = 50
 
 const rules = {
     shipName: [
         { required: true, message: '船舶名称不能为空', trigger: 'blur' },
         { max: SHIP_NAME_MAX, message: `船舶名称最多 ${SHIP_NAME_MAX} 个字符`, trigger: 'blur' }
+    ],
+    homePort: [
+        { required: true, message: '定位港口不能为空', trigger: 'blur' },
+        { max: HOME_PORT_MAX, message: `定位港口最多 ${HOME_PORT_MAX} 个字符`, trigger: 'blur' }
     ],
     totalSeats: [
         { required: true, message: '总座位数不能为空', trigger: 'blur' },
@@ -104,6 +110,7 @@ function openCreate() {
     Object.assign(form, {
         id: null,
         shipName: '',
+        homePort: '',
         totalSeats: 120,
         shipType: '普通船',
         description: '',
@@ -118,6 +125,7 @@ function openEdit(row) {
     Object.assign(form, {
         id: row.id,
         shipName: row.shipName,
+        homePort: row.homePort || '',
         totalSeats: row.totalSeats,
         shipType: row.shipType,
         description: row.description || '',
@@ -134,6 +142,7 @@ async function submit() {
     try {
         const payload = {
             shipName: form.shipName.trim(),
+            homePort: form.homePort.trim(),
             totalSeats: Number(form.totalSeats),
             shipType: form.shipType,
             description: form.description.trim() ? form.description.trim() : null,
@@ -215,6 +224,9 @@ onBeforeUnmount(() => {
             <el-table v-loading="loading" :data="rows" border empty-text="暂无船舶">
                 <el-table-column prop="id" label="ID" width="70" />
                 <el-table-column prop="shipName" label="船名" min-width="130" />
+                <el-table-column prop="homePort" label="定位港" min-width="100">
+                    <template #default="{ row }">{{ row.homePort || '—' }}</template>
+                </el-table-column>
                 <el-table-column prop="totalSeats" label="总座位数" width="100" />
                 <el-table-column prop="shipType" label="船型" width="100" />
                 <el-table-column label="描述" min-width="180">
@@ -262,6 +274,17 @@ onBeforeUnmount(() => {
                         :maxlength="SHIP_NAME_MAX"
                         show-word-limit
                     />
+                </el-form-item>
+                <el-form-item label="定位港" prop="homePort">
+                    <el-input
+                        v-model="form.homePort"
+                        placeholder="如：广州港"
+                        :maxlength="HOME_PORT_MAX"
+                        show-word-limit
+                    />
+                    <div class="muted port-tip">
+                        新建船舶时填写当前所在港口；没有班次时按定位港显示位置，有班次时优先按班次推导。
+                    </div>
                 </el-form-item>
                 <el-form-item label="总座位数" prop="totalSeats">
                     <el-input-number v-model="form.totalSeats" :min="1" :max="500" :step="10" />
@@ -323,5 +346,10 @@ onBeforeUnmount(() => {
 
 .unit {
     margin-left: 8px;
+}
+
+.port-tip {
+    margin-top: 4px;
+    line-height: 1.4;
 }
 </style>

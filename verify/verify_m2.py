@@ -1,4 +1,4 @@
-﻿"""M2 端到端验收（航线与班次管理）：全部用 check 断言，可重复运行。
+"""M2 端到端验收（航线与班次管理）：全部用 check 断言，可重复运行。
 
 接口口径唯一来源是 docs/api.md 第 8 节（8.1–8.6），本脚本只验证、不改后端/前端源码。
 断言覆盖：
@@ -332,6 +332,7 @@ def cleanup():
         if ship_id and STATE.get("ship_work_name"):
             st, bd = admin.put(f"/api/admin/ships/{ship_id}", {
                 "shipName": STATE["ship_work_name"],
+                "homePort": "验收出发港",
                 "totalSeats": STATE["ship_seats"],
                 "shipType": STATE["ship_work_type"],
                 "description": STATE["ship_work_desc"],
@@ -450,6 +451,7 @@ def main():
     STATE["ship_work_desc"] = "M2 验收用船"
     st, body = admin.post("/api/admin/ships", {
         "shipName": ship_name,
+        "homePort": "验收出发港",
         "totalSeats": ship_seats,
         "shipType": "高速船",
         "description": "M2 验收用船",
@@ -462,6 +464,16 @@ def main():
     check("新增船舶返回 id", isinstance(ship_id, int), True, body)
     check("新增船舶 totalSeats 一致", (body.get("data") or {}).get("totalSeats") if isinstance(body, dict) else None,
           ship_seats, body)
+    check("新增船舶 homePort 一致", (body.get("data") or {}).get("homePort") if isinstance(body, dict) else None,
+          "验收出发港", body)
+
+    # 新船还没有班次，应按定位港出现在空闲船只里（定位港回退口径）
+    st, body = admin.get_json(
+        "/api/admin/ports/idle-ships?port=" + urllib.parse.quote("验收出发港"))
+    check_status("按定位港查空闲船只 200", st, body, 200)
+    idle_groups = ((body.get("data") or {}).get("ports") or []) if isinstance(body, dict) else []
+    idle_names = [s.get("shipName") for g in idle_groups for s in (g.get("idleShips") or [])]
+    check("无班次新船按定位港出现在空闲船只", ship_name in idle_names, True, body)
     if not isinstance(ship_id, int):
         raise SystemExit("[2] 新增船舶没有返回 id，后续用例无法继续")
 
@@ -473,6 +485,7 @@ def main():
 
     st, body = admin.put(f"/api/admin/ships/{ship_id}", {
         "shipName": ship_name,
+        "homePort": "验收出发港",
         "totalSeats": ship_seats,
         "shipType": "高速船",
         "description": "M2 验收用船（描述已改）",
@@ -486,6 +499,7 @@ def main():
 
     st, body = admin.post("/api/admin/ships", {
         "shipName": ship_name,
+        "homePort": "验收出发港",
         "totalSeats": 30,
         "shipType": "普通船",
         "status": "正常",
@@ -535,6 +549,7 @@ def main():
     # 船舶已有班次 → 不能改总座位数
     st, body = admin.put(f"/api/admin/ships/{ship_id}", {
         "shipName": ship_name,
+        "homePort": "验收出发港",
         "totalSeats": ship_seats + 4,
         "shipType": "高速船",
         "description": STATE["ship_work_desc"],
@@ -762,7 +777,7 @@ def main():
     # 7.3 船舶删除同样是逻辑删除（P1-1）
     ship_del_name = "验收删除船" + STAMP
     st, body = admin.post("/api/admin/ships", {
-        "shipName": ship_del_name, "totalSeats": 60, "shipType": "普通船",
+        "shipName": ship_del_name, "homePort": "验收出发港", "totalSeats": 60, "shipType": "普通船",
         "description": "验证逻辑删除", "status": "正常",
     })
     check_status("逻辑删除用船舶创建 200", st, body, 200)
@@ -774,7 +789,7 @@ def main():
     check_status("逻辑删除后船舶详情 404", st, body, 404)
 
     st, body = admin.post("/api/admin/ships", {
-        "shipName": ship_del_name, "totalSeats": 60, "shipType": "普通船",
+        "shipName": ship_del_name, "homePort": "验收出发港", "totalSeats": 60, "shipType": "普通船",
         "description": "验证逻辑删除（重建）", "status": "正常",
     })
     check_status("逻辑删除后可重建同名船舶 200", st, body, 200)

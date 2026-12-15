@@ -25,6 +25,13 @@ public class Ship {
     @Column(name = "ship_name", nullable = false, length = 50)
     private String shipName;
 
+    /**
+     * 定位港：新建船舶时填写的所在港口。
+     * 有班次时实际位置优先按班次推导；没有任何有效班次时用它作为在港位置。
+     */
+    @Column(name = "home_port", nullable = false, length = 50)
+    private String homePort;
+
     @Column(name = "total_seats", nullable = false)
     private Integer totalSeats;
 

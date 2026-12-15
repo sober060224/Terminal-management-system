@@ -236,7 +236,7 @@ onBeforeUnmount(() => controller?.abort())
                     </el-table-column>
                 </el-table>
                 <div class="muted hint">
-                    未定位表示该船还没有有效班次可推导当前位置；新建航线后先排一次班次即可获得位置。
+                    未定位表示该船没有有效班次且未填写定位港；在「船舶管理」填写定位港或排一次班次即可获得位置。
                 </div>
             </div>
         </div>
