@@ -27,6 +27,8 @@ demo-seed.cmd
 
 > **注意**：`database.sql` 第 5 行包含无条件 `DROP DATABASE IF EXISTS ferry_system;`，导入会清空并重建同名库，请确认端口为 `3307`。若 `3306` 上另有系统 MySQL，`start.cmd` 仅告警且绝不连接。答辩前一键环境准备见 [prepare-defense-README.md](prepare-defense-README.md)。
 
+> **存量库结构升级提示**：PR #71（航线票价标准）与 PR #73（船舶定位港）在 `database.sql` 中新增了 `route_fare` 表与 `ship.home_port` 列，但 `database.sql` 是清库重建脚本。若已有本地库拉取新代码后 `start.cmd` 报 `Schema validation: missing table [route_fare]`，运行 `seed\migrate-db.cmd` 即可原地升级（补建表、补列并回填，不清数据，可重复执行）。
+
 > **存量库索引提示**：PR #56 已从 `database.sql` 移除被 `user.username UNIQUE` 覆盖的冗余二级索引 `idx_username`；若本地库建于该变更之前且暂未重导 `database.sql` 或运行 `seed\reset-demo-db.cmd`，可手动执行一次 `ALTER TABLE user DROP INDEX idx_username;` 对齐。
 
 默认演示账号：管理员 `admin` / `admin123` · 售票员 `seller1` / `seller123` · 预置乘客账号密码 `123456`（见 `database.sql` 与 `demo-seed.sql`）。
