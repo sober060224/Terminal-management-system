@@ -6,9 +6,11 @@ import { computed } from 'vue'
 const props = defineProps({
     seats: { type: Array, required: true }, // [{ seatId, seatNo, state }]
     selected: { type: Array, default: () => [] }, // 选中的 [{ seatId, seatNo }]
-    disabled: { type: Boolean, default: false }
+    disabled: { type: Boolean, default: false },
+    // 管理员的船级座位配置：每个座位都能点击，在「可选 / 不可用」之间切换
+    configurable: { type: Boolean, default: false }
 })
-const emit = defineEmits(['select'])
+const emit = defineEmits(['select', 'toggle'])
 
 const rows = computed(() => {
     const map = new Map()
@@ -29,13 +31,19 @@ function isSelected(seat) {
     return props.selected.some(s => s.seatId === seat.seatId)
 }
 
-// 可选才允许点；锁定/已售一律禁用。
+// 普通模式只有「可选」允许点；配置模式点击用于切换可用/不可用，不执行选座。
 function selectable(seat) {
-    return !props.disabled && seat.state === '可选'
+    if (props.disabled) return false
+    if (props.configurable) return true
+    return seat.state === '可选'
 }
 
 function onClick(seat) {
     if (!selectable(seat)) return
+    if (props.configurable) {
+        emit('toggle', { seatId: seat.seatId, seatNo: seat.seatNo, state: seat.state })
+        return
+    }
     emit('select', { seatId: seat.seatId, seatNo: seat.seatNo })
 }
 </script>
@@ -46,6 +54,7 @@ function onClick(seat) {
             <span class="lg"><i class="dot available"/>可选</span>
             <span class="lg"><i class="dot locked"/>锁定</span>
             <span class="lg"><i class="dot sold"/>已售</span>
+            <span class="lg"><i class="dot unavailable"/>不可用</span>
             <span class="lg"><i class="dot picked"/>已选</span>
         </div>
         <div class="grid">
@@ -99,6 +108,7 @@ function onClick(seat) {
 .dot.available { background: #67c23a; }
 .dot.locked { background: #e6a23c; }
 .dot.sold { background: #c0c4cc; }
+.dot.unavailable { background: #f56c6c; }
 .dot.picked { background: #409eff; }
 
 .row {
@@ -144,6 +154,16 @@ function onClick(seat) {
 .seat.s-已售 {
     background: #f4f4f5;
     border-color: #e9e9eb;
+}
+
+.seat.s-不可用 {
+    background: #fef0f0;
+    border-color: #fbc4c4;
+    color: #c45656;
+}
+
+.seat.s-不可用:disabled {
+    cursor: not-allowed;
 }
 
 .seat.picked {

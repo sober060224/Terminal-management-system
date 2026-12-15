@@ -654,6 +654,12 @@ onBeforeUnmount(() => {
     color: #64748B;
 }
 
+.seat-map-shell :deep(.seat.s-不可用) {
+    border-color: #FBC4C4;
+    background: #FEF0F0;
+    color: #C45656;
+}
+
 .section-title {
     margin: 2px 0 0;
     color: #334155;

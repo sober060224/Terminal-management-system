@@ -1,11 +1,15 @@
 package com.gdou.ferry.service;
 
 import com.gdou.ferry.entity.Seat;
+import com.gdou.ferry.entity.ShipBlockedSeat;
 import com.gdou.ferry.repository.SeatRepository;
+import com.gdou.ferry.repository.ShipBlockedSeatRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 座位号生成器。
@@ -24,9 +28,12 @@ public class SeatGenerator {
     private static final int ROWS_PER_LEVEL = 26;
 
     private final SeatRepository seatRepository;
+    private final ShipBlockedSeatRepository shipBlockedSeatRepository;
 
-    public SeatGenerator(SeatRepository seatRepository) {
+    public SeatGenerator(SeatRepository seatRepository,
+                         ShipBlockedSeatRepository shipBlockedSeatRepository) {
         this.seatRepository = seatRepository;
+        this.shipBlockedSeatRepository = shipBlockedSeatRepository;
     }
 
     /**
@@ -62,20 +69,27 @@ public class SeatGenerator {
     }
 
     /**
-     * 删除该班次的旧座位并按新座位数重建。
+     * 删除该班次的旧座位并按新座位数重建；新船的不可用座位配置同步写为「不可用」。
      *
      * @param scheduleId 班次 ID
+     * @param shipId     新船舶 ID（可为 null，仅测试或历史调用）
      * @param totalSeats 新的座位总数
      * @return 重建出的座位数
      */
-    public int rebuild(Long scheduleId, int totalSeats) {
+    public int rebuild(Long scheduleId, Long shipId, int totalSeats) {
         seatRepository.deleteByScheduleId(scheduleId);
+        Set<String> blocked = new HashSet<>();
+        if (shipId != null && shipBlockedSeatRepository != null) {
+            for (ShipBlockedSeat blockedSeat : shipBlockedSeatRepository.findByShipId(shipId)) {
+                blocked.add(blockedSeat.getSeatNo());
+            }
+        }
         List<Seat> seats = new ArrayList<>(totalSeats);
         for (String seatNo : seatNumbers(totalSeats)) {
             Seat seat = new Seat();
             seat.setScheduleId(scheduleId);
             seat.setSeatNo(seatNo);
-            seat.setSeatStatus("可选");
+            seat.setSeatStatus(blocked.contains(seatNo) ? "不可用" : "可选");
             seats.add(seat);
         }
         seatRepository.saveAll(seats);

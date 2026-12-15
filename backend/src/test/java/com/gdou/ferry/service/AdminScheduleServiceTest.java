@@ -252,7 +252,7 @@ class AdminScheduleServiceTest {
         AdminForms.ScheduleUpdateForm form = new AdminForms.ScheduleUpdateForm(2L, null, null);
         service.update(10L, form);
 
-        verify(seatGenerator).rebuild(10L, 80);
+        verify(seatGenerator).rebuild(10L, 2L, 80);
         assertEquals(80, schedule.getTotalSeats());
         assertEquals(2L, schedule.getShipId());
     }
@@ -486,7 +486,7 @@ class AdminScheduleServiceTest {
 
         assertEquals(Long.valueOf(2L), locked.getShipId());
         assertEquals(new BigDecimal("199.00"), locked.getPrice());
-        verify(seatGenerator, never()).rebuild(anyLong(), anyInt());
+        verify(seatGenerator, never()).rebuild(anyLong(), anyLong(), anyInt());
     }
 
     @Test

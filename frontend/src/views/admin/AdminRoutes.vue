@@ -18,6 +18,10 @@ const loading = ref(false)
 
 const filters = reactive({ name: '', startPort: '', endPort: '' })
 
+// 已有港口列表：新增/编辑航线时可直接选已有港口，保证示意地图连到同一个节点而不是出现近似重复节点。
+const portOptions = ref([])
+let portOptionsController = null
+
 const dialogVisible = ref(false)
 const dialogMode = ref('create') // create | edit
 const submitting = ref(false)
@@ -38,12 +42,12 @@ const rules = {
         { max: 100, message: '航线名称最多 100 个字符', trigger: 'blur' }
     ],
     startPort: [
-        { required: true, message: '出发港不能为空', trigger: 'blur' },
-        { max: 50, message: '出发港最多 50 个字符', trigger: 'blur' }
+        { required: true, message: '出发港不能为空', trigger: ['blur', 'change'] },
+        { max: 50, message: '出发港最多 50 个字符', trigger: ['blur', 'change'] }
     ],
     endPort: [
-        { required: true, message: '到达港不能为空', trigger: 'blur' },
-        { max: 50, message: '到达港最多 50 个字符', trigger: 'blur' }
+        { required: true, message: '到达港不能为空', trigger: ['blur', 'change'] },
+        { max: 50, message: '到达港最多 50 个字符', trigger: ['blur', 'change'] }
     ],
     durationMin: [
         { required: true, message: '航程时长不能为空', trigger: 'blur' },
@@ -95,6 +99,27 @@ function search() {
     load()
 }
 
+// 取全部航线的港口名（最多 100 条，后端 size 上限），供出发港/到达港下拉选择。
+async function loadPortOptions() {
+    portOptionsController?.abort()
+    const controller = new AbortController()
+    portOptionsController = controller
+    try {
+        const res = await adminRouteApi.list({ page: 1, size: 100 }, { signal: controller.signal })
+        if (portOptionsController !== controller) return
+        const names = new Set()
+        for (const route of (res.data && res.data.items) || []) {
+            if (route.startPort && route.startPort.trim()) names.add(route.startPort.trim())
+            if (route.endPort && route.endPort.trim()) names.add(route.endPort.trim())
+        }
+        portOptions.value = [...names].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+    } catch (e) {
+        if (e?.code === 'ERR_CANCELED' || portOptionsController !== controller) return
+    } finally {
+        if (portOptionsController === controller) portOptionsController = null
+    }
+}
+
 function reset() {
     filters.name = ''
     filters.startPort = ''
@@ -113,6 +138,7 @@ function onPageQuery(p, s) {
 
 function openCreate() {
     dialogMode.value = 'create'
+    loadPortOptions()
     Object.assign(form, {
         id: null,
         routeName: '',
@@ -128,6 +154,7 @@ function openCreate() {
 
 function openEdit(row) {
     dialogMode.value = 'edit'
+    loadPortOptions()
     Object.assign(form, {
         id: row.id,
         routeName: row.routeName,
@@ -163,6 +190,7 @@ async function submit() {
         }
         dialogVisible.value = false
         load()
+        loadPortOptions()
     } catch (e) {
         ElMessage.error(e.message || '保存航线失败')
     } finally {
@@ -232,6 +260,8 @@ onBeforeUnmount(() => {
     listController = null
     detailController?.abort()
     detailController = null
+    portOptionsController?.abort()
+    portOptionsController = null
 })
 </script>
 
@@ -326,10 +356,31 @@ onBeforeUnmount(() => {
                     <el-input v-model="form.routeName" placeholder="如：广州-香港" maxlength="100" />
                 </el-form-item>
                 <el-form-item label="出发港" prop="startPort">
-                    <el-input v-model="form.startPort" placeholder="如：广州港" maxlength="50" />
+                    <el-select
+                        v-model="form.startPort"
+                        placeholder="选择或输入出发港"
+                        filterable
+                        allow-create
+                        default-first-option
+                        class="full-width"
+                    >
+                        <el-option v-for="p in portOptions" :key="p" :label="p" :value="p" />
+                    </el-select>
                 </el-form-item>
                 <el-form-item label="到达港" prop="endPort">
-                    <el-input v-model="form.endPort" placeholder="如：香港港" maxlength="50" />
+                    <el-select
+                        v-model="form.endPort"
+                        placeholder="选择或输入到达港"
+                        filterable
+                        allow-create
+                        default-first-option
+                        class="full-width"
+                    >
+                        <el-option v-for="p in portOptions" :key="p" :label="p" :value="p" />
+                    </el-select>
+                    <div class="muted port-tip">
+                        从已有港口中选择，示意地图会连到同一个节点；只有确实要新增港口时才直接输入新名称。
+                    </div>
                 </el-form-item>
                 <el-form-item label="航程时长" prop="durationMin">
                     <el-input-number v-model="form.durationMin" :min="1" :max="1440" :step="10" />
@@ -435,5 +486,10 @@ onBeforeUnmount(() => {
 
 .unit {
     margin-left: 8px;
+}
+
+.port-tip {
+    margin-top: 4px;
+    line-height: 1.4;
 }
 </style>

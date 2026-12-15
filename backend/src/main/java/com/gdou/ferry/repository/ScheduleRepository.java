@@ -65,6 +65,9 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
     /** 某船舶下处于给定状态的班次数：删除船舶 / 改座位数的守卫。 */
     long countByShipIdAndStatusIn(Long shipId, Collection<String> statuses);
 
+    /** 某船舶下处于给定状态的班次列表：编辑船舶座位配置时同步未完成班次的座位状态。 */
+    List<Schedule> findByShipIdAndStatusIn(Long shipId, Collection<String> statuses);
+
     /** 某航线下的全部班次（航线详情用），按发船时间升序。 */
     List<Schedule> findByRouteIdOrderByDepartTimeAsc(Long routeId);
 

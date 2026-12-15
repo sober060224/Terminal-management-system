@@ -1,7 +1,9 @@
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminShipApi } from '../../api'
+import SeatMap from '../../components/SeatMap.vue'
+import { seatNumbers } from '../../utils/seatNumbers'
 
 // 船舶管理（docs/api.md §8.3）
 // 列表：GET /admin/ships?page&size&name
@@ -36,6 +38,32 @@ const form = reactive({
 // 前端原来写 100 会让用户输入到 50 字以上才在提交时被后端拒绝（PR #8 审阅 P3）。
 const SHIP_NAME_MAX = 50
 const HOME_PORT_MAX = 50
+
+// 船级不可用座位：前端按总座位数生成与乘客端同规则的座位表，点击座位切换可用/不可用。
+const blockedSeats = ref(new Set())
+const seatMapSeats = computed(() => seatNumbers(form.totalSeats).map(seatNo => ({
+    seatId: seatNo,
+    seatNo,
+    state: blockedSeats.value.has(seatNo) ? '不可用' : '可选'
+})))
+
+function toggleSeat(seat) {
+    const next = new Set(blockedSeats.value)
+    if (next.has(seat.seatNo)) {
+        next.delete(seat.seatNo)
+    } else {
+        next.add(seat.seatNo)
+    }
+    blockedSeats.value = next
+}
+
+// 座位数改小时，把已经超出范围的不可用座位配置清掉，避免提交后才被后端拒绝
+watch(() => form.totalSeats, (total) => {
+    const valid = new Set(seatNumbers(total))
+    if ([...blockedSeats.value].some(seatNo => !valid.has(seatNo))) {
+        blockedSeats.value = new Set([...blockedSeats.value].filter(seatNo => valid.has(seatNo)))
+    }
+})
 
 const rules = {
     shipName: [
@@ -116,6 +144,7 @@ function openCreate() {
         description: '',
         status: '正常'
     })
+    blockedSeats.value = new Set()
     dialogVisible.value = true
     if (formRef.value) formRef.value.clearValidate()
 }
@@ -131,6 +160,7 @@ function openEdit(row) {
         description: row.description || '',
         status: row.status || '正常'
     })
+    blockedSeats.value = new Set(row.blockedSeatNos || [])
     dialogVisible.value = true
     if (formRef.value) formRef.value.clearValidate()
 }
@@ -146,7 +176,8 @@ async function submit() {
             totalSeats: Number(form.totalSeats),
             shipType: form.shipType,
             description: form.description.trim() ? form.description.trim() : null,
-            status: form.status
+            status: form.status,
+            blockedSeatNos: seatNumbers(form.totalSeats).filter(seatNo => blockedSeats.value.has(seatNo))
         }
         if (dialogMode.value === 'create') {
             await adminShipApi.create(payload)
@@ -263,7 +294,7 @@ onBeforeUnmount(() => {
         <el-dialog
             v-model="dialogVisible"
             :title="dialogMode === 'create' ? '新增船舶' : '编辑船舶'"
-            width="560px"
+            width="760px"
             :close-on-click-modal="false"
         >
             <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
@@ -289,6 +320,15 @@ onBeforeUnmount(() => {
                 <el-form-item label="总座位数" prop="totalSeats">
                     <el-input-number v-model="form.totalSeats" :min="1" :max="500" :step="10" />
                     <span class="muted unit">个（1–500）</span>
+                </el-form-item>
+                <el-form-item label="座位图">
+                    <div class="seat-config">
+                        <div class="muted seat-tip">
+                            点击座位可在「可选 / 不可用」之间切换；当前不可用 {{ blockedSeats.size }} 座。
+                            新班次会按这里的配置生成座位，已售或已锁定的座位不能设为不可用。
+                        </div>
+                        <SeatMap :seats="seatMapSeats" configurable @toggle="toggleSeat" />
+                    </div>
                 </el-form-item>
                 <el-form-item label="船型" prop="shipType">
                     <el-select v-model="form.shipType" placeholder="请选择船型" style="width: 100%">
@@ -351,5 +391,14 @@ onBeforeUnmount(() => {
 .port-tip {
     margin-top: 4px;
     line-height: 1.4;
+}
+
+.seat-config {
+    width: 100%;
+}
+
+.seat-tip {
+    margin-bottom: 8px;
+    line-height: 1.5;
 }
 </style>

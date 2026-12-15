@@ -22,13 +22,19 @@ const CENTER_Y = 240
 const RADIUS_X = 320
 const RADIUS_Y = 150
 
+// 港口名统一去掉首尾空白再匹配：避免「广州港 」与「广州港」被画成两个近似节点。
+function portKey(value) {
+    return value == null ? '' : String(value).trim()
+}
+
 const portNames = computed(() => {
     const names = []
     const seen = new Set()
     const add = name => {
-        if (name && !seen.has(name)) {
-            seen.add(name)
-            names.push(name)
+        const key = portKey(name)
+        if (key && !seen.has(key)) {
+            seen.add(key)
+            names.push(key)
         }
     }
     props.routes.forEach(route => {
@@ -62,15 +68,15 @@ const positions = computed(() => {
 const groupsByPort = computed(() => {
     const map = {}
     props.ports.forEach(group => {
-        map[group.port] = group
+        map[portKey(group.port)] = group
     })
     return map
 })
 
 const edges = computed(() => props.routes
     .map(route => {
-        const start = positions.value[route.startPort]
-        const end = positions.value[route.endPort]
+        const start = positions.value[portKey(route.startPort)]
+        const end = positions.value[portKey(route.endPort)]
         if (!start || !end) return null
         return {
             id: route.id,
@@ -89,7 +95,7 @@ const edges = computed(() => props.routes
 const portMarkers = computed(() => {
     const markers = []
     props.ports.forEach(group => {
-        const origin = positions.value[group.port]
+        const origin = positions.value[portKey(group.port)]
         if (!origin) return
         const ships = [...(group.idleShips || []), ...(group.busyShips || [])]
         const n = ships.length

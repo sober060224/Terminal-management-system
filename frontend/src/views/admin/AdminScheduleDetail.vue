@@ -20,7 +20,7 @@ const seats = ref([])
 const loading = ref(false)
 
 const stats = computed(() => {
-    const counter = { 可选: 0, 锁定: 0, 已售: 0 }
+    const counter = { 可选: 0, 锁定: 0, 已售: 0, 不可用: 0 }
     for (const s of seats.value) {
         if (counter[s.state] !== undefined) counter[s.state] += 1
     }
@@ -109,6 +109,7 @@ onMounted(load)
                     <el-tag size="small" type="success">可选 {{ stats['可选'] }}</el-tag>
                     <el-tag size="small" type="warning">锁定 {{ stats['锁定'] }}</el-tag>
                     <el-tag size="small" type="info">已售 {{ stats['已售'] }}</el-tag>
+                    <el-tag size="small" type="danger">不可用 {{ stats['不可用'] }}</el-tag>
                 </div>
             </div>
             <SeatMap :seats="seats" :disabled="true" />

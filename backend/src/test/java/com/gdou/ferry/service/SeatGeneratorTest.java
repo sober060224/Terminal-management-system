@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class SeatGeneratorTest {
 
-    private final SeatGenerator generator = new SeatGenerator(null);
+    private final SeatGenerator generator = new SeatGenerator(null, null);
 
     @Test
     void 前四排是ABCD每排四座() {
