@@ -197,18 +197,18 @@
 
 ## 22. 本期不新增「已检票 → 已完成」的票/订单自动推进
 
-- 背景：`OrderService.java` 的旧注释提到模块四检票后票可能变“已完成”，但 `docs/archive/PLAN.md`、`docs/reference/GLOSSARY.md`
+- 背景：需求与历史实现曾讨论检票后是否推进为“已完成”；`docs/archive/PLAN.md`、`docs/reference/GLOSSARY.md`
   与 `AdminScheduleService.REFUNDABLE_STATUSES` 的当前口径是检票成功置 `已检票`。
 - 实现：本期检票成功只把票置为 `已检票`，订单在无剩余 `已支付` 票且存在 `已检票 / 已完成` 票时联动为
   `已检票`。`ScheduleStatusJob` 仍只推进班次状态（`售票中 → 已发船 → 已完成`），不新增票/订单的
   `已检票 → 已完成` 自动推进。
-- 影响：发船后已检票票保持 `已检票`；统计与退票判断都已把 `已检票` 纳入口径。`OrderService.java`
-  的旧注释差异留待后续按需清理，本次不修改该文件。
+- 影响：发船后已检票票保持 `已检票`；统计与退票判断都已把 `已检票` 纳入口径，`OrderService.java`
+  的当前注释与该口径一致。
 
 ## 23. 售票端根路径 `/seller` 保留默认重定向至 `/seller/sell`
 
 - 背景：需求线框图将检票核验台放在售票端首屏视图；既有 M0 / M1B / M3 前端路由与登录验收约定
-  `/seller` 默认重定向至 `/seller/sell`（代售开票），编号 `## 20`–`## 22` 预留给模块四后端 PR #38。
+  `/seller` 默认重定向至 `/seller/sell`（代售开票），当时将编号 `## 20`–`## 22` 预留给模块四后端 PR #38。
 - 实现：模块四前端保留 `frontend/src/router/index.js` 中 `{ path: '', redirect: '/seller/sell' }` 不变，
   通过集中菜单入口 `检票核验`（`/seller/check-in`）与 `检票记录`（`/seller/check-ins`）以及
   快捷键 `F3` 进入检票台。
@@ -238,6 +238,6 @@
 - 模块五后端不新增 Excel 或第三方导出依赖，使用标准库生成 CSV；文件固定以 UTF-8 BOM 开头、CRLF 行尾，文本单元格按 RFC 4180 双引号规则转义。
 - 文本单元格若以制表符、回车或换行开头，或跳过前导空白后以 `=`、`+`、`-`、`@` 开头，前置单引号，避免 CSV 公式注入；数字、金额和日期列使用独立格式化路径，不添加单引号。
 - `sales`、`occupancy` 导出匹配日期区间的全部活跃班次，不受前端分页大小 20 限制；导出列不包含手机号、身份证号或密码。
-- 文件名使用 `ferry-report-<type>-<scope>.csv`，日期区间 scope 为 `dateFrom_dateTo`，全量售票员业绩 scope 为 `all`。前端下载与真实浏览器验收留待模块五后续集成阶段。
+- 文件名使用 `ferry-report-<type>-<scope>.csv`，日期区间 scope 为 `dateFrom_dateTo`，全量售票员业绩 scope 为 `all`。前端下载与无头浏览器验收已完成。
 
 > 当前状态：CSV 导出格式与防注入口径仍生效；前端下载与真实浏览器验收已在模块五后续合并中完成。

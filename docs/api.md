@@ -1,6 +1,6 @@
 # 轮渡码头客运管理系统 API 文档
 
-**版本**: M3 + M1B + 模块二 + 模块四检票 (2026-12-12)<br>
+**版本**: v0.1.0（M0–M5 全量实现，含阶段三身份校验与界面体系）<br>
 **基础路径**: `/api`  
 **认证方式**: Session Cookie (Spring Security)
 
@@ -82,8 +82,8 @@ M0/M1B 包含下面 7 个认证接口。业务接口（航线/班次/售票/检�
 | 路径前缀 | 允许的角色 | 当前实现 |
 |----------|------------|---------|
 | `/api/auth/**` | 公开（登录/注册/取令牌）或已登录（current/logout/me/password） | 已实现 |
-| `/api/admin/**` | 仅 `ADMIN` | 用户管理（第 9 节）与模块二航线/船舶/班次（第 8 节）已实现；其他未实现路径通过角色过滤后返回 404 |
-| `/api/seller/**` | `SELLER` 与 `ADMIN` | 模块三已有实现 |
+| `/api/admin/**` | 仅 `ADMIN` | 用户管理、模块二基础数据、全部订单与模块五报表已实现；未定义路径返回 404 |
+| `/api/seller/**` | `SELLER` 与 `ADMIN` | 模块三代售与退改签、模块四检票、模块五个人业绩已实现 |
 | 其他 `/api/**` | 任何已登录用户 | 模块一/三已有实现 |
 
 判定规则（`backend/.../config/SecurityConfig.java`）：先认证再按角色过滤（不满足 → 403
@@ -1256,12 +1256,12 @@ DELETE /api/admin/schedules/{id}
 
 ### 9.1 公共分页
 
-所有分页接口使用同一分页参数和响应结构：
+用户、订单、代售、检票与报表等分页接口统一返回 `PageView<T>`，分页参数按下列规则校验；模块二既有资源列表的兼容归一化规则见 §8.1：
 
 | 参数 | 默认值 | 约束 |
 |---|---:|---|
-| `page` | 1 | 从 1 开始 |
-| `size` | 10 | 1–100；大于 100 或小于 1 返回 400 `VALIDATION_ERROR` |
+| `page` | 1 | 从 1 开始；小于 1 返回 400 `VALIDATION_ERROR` |
+| `size` | 10（报表接口为 20） | 1–100；大于 100 或小于 1 返回 400 `VALIDATION_ERROR` |
 
 ```json
 {
@@ -1342,15 +1342,15 @@ DELETE /api/admin/schedules/{id}
 
 ---
 
-## 10. 跨模块基础契约（模块一预留）
+## 10. 跨模块基础契约
 
-本节冻结模块一为模块二、四、五提供的命名和共享类型。`/api/schedules` 和 `/api/orders/mine` 已有实现，下文按“已有接口”标注；其余列出的路径是后续模块契约，不创建空接口或占位页面。
+本节冻结模块一为模块二、四、五提供的命名和共享类型。相关接口均已实现，具体契约分别见第 8、11、12 节。
 
 ### 10.1 当前身份与只读用户目录
 
-后续模块的当前用户 ID 只能从登录上下文取得，不能接受请求体伪造的 `sellerId` 或 `userId`。模块四的检票员身份和模块五的售票员身份均按此规则处理。
+各模块的当前用户 ID 只能从登录上下文取得，不能接受请求体伪造的 `sellerId` 或 `userId`。模块四的检票员身份和模块五的售票员身份均按此规则处理。
 
-`UserDirectoryService` 是后端内部只读服务，模块四、五通过依赖注入使用，本阶段不新增公开的 `GET /api/users` 接口。
+`UserDirectoryService` 是后端内部只读服务，模块四、五通过依赖注入使用；系统不提供公开的 `GET /api/users` 接口。
 
 | 方法 | 返回 | 说明 |
 |---|---|---|
@@ -1401,8 +1401,8 @@ DELETE /api/admin/schedules/{id}
 |---|---|---|---|
 | 模块四 | `/api/seller/check-ins` | `SELLER` / `ADMIN` | 已实现；检票选班次、预查、执行、记录分页与统计，详见第 11 节 |
 | 模块四 | `/api/orders/mine` | 已登录 | 已有接口；复用订单 / 船票视图 |
-| 模块五 | `/api/seller/performance` | `SELLER` / `ADMIN` | 预留；仅返回登录人的个人业绩，不接收 `sellerId` |
-| 模块五 | `/api/admin/reports/**` | `ADMIN` | 预留；全站统计和售票员排名 |
+| 模块五 | `/api/seller/performance` | `SELLER` / `ADMIN` | 已实现；仅返回登录人的个人业绩，不接收 `sellerId`，详见第 12 节 |
+| 模块五 | `/api/admin/reports/**` | `ADMIN` | 已实现；全站统计、售票员排行与 CSV 导出，详见第 12 节 |
 
 模块四、五的当前用户 ID 只能从登录上下文取得。检票记录以 `check_in.seller_id` 为人员事实，销售业绩以 `orders.seller_id` 为人员事实；通过 `UserReference` 解析姓名，但不根据当前 `user.role` 反推历史身份。`/api/seller/performance` 的 `ADMIN` 调用同样只看登录人本人；管理员查看全站售票员排名使用 `/api/admin/reports/**`。
 

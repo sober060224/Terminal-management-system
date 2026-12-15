@@ -1,181 +1,141 @@
 # 轮渡码头客运管理系统
 
-单个 Vue 应用承载管理员（`/admin`）、售票员（`/seller`）与乘客（`/`）三端界面，由 Spring Boot 4.2.0 与 MySQL 8 后端统一托管。Windows 一键脚本固定使用仓库内独立的 MySQL `3307` 实例，不改动系统 `3306` 数据库；完整接口与口径说明见 [文档导航](docs/README.md) 与 [接口契约](docs/api.md)。
+单个 Vue 应用承载管理员（`/admin`）、售票员（`/seller`）与乘客（`/`）三端界面，由 Spring Boot 4.2.0 与 MySQL 8.4 后端统一托管。仓库使用独立的本地 MySQL `3307` 实例，不连接或修改系统 `3306`。完整文档见 [docs/README.md](docs/README.md)，接口契约见 [docs/api.md](docs/api.md)。
 
-## 快速开始
+## v0.1.0 基线
 
-1. 提前准备好 **JDK 21** 与 **MySQL 8**（将 MySQL 的 `bin` 目录加入 `PATH`，或通过 `FERRY_MYSQL_HOME` 指定安装根目录）。
-2. 在终端设置 Remember Me 签名密钥 `FERRY_REMEMBER_ME_KEY`（任意稳定随机值；未设置时 `start.cmd` 与后端均会拒绝启动）。仅临时演示机可设 `FERRY_DEMO_MODE=1` 复用内置开发密钥。
-3. **首次运行**需先初始化仓库内自建 MySQL 数据目录（只做一次），随后双击或在终端执行 `start.cmd` 启动 MySQL（`3307`）与后端（`8089`）。
-4. 待 `3307` 端口就绪后导入 `database.sql`（必须带 `--default-character-set=utf8mb4`，避免 Windows 客户端默认 GBK 写坏中文枚举；`root` 空密码时去掉 `-p`）。
-5. 按需执行 `demo-seed.cmd` 填充幂等演示数据（相对当天生成 17 天常规班次、8 天整点靶子网格与预置订单，可重复执行）。
-6. 首次因尚未建库导致后端退出时，再运行一次 `start.cmd`；浏览器访问 `http://localhost:8089` 即可使用，停止服务执行 `stop.cmd`。
+- 发布提交：`main@cb0fd158b8c49bda344178d85457ef8f3a29f32d`。
+- 附注标签：`v0.1.0`（tag object `36358c1695f25a3870416d44d7290657c481e1ea`）。
+- 项目版本：`backend/pom.xml`、`frontend/package.json`、`frontend/package-lock.json` 均为 `0.1.0`。
+- 阶段状态：阶段一至阶段三完成，Issue #52、#53、#54、#61 已关闭。
+
+阶段三核心能力已进入基线：前后端统一的身份与手机号校验、按账号隔离并按关系分类的常用乘客（本人唯一且置顶）、双栏登录注册与密码强度提示、珠江口晨曦海港主题令牌和统一布局、订单倒计时与复制、售票检票连扫最近结果、管理端格式统一/KPI 饰条/宽表适配，以及 Edge `CHROME_PATH` 无头验收链路。
+
+## 本地启动
+
+前置环境：JDK 21、Node.js、MySQL 8.4；未在 `PATH` 中找到 MySQL 时设置 `FERRY_MYSQL_HOME` 指向安装根目录。首次部署需在本地环境中设置稳定随机值 `FERRY_REMEMBER_ME_KEY`，严禁把密钥写入仓库或输出到日志；仅一次性演示环境允许显式启用 `FERRY_DEMO_MODE=1`。
+
+### 日常启动
+
+完成首次准备与前端构建，并在当前进程设置有效的 `FERRY_REMEMBER_ME_KEY` 后，在仓库根目录执行：
 
 ```powershell
-# 第 2 步：设置签名密钥（一次性写入用户环境变量）
-setx FERRY_REMEMBER_ME_KEY "<稳定随机值>"
-
-# 第 3 步：首次初始化自建 MySQL 数据目录
-& "<mysqld 完整路径>" --initialize-insecure --datadir="<仓库路径>\temporary\mysql-local\data" --console
+.\start.cmd
 ```
 
-```cmd
-REM 第 4–5 步：建库并可选填充演示数据
-mysql -u root -p -P 3307 --default-character-set=utf8mb4 < database.sql
-demo-seed.cmd
+脚本启动仓库独立 MySQL `3307` 与后端 `8089`，不会连接或操作系统 `3306`；启动前需已有前端构建产物。仅一次性演示环境允许显式启用 `FERRY_DEMO_MODE=1`。
+
+### 首次准备与演示数据
+
+仓库数据目录位于 `temporary\mysql-local\data`。仅在数据目录尚未初始化时，用 MySQL 8.4 的 `mysqld --initialize-insecure` 初始化该目录；随后启动 `3307`，以 `utf8mb4` 客户端字符集导入根目录 `database.sql`，再执行 `demo-seed.cmd`。`database.sql` 含 `DROP DATABASE IF EXISTS ferry_system`，执行前必须确认目标端口为 `3307`。演示账号信息从 `database.sql` 与 `demo-seed.sql` 的本地演示数据读取，不复制到提交或日志。
+
+### 停止服务
+
+```powershell
+pwsh -NoLogo -NoProfile -File .\stop.cmd
 ```
 
-> **注意**：`database.sql` 第 5 行包含无条件 `DROP DATABASE IF EXISTS ferry_system;`，导入会清空并重建同名库，请确认端口为 `3307`。若 `3306` 上另有系统 MySQL，`start.cmd` 仅告警且绝不连接。答辩前一键环境准备见 [prepare-defense-README.md](prepare-defense-README.md)。
-
-> **存量库索引提示**：PR #56 已从 `database.sql` 移除被 `user.username UNIQUE` 覆盖的冗余二级索引 `idx_username`；若本地库建于该变更之前且暂未重导 `database.sql` 或运行 `seed\reset-demo-db.cmd`，可手动执行一次 `ALTER TABLE user DROP INDEX idx_username;` 对齐。
-
-默认演示账号：管理员 `admin` / `admin123` · 售票员 `seller1` / `seller123` · 预置乘客账号密码 `123456`（见 `database.sql` 与 `demo-seed.sql`）。
-
-## 已实现的功能
-
-- 账号与三端权限分流：统一登录入口按角色跳转 `/admin`、`/seller`、`/`，内置 Session + CSRF 鉴权、可选 Remember Me、个人中心改密，以及管理员禁用账号后会话即时失效
-- 航线、船舶与班次管理：完整 CRUD 与逻辑删除守卫、同船时段重叠校验、批量生成班次、自动生成座位、取消班次自动全额退票，以及定时推进班次状态
-- 选座购票与并发控制：基于班次悲观锁与固定锁顺序（`schedule → orders → ticket → seat`）的 15 分钟锁座下单、同班次身份证判重、模拟支付与售票员代买代退
-- 退票与改签：按单票所属班次距发船时间实时计算三档手续费，支持一单多票部分退票，以及同航线多退少补改签与 `changed_from_ticket_id` 链表留痕
-- 检票核验：支持按票号单票核验或按订单号整单放行、五类失败原因落库、数据库触发器防重复检票，以及检票记录查询与乘客船票页
-- 统计报表与导出：管理端营收、客流、上座率（低于 `50%` 标红）与售票员业绩图表，以及零依赖 UTF-8 with BOM CSV 导出（含公式注入防护）
-- 数据库约束与隔离运行：单脚本交付 8 表 / 3 视图 / 2 触发器 / 1 存储过程 / 500 座位；本地数据库与验收产物统一落在 `temporary/`，不污染仓库外目录
-
-## 仓库结构
-
-- `backend/`：Spring Boot 4.2.0 后端服务（包名 `com.gdou.ferry`，默认端口 `8089`）
-- `frontend/`：Vue 3 前端应用（开发端口 `5174`，构建产物输出至 `backend/src/main/resources/static/`）
-- `database.sql`：完整建库脚本与基础演示数据（含表、视图、触发器与存储过程）
-- `start.cmd` / `stop.cmd` / `stop.ps1`：Windows 一键启停后端（`8089`）与自建 MySQL（`3307`），不碰系统 `3306`
-- `mysql-bin.ps1`：Windows 下定位 `mysqld.exe` / `mysql.exe` 的辅助脚本
-- `demo-seed.cmd` / `demo-seed.sql`：幂等演示数据脚本（使用 `INSERT IGNORE`，过期后可重跑续期）
-- `prepare-defense.cmd` / [prepare-defense-README.md](prepare-defense-README.md)：答辩前一键准备脚本与使用说明
-- `seed/`：演示库重置脚本与数据库对象自检 SQL
-- `verify/`：数据库、接口契约、M0–M5 端到端与并发验收脚本
-- `docs/`：文档导航、接口契约、口径差异、ADR、参考资料与归档计划（见 [docs/README.md](docs/README.md)）
-- `temporary/`：本地自建 MySQL 数据目录与验收日志/截图，不进版本库（见 [temporary/README.md](temporary/README.md)）
+停服后应确认 `8089` 与 `3307` 均无监听。系统 `3306` 始终不在启停脚本的处理范围内。
 
 ## 开发与构建
 
-手动开发需要 **JDK 21** 与 **Node.js**（前端依赖以 `package-lock.json` 为准）。
+- 日常前端修改：在 `frontend` 执行 `npm.cmd run dev`（开发端口 `5174`，代理到后端 `8089`）。
+- 生产构建：在 `frontend` 执行 `npm.cmd run build`，产物输出到被 Git 忽略的 `backend/src/main/resources/static`；执行根目录 `start.cmd` 时会同步到 `backend/target/classes/static`。
+- 手动后端编译：在 `backend` 执行 `.\mvnw.cmd -B -o compile` 与 `.\mvnw.cmd -B -o dependency:build-classpath -Dmdep.outputFile=target/cp.txt`，然后通过 `run.cmd` 启动；手动启动时需在当前进程将 `DB_PORT` 设为 `3307`。
 
-手动编译并启动后端（`run.cmd` 直接以 `java` 启动，手动执行时 `DB_PORT` 默认 `3306`，连接自建库需显式设为 `3307`；`~/.m2` 已预热可加 `-o`）：
+## 验证与验收
+
+本节是当前基线读数与标准验证命令的唯一正本；项目约束见本地 `AGENTS.md`。
+
+### 标准命令
 
 ```powershell
-$env:FERRY_REMEMBER_ME_KEY = '<稳定随机值>'
-$env:DB_PORT = '3307'
-Set-Location backend
-.\mvnw.cmd -B compile
-.\mvnw.cmd -B dependency:build-classpath -Dmdep.outputFile=target/cp.txt
-.\run.cmd
+Set-Location .\frontend
+npm.cmd test -- --run
+npm.cmd run build
+
+Set-Location ..\backend
+.\mvnw.cmd -B -o clean test
 ```
 
-启动前端开发服务器（端口 `5174`，Vite 将 `/api` 代理至 `http://localhost:8089`）：
+判据：前端单测与构建退出码均为 0，Vite 构建无警告；Maven 退出码为 0，日志包含 `Building ferry-backend 0.1.0`，并从 `backend/target/surefire-reports/TEST-*.xml` 重算所有套件的失败、错误、跳过均为 0。
 
-```bash
-cd frontend
-npm ci
-npm run dev
+### v0.1.0 验证基线
+
+- 前端：Vitest 37 个文件、343 条用例通过；Vite 构建 0 警告，43 个 JS，raw `1,850,092 B`，gzip-6 `618,551 B`。
+- 后端：Maven 45 个套件、311 条测试，0 失败、0 错误、0 跳过。
+- 隔离回归：`verify` 目录 14 个回归入口全部通过；`prepare-defense.cmd` blob 前缀保持 `4fe12c254070`。
+- 无头冒烟：1440×900 与 1366×768 双视口、22 次访问、84 条断言通过，console/page/HTTP 失败响应均为 0；停服后 8089 与 3307 均已释放。
+
+### Edge 无头环境
+
+浏览器验收使用本机 Microsoft Edge，不安装 Playwright 自带 Chromium。仅在当前进程设置 `CHROME_PATH`；部分 E2E 脚本保留的 `FERRY_CHROME` 仍可作为兼容别名，但本项目统一使用 `CHROME_PATH`：
+
+```powershell
+$edgeCandidates = @(
+    'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+    'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
+)
+$env:CHROME_PATH = $edgeCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $env:CHROME_PATH) { throw '未找到 Microsoft Edge' }
 ```
 
-构建生产前端资源（输出至 `backend/src/main/resources/static/`，由后端直接托管）：
+完成前端构建后，可用进程级 `FERRY_SKIP_COMPILE=1` 复用已有类与静态产物。启动隔离服务，按表内顺序运行脚本；无论成败都在 `finally` 中调用 `stop.cmd` 并确认端口释放：
 
-```bash
-cd frontend
-npm run build
+```powershell
+$env:FERRY_SKIP_COMPILE = '1'
+.\start.cmd
+try {
+    & .\verify\verify-db.cmd
+    & .\verify\verify-api-doc.cmd
+    # 按下方清单继续执行 M0–M5 回归
+}
+finally {
+    & .\stop.cmd
+}
 ```
 
-> **顺序**：构建产物要进 `target\classes\static` 才会被 `run.cmd` 托管（`-cp target/classes`）。`start.cmd` 每次启动都会镜像一次，按上文手动编译时则在 `npm run build` **之后**再执行一次 `.\mvnw.cmd -B compile`，否则 8089 上仍是上一次的旧页面。
+| 范围 | 接口/数据库回归 | 浏览器回归 |
+|---|---|---|
+| 数据库与契约 | `verify-db.cmd`、`verify-api-doc.cmd` | — |
+| M0 | `verify-m0.cmd` | `verify-m0-browser.cmd` |
+| M1B | `verify-m1b.cmd` | `verify-m1b-browser.cmd` |
+| M2 | `verify-m2.cmd` | `verify-m2-browser.cmd` |
+| M3 | `verify-m3.cmd` | `verify-m3-browser.cmd` |
+| M4 | `verify-m4.cmd` | `verify-m4-browser.cmd` |
+| M5 | `verify-m5.cmd` | `verify-m5-browser.cmd` |
 
-## 测试与验收
+修改 `docs/api.md` 时必须运行 `verify\verify-api-doc.cmd`。浏览器脚本会写入临时验收产物，可直接在 `temporary` 下重建；核心要求仍包括 0 横向/宽表裁切、0 console/page/HTTP 失败响应、截图前等待 `el-message` 与 `el-loading-mask` 消失。
 
-离线单元测试（无需启动 MySQL 或后端）：
+### 其他检查
 
-```bash
-cd frontend && npm run test
-cd backend && mvnw.cmd -B test
-```
-
-真实库集成测试（默认跳过，需设置 `FERRY_IT_DB=1`、与后端一致的 `DB_PORT` / `DB_PASSWORD` 及 `FERRY_REMEMBER_ME_KEY`）：
-
-```cmd
-set FERRY_IT_DB=1
-cd backend && mvnw.cmd -B test -Dtest=ConcurrentCheckInIT,ConcurrentRefundIT,SeatOwnershipIT
-```
-
-<details>
-<summary>展开全部端到端与并发验收脚本（M0–M5）</summary>
-
-需后端已在 `8089` 运行、`database.sql` 已导入且 `python`（3.8+）在 `PATH` 上。浏览器脚本访问后端托管的构建产物，执行前请先 `cd frontend && npm run build`；未设置 `FERRY_CHROME` 时使用 Playwright 自带 Chromium（首次执行 `cd frontend && npx playwright install chromium`）。
-
-```cmd
-verify\verify-db.cmd                          & REM 建库并校验 8表/3视图/2触发器/1存储过程/500座位
-seed\reset-demo-db.cmd                        & REM 重置演示库至 database.sql + 演示数据基线
-verify\verify-api-doc.cmd                     & REM 核对 docs/api.md 响应示例与实测响应
-verify\verify-m0.cmd                          & REM M0 接口：CSRF / 注册 / 登录 / 鉴权 / 登出
-verify\verify-m0-browser.cmd                  & REM M0 浏览器：三角色落点与登出切换
-verify\verify-m1b.cmd                         & REM M1b 接口：用户管理、个人中心、改密与会话失效
-verify\verify-m1b-browser.cmd                 & REM M1b 浏览器：用户管理与三端个人中心
-verify\verify-m2.cmd                          & REM M2 接口：航线/船舶/班次 CRUD、冲突校验与取消退票
-verify\verify-m2-browser.cmd                  & REM M2 浏览器：管理端基础数据三页交互
-verify\verify-m3.cmd                          & REM M3 接口：退改签规则、部分退票、并发与视图收入
-verify\verify-m3-browser.cmd                  & REM M3 浏览器：真实下单 fixture 退票与改签
-verify\verify-m4.cmd                          & REM M4 接口：单票/整单检票、失败落库与并发防重
-verify\verify-m4-browser.cmd                  & REM M4 浏览器：售票端检票与乘客端船票页
-verify\verify-m5.cmd                          & REM M5 接口：统计报表 SQL 对账与 CSV 导出
-verify\verify-m5-browser.cmd                  & REM M5 浏览器：管理端报表图表、上座率标红与导出
-python verify\concurrency_m3.py               & REM 并发演示：50 线程抢同一座位（1 成功 / 49 个 409）
-python verify\concurrency_cross_schedule_m3.py & REM 跨班次并发：同单两票改签后并发退票总额核对
-```
-
-</details>
+- 真实库集成测试默认跳过；在准备独立测试库并使用正确的本地凭据后，以进程级 `FERRY_IT_DB=1` 运行对应 `*IT` 测试。
+- 演示库重建可使用 `seed\reset-demo-db.cmd`；并发脚本位于 `verify\concurrency_*.py` 与 `verify\fare_boundary_m3.py`。
+- `prepare-defense.cmd` 的本地答辩准备流程见 [prepare-defense-README.md](prepare-defense-README.md)。
 
 ## 运行配置
 
-`start.cmd` 默认监听后端 `8089` 与自建 MySQL `3307`，并将数据库端口写入 `temporary\ferry-db.port` 供种子与验收脚本复用。常用环境变量如下：
-
-| 变量 | 用途 | 默认值 / 说明 |
+| 变量 | 用途 | 说明 |
 |---|---|---|
-| `FERRY_REMEMBER_ME_KEY` | Remember Me 签名密钥 | 必填；未设时拒绝启动 |
-| `FERRY_DEMO_MODE` | 设为 `1` 允许 `start.cmd` 复用内置开发密钥 | 未设（仅限临时演示机） |
-| `FERRY_MYSQL_HOME` | MySQL 安装根目录（查找 `bin\mysqld.exe`） | `start.cmd` 查该变量 → `PATH` → 常见目录 → `mysql-bin.ps1`；`mysql-bin.ps1` 查该变量 → `PATH` → Windows 服务 → 常见目录 |
-| `FERRY_MYSQL_BIN` | `mysql` 客户端完整路径 | `PATH` 中的 `mysql` |
-| `FERRY_SKIP_COMPILE` | 设为 `1` 时 `start.cmd` 跳过重编译 | 未设 |
-| `DB_PORT` | MySQL 端口 | `start.cmd` 固定 `3307`；脚本按环境变量 → `ferry-db.port` → `3307`；手动 `run.cmd` 默认 `3306` |
-| `DB_USERNAME` | MySQL 用户名 | `root` |
-| `DB_PASSWORD` | MySQL 密码 | 空（脚本通过 `MYSQL_PWD` 传递） |
-| `FERRY_IT_DB` | 设为 `1` 启用 3 个真实库集成测试 | 未设（跳过） |
-| `FERRY_CHROME` | 浏览器可执行文件完整路径 | 未设时回退 `CHROME_PATH`，否则使用 Playwright 自带 Chromium |
-| `FERRY_BASE` | 验收脚本访问的后端地址 | `http://localhost:8089` |
-| `MYSQL_DATA_DIR` | 自建 MySQL `3307` 数据目录（`start.cmd`、`stop.ps1`） | `<仓库路径>\temporary\mysql-local\data` |
-| `FERRY_ALLOW_3306` | `verify\verify-db.cmd` 与 `seed\reset-demo-db.cmd` 访问 `3306` 的第一道门禁开关 | 未设（须与 `FERRY_VERIFY_DB_OK=1` 同设才允许 `3306`） |
-| `FERRY_VERIFY_DB_OK` | `verify\verify-db.cmd` 与 `seed\reset-demo-db.cmd` 在 `3306` 建删/重置库的第二道门禁开关 | 未设（拒绝 `3306`） |
-| `FERRY_STOP_FORCE` | 设为 `1` 时 `stop.ps1` 跳过 `java.exe` 归属校验直接停止 `8089` 监听进程 | 未设（默认校验归属） |
-| `DB_HOST` | `seed\defense-seed.ps1` 目标主机守卫校验值 | 仅允许 `127.0.0.1`（传入其他值退出码 `2`） |
-| `DB_PASSWORD_ALLOW_EMPTY` | 设为 `1` 时允许 `seed\defense-seed.ps1` 在 `DB_PASSWORD` 为空时继续连接 | 未设（空密码时退出码 `2`） |
-
-### 验收脚本与夹具环境变量
-
-| 变量 | 用途 | 默认值 / 说明 |
-|---|---|---|
-| `DB_USER` | `verify\m3_teardown.py` 数据库用户名回退项 | `root`（优先级 `DB_USERNAME` → `DB_USER` → `root`） |
-| `FERRY_DB` | 验收与夹具脚本连接的目标库名（`fare_boundary_m3.py`、`m3_teardown.py`、`m4_fixture.py`、`m5_fixture.py`、`verify_m4.py`） | `ferry_system` |
-| `FERRY_ARTIFACTS` | 验收与重置脚本日志及截图输出根目录（`seed\reset-demo-db.cmd`、`verify\*.cmd`、`frontend\e2e\m2`–`m5-browser.mjs`） | 各脚本默认落在 `temporary\dbpractice-*` |
-| `FERRY_FIXTURE` | M3–M5 浏览器脚本读取的夹具 JSON 路径 | 由对应 `verify\verify-m*-browser.cmd` 自动注入 |
-| `FERRY_PAST_SCHEDULE_ID` | `verify\verify_m3.py` 校验已发船班次所用的班次 ID | 未设（`0`，由 `verify\verify-m3.cmd` 自动注入） |
-| `FERRY_ADMIN_USER` | `verify\m4_fixture.py` / `verify\verify_m4.py` 管理员登录账号 | `admin` |
-| `FERRY_ADMIN_PASS` | `verify\m4_fixture.py` / `verify\verify_m4.py` 管理员登录密码 | `admin123` |
-| `FERRY_SELLER_USER` | `verify\m4_fixture.py` / `verify\verify_m4.py` 售票员登录账号 | `seller1` |
-| `FERRY_SELLER_PASS` | `verify\m4_fixture.py` / `verify\verify_m4.py` 售票员登录密码 | `seller123` |
+| `FERRY_REMEMBER_ME_KEY` | Remember Me 签名密钥 | 非演示环境必填；不得提交、打印或写入日志 |
+| `FERRY_DEMO_MODE` | `1` 允许 `start.cmd` 使用内置演示密钥 | 仅限一次性本地演示 |
+| `FERRY_MYSQL_HOME` | MySQL 8.4 安装根目录 | 未设置时按 `PATH` 与常见安装目录探测 |
+| `FERRY_MYSQL_BIN` | MySQL 客户端完整路径 | 覆盖默认探测 |
+| `DB_USERNAME` / `DB_PASSWORD` | 本地 MySQL 凭据 | 由本地环境提供，禁止输出明文 |
+| `DB_PORT` | 手动后端连接的 MySQL 端口 | 一键脚本固定使用 `3307`；手动 `run.cmd` 需显式设为 `3307` |
+| `MYSQL_DATA_DIR` | MySQL 数据目录覆盖 | 默认使用 `temporary\mysql-local\data`；启动前请确认该变量未指向其他数据目录 |
+| `FERRY_SKIP_COMPILE` | `1` 时复用已有编译产物 | 仅用于已构建后的隔离验收 |
+| `CHROME_PATH` | 本机 Edge 可执行文件路径 | 仅设进程级，用于无头验收 |
+| `FERRY_BASE` | 验收访问地址 | 默认 `http://localhost:8089` |
+| `FERRY_ARTIFACTS` | 验收日志与截图输出根目录 | 可由脚本指定到 `temporary` 下 |
 
 ## 相关文档
 
-- [docs/README.md](docs/README.md)：文档总导航与 ADR（0001–0007）索引
-- [docs/api.md](docs/api.md)：接口契约与响应示例
-- [docs/deviations.md](docs/deviations.md)：实现与需求文档的 27 条口径差异及状态速查
-- [docs/reference/GLOSSARY.md](docs/reference/GLOSSARY.md)：项目业务术语与统计口径统一表
-- [docs/reference/数据库实践-需求.html](docs/reference/数据库实践-需求.html)：课程原始需求规格（V1.0）
-- [docs/archive/PLAN.md](docs/archive/PLAN.md)：初期实施计划归档（保留 `D1`–`D7` 与章节号供注释回溯）
-- [temporary/README.md](temporary/README.md)：本地数据库与各模块验收产物目录说明
-
-> 本仓库为《数据库应用实践》课程项目，默认脚本与演示账号面向本地运行、并发演示与答辩场景；非本机临时演示请勿启用 `FERRY_DEMO_MODE=1`。
+- [docs/README.md](docs/README.md)：接口、差异、ADR、术语与历史档案导航
+- [docs/api.md](docs/api.md)：M0–M5 接口契约与响应示例
+- [docs/deviations.md](docs/deviations.md)：27 条实现与需求口径差异
+- [docs/reference/GLOSSARY.md](docs/reference/GLOSSARY.md)：业务术语与统计口径
+- [docs/reference/数据库实践-需求.html](docs/reference/数据库实践-需求.html)：课程原始需求
+- [docs/archive/PLAN.md](docs/archive/PLAN.md)：历史计划与稳定章节锚点
+- [temporary/README.md](temporary/README.md)：本地目录结构与保留/清理边界
+- [prepare-defense-README.md](prepare-defense-README.md)：本地答辩准备脚本说明
