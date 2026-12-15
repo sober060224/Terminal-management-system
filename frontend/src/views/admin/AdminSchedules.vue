@@ -1,8 +1,8 @@
 <script setup>
-import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { adminScheduleApi, adminRouteApi, adminShipApi } from '../../api'
+import { adminScheduleApi, adminRouteApi, adminShipApi, adminRouteFareApi } from '../../api'
 import {
     arriveAt,
     crossesMidnight,
@@ -68,6 +68,65 @@ const batchForm = reactive({
     dateRange: [],
     departTime: '08:00:00',
     price: null
+})
+
+// 票价标准（§8.8）：选航线后带入默认票价，管理员仍可修改；未定价时保留手工填写
+const priceHint = ref('')
+const batchPriceHint = ref('')
+let fareSeq = 0
+let batchFareSeq = 0
+
+function fareHint(fare) {
+    return `已按票价标准带入：基础价 ${formatMoney(fare.basePrice)} + 航程附加费 ${formatMoney(fare.extraFee)}` +
+        ` = 标准价 ${formatMoney(fare.standardPrice)}（航程 ${fare.durationMin} 分钟），可修改`
+}
+
+watch(() => form.routeId, async (routeId) => {
+    if (!dialogVisible.value || dialogMode.value !== 'create') return
+    const seq = ++fareSeq
+    if (!routeId) {
+        priceHint.value = ''
+        return
+    }
+    try {
+        const res = await adminRouteFareApi.lookup(routeId)
+        if (seq !== fareSeq) return
+        const fare = res.data
+        if (fare && fare.priced) {
+            form.price = Number(fare.standardPrice)
+            priceHint.value = fareHint(fare)
+        } else {
+            form.price = null
+            priceHint.value = '该航线尚未设置票价标准，请手工填写，或先到「票价标准」页设置'
+        }
+    } catch (e) {
+        if (seq !== fareSeq) return
+        priceHint.value = ''
+    }
+})
+
+watch(() => batchForm.routeId, async (routeId) => {
+    if (!batchVisible.value) return
+    const seq = ++batchFareSeq
+    if (!routeId) {
+        batchPriceHint.value = ''
+        return
+    }
+    try {
+        const res = await adminRouteFareApi.lookup(routeId)
+        if (seq !== batchFareSeq) return
+        const fare = res.data
+        if (fare && fare.priced) {
+            batchForm.price = Number(fare.standardPrice)
+            batchPriceHint.value = fareHint(fare)
+        } else {
+            batchForm.price = null
+            batchPriceHint.value = '该航线尚未设置票价标准，请手工填写，或先到「票价标准」页设置'
+        }
+    } catch (e) {
+        if (seq !== batchFareSeq) return
+        batchPriceHint.value = ''
+    }
 })
 
 function validatePositivePrice(_rule, value, callback) {
@@ -233,6 +292,8 @@ function onPageQuery(p, s) {
 
 function openCreate() {
     dialogMode.value = 'create'
+    priceHint.value = ''
+    fareSeq += 1
     Object.assign(form, {
         id: null,
         routeId: null,
@@ -246,6 +307,8 @@ function openCreate() {
 
 function openEdit(row) {
     dialogMode.value = 'edit'
+    priceHint.value = ''
+    fareSeq += 1
     Object.assign(form, {
         id: row.id,
         routeId: row.routeId,
@@ -300,6 +363,8 @@ async function submit() {
 }
 
 function openBatch() {
+    batchPriceHint.value = ''
+    batchFareSeq += 1
     Object.assign(batchForm, {
         routeId: null,
         shipId: null,
@@ -656,6 +721,7 @@ onBeforeUnmount(() => {
                 <el-form-item label="票价" prop="price">
                     <el-input-number v-model="form.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" />
                     <span class="muted unit">元（不能为负）</span>
+                    <div v-if="priceHint" class="muted arrive-tip">{{ priceHint }}</div>
                 </el-form-item>
             </el-form>
             <template #footer>
@@ -718,6 +784,7 @@ onBeforeUnmount(() => {
                 <el-form-item label="票价" prop="price">
                     <el-input-number v-model="batchForm.price" :min="0.01" :precision="2" :step="10" placeholder="票价（必须大于 0）" />
                     <span class="muted unit">元（不能为负）</span>
+                    <div v-if="batchPriceHint" class="muted arrive-tip">{{ batchPriceHint }}</div>
                 </el-form-item>
                 <el-form-item label="首日预览">
                     <span v-if="batchPreview">

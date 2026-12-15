@@ -75,7 +75,8 @@ const pages = [
     { hash: '#/admin/routes', keyword: '航线', label: '航线管理', shot: 'm2-01-routes.png' },
     { hash: '#/admin/ships', keyword: '船舶', label: '船舶管理', shot: 'm2-02-ships.png' },
     { hash: '#/admin/schedules', keyword: '班次', label: '班次管理', shot: 'm2-03-schedules.png' },
-    { hash: '#/admin/ports', keyword: '港口', label: '港口空闲船只', shot: 'm2-06-idle-ships.png' }
+    { hash: '#/admin/ports', keyword: '港口', label: '港口空闲船只', shot: 'm2-06-idle-ships.png' },
+    { hash: '#/admin/route-fares', keyword: '票价', label: '票价标准', shot: 'm2-07-route-fares.png' }
 ]
 
 for (const p of pages) {
@@ -103,6 +104,22 @@ check('港口空闲船只页渲染示意地图 SVG', (await page.locator('.port-
 const mapLegend = (await page.locator('.port-map .legend').innerText().catch(() => '')).trim()
 check('示意图图例含「空闲可排班」', mapLegend.includes('空闲可排班'), true)
 check('示意图图例含「在途」', mapLegend.includes('在途'), true)
+// ---------- 票价标准（§8.8）：选航线后自动带入默认票价 ----------
+console.log('\n[票价标准] 排班弹窗自动带入')
+await page.goto(`${BASE}/#/admin/schedules`, { waitUntil: 'networkidle' })
+await page.waitForTimeout(600)
+await page.getByRole('button', { name: '新增班次' }).click()
+const fareDialog = page.locator('.el-dialog:visible').first()
+await fareDialog.waitFor({ timeout: 5000 })
+await fareDialog.locator('.el-select').first().click()
+await page.locator('.el-select-dropdown__item:visible').filter({ hasText: '广州-香港' }).first().click()
+await page.waitForTimeout(800)
+const autoPrice = await fareDialog.locator('.el-input-number input').first().inputValue().catch(() => '')
+check('新增班次选航线后自动带入标准价 150', Number(autoPrice), 150)
+const fareHint = await fareDialog.locator('.arrive-tip').filter({ hasText: '票价标准' }).first().innerText().catch(() => '')
+check('弹窗提示标准价来源', fareHint.includes('标准价'), true)
+await fareDialog.getByRole('button', { name: '取消' }).click().catch(() => {})
+await page.waitForTimeout(300)
 
 // ---------- 班次详情页（P1-2 回归防线：契约是 data = {schedule, seats} 嵌套） ----------
 // 前端若按扁平读取（data.id / data.routeName ...），详情页字段会长成空文本，下面的非空断言必须失败。

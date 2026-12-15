@@ -29,6 +29,15 @@ public interface RouteRepository extends JpaRepository<Route, Long> {
     /** 航线名唯一：新增与改名都要查。 */
     boolean existsByRouteName(String routeName);
 
+    /**
+     * 票价标准列表用：按一个港口模糊匹配出发港或到达港（空串表示全部）。
+     * 与 {@link #search} 的 AND 条件不同，这里是「出发港或到达港命中」。
+     */
+    @Query("select r from Route r where "
+            + "(:port is null or r.startPort like concat('%', :port, '%') "
+            + "or r.endPort like concat('%', :port, '%'))")
+    Page<Route> searchByPort(@Param("port") String port, Pageable pageable);
+
     /** 改名时排除自身：同一条航线不会被自己撞名。 */
     @Query("select count(r) > 0 from Route r where r.routeName = :routeName and r.id <> :excludeId")
     boolean existsByRouteNameAndIdNot(@Param("routeName") String routeName, @Param("excludeId") Long excludeId);

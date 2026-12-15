@@ -4,6 +4,7 @@ const MENU_ITEMS = [
     { path: '/admin/ships', title: '船舶管理', icon: 'Ship', roles: ['ADMIN'] },
     { path: '/admin/schedules', title: '班次管理', icon: 'Calendar', roles: ['ADMIN'] },
     { path: '/admin/ports', title: '港口空闲船只', icon: 'Location', roles: ['ADMIN'] },
+    { path: '/admin/route-fares', title: '票价标准', icon: 'Money', roles: ['ADMIN'] },
     { path: '/admin/orders', title: '全部订单', icon: 'List', roles: ['ADMIN'] },
     { path: '/admin/reports', title: '统计报表', icon: 'DataAnalysis', roles: ['ADMIN'] },
     { path: '/admin/agent-orders', title: '代售订单', icon: 'Document', roles: ['ADMIN'] },

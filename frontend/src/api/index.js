@@ -62,6 +62,14 @@ export const adminPortApi = {
     idleShips: (params, { signal } = {}) => request.get('/admin/ports/idle-ships', { params, signal })
 }
 
+// 航线票价标准（docs/api.md §8.8）：基础价 + 航程附加费，只做排班默认价
+export const adminRouteFareApi = {
+    list: (params, { signal } = {}) => request.get('/admin/route-fares', { params, signal }),
+    lookup: (routeId, { signal } = {}) => request.get(`/admin/route-fares/${routeId}`, { signal }),
+    save: (routeId, data) => request.put(`/admin/route-fares/${routeId}`, data),
+    remove: (routeId) => request.delete(`/admin/route-fares/${routeId}`)
+}
+
 export const adminScheduleApi = {
     list: (params, { signal } = {}) => request.get('/admin/schedules', { params, signal }),
     detail: (id) => request.get(`/admin/schedules/${id}`),

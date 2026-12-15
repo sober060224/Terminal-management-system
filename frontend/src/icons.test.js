@@ -12,7 +12,7 @@ import {
 } from './api'
 
 describe('AUD-A3-001 图标白名单注册', () => {
-    it('main.js 仅显式导入并注册 navigation.js 与 LayoutShell.vue 使用的 16 个图标', () => {
+    it('main.js 仅显式导入并注册 navigation.js 与 LayoutShell.vue 使用的 17 个图标', () => {
         expect(mainSrc).not.toMatch(/import\s+\*\s+as\s+\w+\s+from\s+['"]@element-plus\/icons-vue['"]/)
 
         const importMatch = mainSrc.match(/import\s*\{([^}]+)\}\s*from\s*['"]@element-plus\/icons-vue['"]/)
@@ -32,7 +32,7 @@ describe('AUD-A3-001 图标白名单注册', () => {
             ...shellIcons
         ])].sort()
 
-        expect(expected).toHaveLength(16)
+        expect(expected).toHaveLength(17)
         expect(imported).toEqual(expected)
         expect(registered).toEqual(expected)
     })

@@ -1,4 +1,4 @@
-"""M2 端到端验收（航线与班次管理）：全部用 check 断言，可重复运行。
+﻿"""M2 端到端验收（航线与班次管理）：全部用 check 断言，可重复运行。
 
 接口口径唯一来源是 docs/api.md 第 8 节（8.1–8.6），本脚本只验证、不改后端/前端源码。
 断言覆盖：
@@ -885,6 +885,31 @@ def main():
     st, body = admin.get_json(
         "/api/admin/ports/idle-ships?departTime=" + window_from + "&arriveTime=" + window_from)
     check_status("到达时间不晚于发船时间 400", st, body, 400)
+    # 7.7 航线票价标准（§8.8）：upsert / lookup / 校验 / 清除
+    print("\n[9] 航线票价标准：基础价 + 航程附加费")
+    st, body = admin.put(f"/api/admin/route-fares/{route_work}", {"basePrice": 100, "extraFee": 50})
+    check_status("票价标准保存 200", st, body, 200)
+    check("标准价 = 基础价 + 附加费",
+          ((body.get("data") or {}).get("standardPrice") if isinstance(body, dict) else None), 150, body)
+    st, body = admin.get_json(f"/api/admin/route-fares/{route_work}")
+    check_status("票价标准查询 200", st, body, 200)
+    check("查询标准价 150",
+          ((body.get("data") or {}).get("standardPrice") if isinstance(body, dict) else None), 150, body)
+
+    st, body = admin.put(f"/api/admin/route-fares/{route_work}", {"basePrice": 0, "extraFee": 0})
+    check_status("基础价 0 返回 400", st, body, 400)
+    st, body = admin.put(f"/api/admin/route-fares/{route_work}", {"basePrice": 100, "extraFee": -1})
+    check_status("附加费负数返回 400", st, body, 400)
+    st, body = admin.put("/api/admin/route-fares/999999", {"basePrice": 100, "extraFee": 0})
+    check_status("不存在的航线保存返回 404", st, body, 404)
+
+    st, body = admin.delete(f"/api/admin/route-fares/{route_work}")
+    check_status("清除票价标准 200", st, body, 200)
+    st, body = admin.get_json(f"/api/admin/route-fares/{route_work}")
+    check_status("清除后查询 200", st, body, 200)
+    check("清除后 data 为 null", (body.get("data") if isinstance(body, dict) else None), None, body)
+    st, body = admin.delete(f"/api/admin/route-fares/{route_work}")
+    check_status("重复清除返回 404", st, body, 404)
 
     return 0 if not failures else 1
 

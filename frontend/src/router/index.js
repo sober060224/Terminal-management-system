@@ -145,6 +145,12 @@ const routes = [
                 meta: { roles: ['ADMIN'], title: '港口空闲船只' }
             },
             {
+                path: 'route-fares',
+                name: 'admin-route-fares',
+                component: () => import('../views/admin/AdminRouteFares.vue'),
+                meta: { roles: ['ADMIN'], title: '票价标准' }
+            },
+            {
                 path: 'presets',
                 name: 'admin-presets',
                 component: () => import('../views/passenger/PresetPassengers.vue'),

@@ -11,6 +11,7 @@ describe('navigation', () => {
             { path: '/admin/ships', title: '船舶管理', icon: 'Ship' },
             { path: '/admin/schedules', title: '班次管理', icon: 'Calendar' },
             { path: '/admin/ports', title: '港口空闲船只', icon: 'Location' },
+            { path: '/admin/route-fares', title: '票价标准', icon: 'Money' },
             { path: '/admin/orders', title: '全部订单', icon: 'List' },
             { path: '/admin/reports', title: '统计报表', icon: 'DataAnalysis' },
             { path: '/admin/agent-orders', title: '代售订单', icon: 'Document' },

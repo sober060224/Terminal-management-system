@@ -88,6 +88,19 @@ CREATE TABLE seat (
     CONSTRAINT ck_seat_no CHECK (seat_no REGEXP '^[A-Z]{1,2}[1-4]$')
 ) ENGINE=InnoDB COMMENT='座位表';
 
+-- 航线票价标准（基础价 + 航程附加费）：只做排班默认价，班次 price 仍是最终快照
+CREATE TABLE route_fare (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    route_id BIGINT NOT NULL COMMENT '所属航线',
+    base_price DECIMAL(10,2) NOT NULL COMMENT '基础票价',
+    extra_fee DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT '航程附加费（按航程时长手动填写）',
+    deleted BIGINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0=未删除，非0=删除时写入的行id',
+    FOREIGN KEY (route_id) REFERENCES route(id),
+    UNIQUE KEY uk_route_fare_route (route_id, deleted) COMMENT '一条航线只保留一条未删除的票价标准',
+    CHECK (base_price > 0),
+    CHECK (extra_fee >= 0)
+) ENGINE=InnoDB COMMENT='航线票价标准（基础价+航程附加费）';
+
 -- 订单表（原名order改为orders避免保留字冲突，见ADR-0001）
 CREATE TABLE orders (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -327,6 +340,12 @@ INSERT INTO route (route_name, start_port, end_port, duration_min, description, 
 ('广州-澳门', '广州港', '澳门港', 90, '西江口航线，班次较密', '正常'),
 ('深圳-珠海', '深圳港', '珠海港', 150, '跨珠江口，含一段外海航程', '正常');
 
+-- 航线票价标准（基础价 + 航程附加费 = 标准价）
+INSERT INTO route_fare (route_id, base_price, extra_fee) VALUES
+(1, 100.00, 50.00),
+(2, 120.00, 80.00),
+(3, 100.00, 20.00);
+
 -- 船舶
 INSERT INTO ship (ship_name, total_seats, ship_type, description, status) VALUES
 ('粤港01', 120, '高速船', '双体高速客轮，航速 32 节', '正常'),
@@ -346,10 +365,14 @@ INSERT INTO schedule (route_id, ship_id, depart_time, arrive_time, price, total_
 -- 6. 验证
 -- ====================
 
--- 表数量：8
-SELECT '表数量检查' AS 检查项, COUNT(*) AS 实际值, 8 AS 期望值
+-- 表数量：9
+SELECT '表数量检查' AS 检查项, COUNT(*) AS 实际值, 9 AS 期望值
 FROM information_schema.tables
 WHERE table_schema = 'ferry_system' AND table_type = 'BASE TABLE';
+
+-- 航线票价标准种子：3 条
+SELECT '航线票价标准检查' AS 检查项, COUNT(*) AS 实际值, 3 AS 期望值
+FROM route_fare;
 
 -- 视图：3
 SELECT '视图检查' AS 检查项, COUNT(*) AS 实际值, 3 AS 期望值
