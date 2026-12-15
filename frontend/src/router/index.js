@@ -39,6 +39,12 @@ const routes = [
                 meta: { roles: ['PASSENGER', 'ADMIN'], title: '我的船票' }
             },
             {
+                path: 'ports',
+                name: 'passenger-ports',
+                component: () => import('../views/PortLiveMap.vue'),
+                meta: { roles: ['PASSENGER', 'ADMIN'], title: '航线地图', mapRole: 'PASSENGER' }
+            },
+            {
                 path: 'presets',
                 name: 'presets',
                 component: () => import('../views/passenger/PresetPassengers.vue'),
@@ -192,6 +198,12 @@ const routes = [
                 name: 'seller-performance',
                 component: () => import('../views/seller/SellerPerformance.vue'),
                 meta: { roles: ['SELLER', 'ADMIN'], title: '个人业绩' }
+            },
+            {
+                path: 'ports',
+                name: 'seller-ports',
+                component: () => import('../views/PortLiveMap.vue'),
+                meta: { roles: ['SELLER', 'ADMIN'], title: '航线态势', mapRole: 'SELLER' }
             },
             {
                 path: 'profile',

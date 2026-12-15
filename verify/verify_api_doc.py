@@ -1,4 +1,5 @@
 """对照 docs/api.md 里的响应示例与实际响应：字段集合必须一致。"""
+import atexit
 import http.cookiejar
 import json
 import os
@@ -97,8 +98,8 @@ def main():
     op, jar = new_client()
     token = csrf(op, jar)
     suffix = str(int(time.time()))[-6:]
+    atexit.register(lambda: _cleanup_doc_user("chk" + suffix))
     results = []
-
     st, body = post(op, jar, "/api/auth/login", {"username": "admin", "password": "admin123"})
     results.append(("登录成功", body))
     st, body = get(op, "/api/auth/current")
@@ -188,6 +189,14 @@ def main():
             print("    实际 data 字段:", list(actual["data"].keys()), "->", actual["data"].get("createTime"))
     print("结论:", "文档示例与实际响应一致" if ok else "存在不一致，需要修改文档")
     return 0 if ok else 1
+
+
+def _cleanup_doc_user(username):
+    try:
+        from m3_teardown import teardown_users
+        teardown_users([username])
+    except Exception as _exc:
+        print("  [WARN] 清理文档校验临时账号异常:", _exc)
 
 
 if __name__ == "__main__":

@@ -147,3 +147,40 @@ describe('管理员布局下的售票端业务路由', () => {
         }
     })
 })
+
+describe('三端港口航线图与票价标准路由守卫', () => {
+    it('管理端港口空闲船只与票价标准仅允许 ADMIN', () => {
+        for (const [name, path] of [['admin-idle-ships', '/admin/ports'], ['admin-route-fares', '/admin/route-fares']]) {
+            const route = router.getRoutes().find(item => item.name === name)
+            expect(route, name).toBeTruthy()
+            expect(route.path).toBe(path)
+            expect(route.meta.roles).toEqual(['ADMIN'])
+            expect(checkAccess(to(route.path, route.meta), store('ADMIN'))).toBe(true)
+            expect(checkAccess(to(route.path, route.meta), store('SELLER')).path).toBe(LANDING.SELLER)
+            expect(checkAccess(to(route.path, route.meta), store('PASSENGER')).path).toBe(LANDING.PASSENGER)
+        }
+    })
+
+    it('售票端航线态势允许 SELLER / ADMIN，拒绝 PASSENGER', () => {
+        const route = router.getRoutes().find(item => item.name === 'seller-ports')
+        expect(route).toBeTruthy()
+        expect(route.path).toBe('/seller/ports')
+        expect(route.meta.mapRole).toBe('SELLER')
+        expect(checkAccess(to(route.path, route.meta), store('SELLER'))).toBe(true)
+        expect(checkAccess(to(route.path, route.meta), store('ADMIN'))).toBe(true)
+        expect(checkAccess(to(route.path, route.meta), store('PASSENGER')).path).toBe(LANDING.PASSENGER)
+    })
+
+    it('乘客端航线地图允许 PASSENGER / ADMIN，未登录带 redirect', () => {
+        const route = router.getRoutes().find(item => item.name === 'passenger-ports')
+        expect(route).toBeTruthy()
+        expect(route.path).toBe('/ports')
+        expect(route.meta.mapRole).toBe('PASSENGER')
+        expect(checkAccess(to(route.path, route.meta), store('PASSENGER'))).toBe(true)
+        expect(checkAccess(to(route.path, route.meta), store('ADMIN'))).toBe(true)
+        expect(checkAccess(to(route.path, route.meta), store(null))).toEqual({
+            path: '/login',
+            query: { redirect: '/ports' }
+        })
+    })
+})

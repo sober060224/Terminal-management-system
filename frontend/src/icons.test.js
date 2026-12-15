@@ -4,11 +4,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { NAVIGATION } from './navigation'
 import request from './api/request'
 import {
+    adminPortApi,
     adminRouteApi,
+    adminRouteFareApi,
     adminScheduleApi,
     adminShipApi,
     orderApi,
-    scheduleApi
+    portApi,
+    scheduleApi,
+    sellerPortApi
 } from './api'
 
 describe('AUD-A3-001 图标白名单注册', () => {
@@ -45,7 +49,7 @@ describe('AUD-A3-002 只读 GET API 透传 AbortSignal', () => {
         request.defaults.adapter = originalAdapter
     })
 
-    it('8 个目标只读接口均透传 signal 与原有 params', async () => {
+    it('13 个目标只读接口均透传 signal 与原有 params', async () => {
         const seen = []
         request.defaults.adapter = async (config) => {
             seen.push({ url: config.url, params: config.params, signal: config.signal })
@@ -68,13 +72,20 @@ describe('AUD-A3-002 只读 GET API 透传 AbortSignal', () => {
         await adminRouteApi.detail(7, { signal })
         await adminShipApi.list({ page: 2, size: 20 }, { signal })
         await adminScheduleApi.list({ page: 1, size: 10, status: '售票中' }, { signal })
+        await adminPortApi.idleShips({ port: '广州港' }, { signal })
+        await sellerPortApi.liveMap({ port: '广州港' }, { signal })
+        await portApi.liveMap({ port: '广州港' }, { signal })
+        await adminRouteFareApi.list({ page: 1, size: 10 }, { signal })
+        await adminRouteFareApi.lookup(1, { signal })
 
-        expect(seen).toHaveLength(8)
+        expect(seen).toHaveLength(13)
         for (const item of seen) {
             expect(item.signal).toBe(signal)
         }
         expect(seen[4].params).toEqual({ page: 1, size: 10 })
         expect(seen[6].params).toEqual({ page: 2, size: 20 })
         expect(seen[7].params).toEqual({ page: 1, size: 10, status: '售票中' })
+        expect(seen[8].params).toEqual({ port: '广州港' })
+        expect(seen[11].params).toEqual({ page: 1, size: 10 })
     })
 })

@@ -77,9 +77,34 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
     /** 该船舶下是否有过任何班次（含历史）：删除船舶、改座位数的守卫。 */
     boolean existsByShipId(Long shipId);
 
-    /** 港口空闲船只看板用：一次取回多艘船的全部未删除班次，按发船时间升序。 */
-    @Query("select s from Schedule s where s.shipId in :shipIds order by s.departTime asc, s.id asc")
-    List<Schedule> findByShipIdInOrderByDepartTimeAsc(@Param("shipIds") Collection<Long> shipIds);
+    /** 港口空闲船只与实时态势图用：取当前在途班次（未删除、非已取消）。 */
+    @Query("select s from Schedule s where s.shipId in :shipIds and s.status <> '已取消' "
+            + "and s.departTime <= :now and s.arriveTime > :now order by s.departTime desc, s.id desc")
+    List<Schedule> findActiveAt(@Param("shipIds") Collection<Long> shipIds, @Param("now") LocalDateTime now);
+
+    /** 港口空闲船只与实时态势图用：每艘船最近一次已到达班次（未删除、非已取消）。 */
+    @Query("select s from Schedule s where s.shipId in :shipIds and s.status <> '已取消' "
+            + "and s.arriveTime = (select max(s2.arriveTime) from Schedule s2 "
+            + "where s2.shipId = s.shipId and s2.status <> '已取消' and s2.arriveTime <= :now)")
+    List<Schedule> findLatestArrivedBefore(@Param("shipIds") Collection<Long> shipIds, @Param("now") LocalDateTime now);
+
+    /** 港口空闲船只与实时态势图用：每艘船最早一次尚未发船班次（未删除、非已取消）。 */
+    @Query("select s from Schedule s where s.shipId in :shipIds and s.status <> '已取消' "
+            + "and s.departTime = (select min(s2.departTime) from Schedule s2 "
+            + "where s2.shipId = s.shipId and s2.status <> '已取消' and s2.departTime > :now)")
+    List<Schedule> findEarliestUpcomingAfter(@Param("shipIds") Collection<Long> shipIds, @Param("now") LocalDateTime now);
+
+    /** 港口空闲船只排班时段冲突用：与 existsOverlapping 同口径（含已取消但未删除的班次）。 */
+    @Query("select distinct s.shipId from Schedule s where s.shipId in :shipIds "
+            + "and s.departTime < :arriveTime and s.arriveTime > :departTime")
+    List<Long> findShipIdsOverlapping(@Param("shipIds") Collection<Long> shipIds,
+                                      @Param("departTime") LocalDateTime departTime,
+                                      @Param("arriveTime") LocalDateTime arriveTime);
+
+    /** 实时航线图近期可售班次用：取售票中且尚未发船的班次，按发船时间升序。 */
+    @Query("select s from Schedule s where s.status = '售票中' and s.departTime > :now "
+            + "order by s.departTime asc, s.id asc")
+    List<Schedule> findOnSaleUpcoming(@Param("now") LocalDateTime now);
 
     /** 状态推进用：待发布 → 售票中。条件更新保证并发下只有一方改到行。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true)

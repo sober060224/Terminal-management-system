@@ -89,4 +89,16 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
     /** 检票统计用：统计某班次处于给定状态集合的票数。 */
     long countByScheduleIdAndStatusIn(Long scheduleId, Collection<String> statuses);
+
+    /** 批量按班次统计已检票/已完成票数（售票员实时航线态势用）。 */
+    interface ScheduleCount {
+        Long getScheduleId();
+
+        long getTotal();
+    }
+
+    @Query("select t.scheduleId as scheduleId, count(t) as total from Ticket t "
+            + "where t.scheduleId in :scheduleIds and t.status in ('已检票', '已完成') "
+            + "group by t.scheduleId")
+    List<ScheduleCount> countCheckedInByScheduleIds(@Param("scheduleIds") Collection<Long> scheduleIds);
 }

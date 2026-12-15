@@ -129,7 +129,94 @@ body {
     outline-offset: 2px;
 }
 
+/* Element Plus 复合输入控件由外层圆角容器统一承接焦点轮廓，避免内层原生 input 绘出错位直角框 */
+.el-input__inner:focus-visible,
+.el-select__input:focus-visible,
+.el-range-input:focus-visible,
+.el-radio-button__original-radio:focus-visible,
+.el-checkbox__original:focus-visible,
+.el-switch__input:focus-visible {
+    outline: none;
+}
+
+.el-input__wrapper:has(.el-input__inner:focus-visible),
+.el-select__wrapper:focus-visible,
+.el-select__wrapper:has(.el-select__input:focus-visible),
+.el-date-editor.el-input__wrapper:has(input:focus-visible),
+.el-textarea__inner:focus-visible,
+.el-radio-button:has(.el-radio-button__original-radio:focus-visible) .el-radio-button__inner {
+    outline: 2px solid var(--ferry-brand-primary);
+    outline-offset: 1px;
+}
+
+.el-input__wrapper:has(.el-input__inner:focus-visible),
+.el-select__wrapper:focus-visible,
+.el-select__wrapper:has(.el-select__input:focus-visible),
+.el-date-editor.el-input__wrapper:has(input:focus-visible),
+.el-textarea__inner:focus-visible {
+    box-shadow: 0 0 0 1px var(--ferry-brand-primary) inset;
+}
+
 /* 表格、描述列表与指标卡数值等宽对齐 */
+
+/* 全站核心信息醒目视觉层级（对标 12306 高对比度主次分层） */
+.route-hero {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 16px;
+    font-weight: 800;
+    color: #0F172A;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+.route-hero-lg {
+    font-size: 20px;
+}
+
+.route-hero-arrow {
+    color: var(--ferry-primary);
+    font-weight: 800;
+}
+
+.time-hero {
+    font-size: 22px;
+    font-weight: 800;
+    color: #0F172A;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.time-hero-sm {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0F172A;
+    font-variant-numeric: tabular-nums;
+}
+
+.day-plus {
+    display: inline-block;
+    margin-left: 2px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #D97706;
+    vertical-align: super;
+    line-height: 1;
+}
+
+.money-hero {
+    font-size: 17px;
+    font-weight: 800;
+    color: #D97706;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.money-hero-lg {
+    font-size: 22px;
+}
 .el-table .cell,
 .el-descriptions__content,
 .el-statistic__number,

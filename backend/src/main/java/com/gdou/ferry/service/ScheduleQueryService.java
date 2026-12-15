@@ -125,7 +125,9 @@ public class ScheduleQueryService {
             m.put("routeName", route == null ? null : route.getRouteName());
             m.put("startPort", route == null ? null : route.getStartPort());
             m.put("endPort", route == null ? null : route.getEndPort());
+            m.put("durationMin", route == null ? null : route.getDurationMin());
             m.put("shipName", ship == null ? null : ship.getShipName());
+            m.put("shipType", ship == null ? null : ship.getShipType());
             // 余票按座位表实时统计：座位表是占用状态的唯一事实来源（ADR-0003），
             // 不读 schedule.sold_seats，避免该冗余列与座位表脱节后算错。
             // 已售 + 未过期的锁定都算占用，与 v_schedule_remaining 同口径；

@@ -282,6 +282,19 @@ try {
     console.log('  INFO 可选对话框检查跳过: ' + (e && e.message ? e.message : e))
 }
 
+// ---------- 三端实时航线图权限与渲染验证（§8.7.2 / §8.7.3） ----------
+console.log('\n[售票端航线态势] #/seller/ports')
+await page.goto(`${BASE}/#/seller/ports`, { waitUntil: 'networkidle' })
+await page.waitForTimeout(700)
+check('售票端航线态势渲染地图 SVG', (await page.locator('.port-map svg').count()) >= 1, true)
+await page.screenshot({ path: path.join(SHOTS, 'm2-08-seller-ports.png'), fullPage: true })
+
+console.log('\n[乘客端航线地图] #/ports')
+await page.goto(`${BASE}/#/ports`, { waitUntil: 'networkidle' })
+await page.waitForTimeout(700)
+check('乘客端航线地图渲染地图 SVG', (await page.locator('.port-map svg').count()) >= 1, true)
+await page.screenshot({ path: path.join(SHOTS, 'm2-09-passenger-ports.png'), fullPage: true })
+
 check('浏览器无 JS 报错 / 无 >=400 响应', errors, [])
 
 await browser.close()

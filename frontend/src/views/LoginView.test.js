@@ -131,6 +131,30 @@ describe('LoginView', () => {
         expect(mocks.push).toHaveBeenCalledWith('/my-orders')
     })
 
+    it('从根路径 redirect=/ 登录时，管理员与售票员落回各自工作台而非乘客页', async () => {
+        mocks.route.query.redirect = '/'
+        mocks.role = 'ADMIN'
+        mountPage()
+        await flushPromises()
+        await fillForm('admin', 'admin123')
+        await submitForm()
+        expect(mocks.push).toHaveBeenLastCalledWith('/admin')
+
+        mocks.role = 'SELLER'
+        await submitForm()
+        expect(mocks.push).toHaveBeenLastCalledWith('/seller')
+    })
+
+    it('管理员携带明确管理端深链 redirect 时按深链回跳', async () => {
+        mocks.route.query.redirect = '/admin/reports'
+        mocks.role = 'ADMIN'
+        mountPage()
+        await flushPromises()
+        await fillForm('admin', 'admin123')
+        await submitForm()
+        expect(mocks.push).toHaveBeenCalledWith('/admin/reports')
+    })
+
     it('登录失败时展示错误 alert', async () => {
         mocks.login.mockRejectedValue(new Error('账号或密码错误'))
         mountPage()

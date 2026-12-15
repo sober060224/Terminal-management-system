@@ -16,7 +16,7 @@ import {
     normalizePhone,
     presetOptionsFor
 } from '../../utils/presetPassengers'
-import { formatDateTime, formatMoney } from '../../utils/format'
+import { formatDateTime, formatMoney, formatRouteParts, formatRouteTitle } from '../../utils/format'
 import SeatMap from '../../components/SeatMap.vue'
 
 const route = useRoute()
@@ -310,12 +310,12 @@ onBeforeUnmount(() => {
 
         <section v-if="schedule" class="trip-summary">
             <div class="trip-route">
-                <div v-if="schedule.startPort && schedule.endPort" class="trip-endpoints">
-                    <strong>{{ schedule.startPort }}</strong>
-                    <span>→</span>
-                    <strong>{{ schedule.endPort }}</strong>
+                <div class="trip-endpoints">
+                    <strong>{{ formatRouteParts(schedule.startPort, schedule.endPort, schedule.routeName).from }}</strong>
+                    <span v-if="formatRouteParts(schedule.startPort, schedule.endPort, schedule.routeName).to">→</span>
+                    <strong v-if="formatRouteParts(schedule.startPort, schedule.endPort, schedule.routeName).to">{{ formatRouteParts(schedule.startPort, schedule.endPort, schedule.routeName).to }}</strong>
                 </div>
-                <div class="trip-route-name">{{ schedule.routeName || '—' }}</div>
+                <div class="trip-policy">开航前 >2h 免手续费退票 · ≤2h 扣 20% · >1h 可改签</div>
             </div>
             <div class="trip-facts">
                 <div class="trip-fact">
@@ -547,6 +547,12 @@ onBeforeUnmount(() => {
     margin-top: 4px;
     color: rgba(248, 252, 255, 0.72);
     font-size: 12px;
+}
+
+.trip-policy {
+    margin-top: 6px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.88);
 }
 
 .trip-facts {

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { sellerCheckInApi } from '../../api'
-import { formatDateTime } from '../../utils/format'
+import { formatDateTime, formatRouteTitle } from '../../utils/format'
 import { canGoSell, layoutPath } from '../../utils/layoutPaths'
 import {
     INPUT_MODES,
@@ -361,7 +361,9 @@ onBeforeUnmount(() => {
         </div>
 
         <el-descriptions v-if="selectedSchedule" :column="3" border size="small" class="schedule-summary">
-            <el-descriptions-item label="航线">{{ selectedSchedule.routeName || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="航线">
+                <span class="route-hero">{{ formatRouteTitle(selectedSchedule.startPort, selectedSchedule.endPort, selectedSchedule.routeName) }}</span>
+            </el-descriptions-item>
             <el-descriptions-item label="船舶">{{ selectedSchedule.shipName || '—' }}</el-descriptions-item>
             <el-descriptions-item label="发船时间">{{ formatDateTime(selectedSchedule.departTime) }}</el-descriptions-item>
             <el-descriptions-item label="到达时间">{{ formatDateTime(selectedSchedule.arriveTime) }}</el-descriptions-item>
@@ -372,7 +374,15 @@ onBeforeUnmount(() => {
             </el-descriptions-item>
             <el-descriptions-item label="检票概况">
                 <span v-if="summaryLoading">加载中…</span>
-                <span v-else-if="summary">总 {{ summary.totalSold }} / 已检 {{ summary.checkedInCount }} / 未检 {{ summary.uncheckedCount }}</span>
+                <div v-else-if="summary" class="checkin-summary-cell">
+                    <span>总 <strong>{{ summary.totalSold }}</strong> / 已检 <strong>{{ summary.checkedInCount }}</strong> / 未检 <strong>{{ summary.uncheckedCount }}</strong></span>
+                    <el-progress
+                        v-if="summary.totalSold > 0"
+                        :percentage="Math.min(100, Math.round((summary.checkedInCount * 100) / summary.totalSold))"
+                        :stroke-width="6"
+                        style="width: 120px"
+                    />
+                </div>
                 <span v-else class="muted">{{ summaryError || '—' }}</span>
             </el-descriptions-item>
         </el-descriptions>

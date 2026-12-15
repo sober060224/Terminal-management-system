@@ -7,6 +7,7 @@ import com.gdou.ferry.dto.AdminForms;
 import com.gdou.ferry.dto.AdminViews;
 import com.gdou.ferry.dto.PageView;
 import com.gdou.ferry.entity.Route;
+import com.gdou.ferry.repository.RouteFareRepository;
 import com.gdou.ferry.repository.RouteRepository;
 import com.gdou.ferry.repository.ScheduleRepository;
 import org.springframework.data.domain.Page;
@@ -39,15 +40,18 @@ public class RouteService {
     static final List<String> UNFINISHED_STATUSES = List.of("待发布", "售票中");
 
     private final RouteRepository routeRepository;
+    private final RouteFareRepository routeFareRepository;
     private final ScheduleRepository scheduleRepository;
     private final ConfigLock configLock;
     private final ScheduleViewAssembler viewAssembler;
 
     public RouteService(RouteRepository routeRepository,
+                        RouteFareRepository routeFareRepository,
                         ScheduleRepository scheduleRepository,
                         ConfigLock configLock,
                         ScheduleViewAssembler viewAssembler) {
         this.routeRepository = routeRepository;
+        this.routeFareRepository = routeFareRepository;
         this.scheduleRepository = scheduleRepository;
         this.configLock = configLock;
         this.viewAssembler = viewAssembler;
@@ -130,6 +134,10 @@ public class RouteService {
         }
         route.setDeleted(route.getId());
         routeRepository.save(route);
+        routeFareRepository.findByRouteId(id).ifPresent(fare -> {
+            fare.setDeleted(fare.getId());
+            routeFareRepository.save(fare);
+        });
     }
 
     private Route load(Long id) {
