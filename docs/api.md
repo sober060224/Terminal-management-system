@@ -1236,6 +1236,87 @@ DELETE /api/admin/schedules/{id}
 | `NOT_FOUND` | 404 | 航线不存在 / 船舶不存在 / 班次不存在 |
 | `CONFLICT` | 409 | 航线名称已存在 / 船舶名称已存在 / 该航线还有未完成班次，不能删除 / 该航线已有历史班次，请改为停运 / 该航线已有班次，不能修改航程时长 / 该船舶还有未完成班次，不能删除 / 该船舶已有历史班次，请将状态改为停用 / 该船舶已有班次，不能修改总座位数 / 该船舶在该时段已有班次 / 航线已停运，不能新建班次 / 该船舶当前状态不是正常，不能新建班次 / 班次已发船或已关闭，不能修改 / 班次已到发船时间，不能修改 / 班次已售票，不能修改发船时间或船舶 / 班次已有售票记录，不能更换船舶 / 发船时间不能早于当前时间 / 班次不在待发布状态，不能发布 / 发船时间已过，不能发布 / 只有待发布或售票中的班次可以取消 / 已发船的班次不能取消 / 已发船或已完成的班次不能删除 / 售票中的班次不能删除，请先取消班次 / 该班次还有未完成订单，请先取消班次 |
 | `FORBIDDEN` | 403 | 当前角色没有执行该操作的权限 |
+| `FORBIDDEN` | 403 | 当前角色没有执行该操作的权限 |
+
+### 8.7 港口空闲船只（排班辅助）
+
+`GET /api/admin/ports/idle-ships?port=&departTime=&arriveTime=`
+
+只读的调度辅助视图：管理员在排班前查看各港口有哪些空闲船只、哪些船被占用或在途。**不新增表、不写库、不改变任何排班校验**。
+
+查询参数：
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `port` | 否 | 只看某个港口，精确匹配 `route.start_port` / `route.end_port` |
+| `departTime` | 否 | 计划发船时间，ISO 本地时间；与 `arriveTime` 必须同时提供 |
+| `arriveTime` | 否 | 计划到达时间，ISO 本地时间；必须晚于 `departTime` |
+
+位置推导口径（只看未删除、状态不是 `已取消` 的班次）：
+
+1. 当前时间落在 `[departTime, arriveTime)` → `IN_TRANSIT`（在途），`port` 为 `null`，带 `progressPercent`（0–100）；
+2. 否则取最近一次 `arriveTime <= now` 的班次 → 位于该航线 `end_port`；
+3. 否则取最早一次 `departTime > now` 的班次 → 位于该航线 `start_port`；
+4. 没有任何有效班次 → `UNLOCATED`（未定位）。
+
+是否空闲（`idle = true`）：位置为 `AT_PORT`、船状态为「正常」，且传了 `departTime`/`arriveTime` 时，该时段内没有与该船任何未删除班次重叠（与 8.4.3 / 8.4.8 的区间重叠判定同口径，已取消但未删除的班次也参与占位）。`busyReason` 说明不可用原因。
+
+响应示例：
+
+```json
+{
+  "success": true,
+  "message": "查询成功",
+  "data": {
+    "asOf": "2026-12-15T13:30:00",
+    "windowFrom": null,
+    "windowTo": null,
+    "ports": [
+      {
+        "port": "广州港",
+        "idleCount": 1,
+        "idleShips": [
+          {
+            "id": 1,
+            "shipName": "粤港01",
+            "shipType": "高速船",
+            "totalSeats": 120,
+            "status": "正常",
+            "locationType": "AT_PORT",
+            "port": "广州港",
+            "idle": true,
+            "busyReason": null,
+            "routeId": 1,
+            "routeName": "广州-香港",
+            "startPort": "广州港",
+            "endPort": "香港港",
+            "departTime": "2026-12-16T08:00:00",
+            "arriveTime": "2026-12-16T10:00:00",
+            "progressPercent": null
+          }
+        ],
+        "busyShips": []
+      }
+    ],
+    "inTransit": [],
+    "unlocated": [],
+    "routes": [
+      {
+        "id": 1,
+        "routeName": "广州-香港",
+        "startPort": "广州港",
+        "endPort": "香港港",
+        "durationMin": 120,
+        "status": "正常"
+      }
+    ]
+  }
+}
+```
+
+参数错误（只传了其中一个时间，或到达时间不晚于发船时间）返回 400 `VALIDATION_ERROR`。
+
+> 说明：当前没有港口坐标表，因此「位置」是按航线起止港和班次时间推导的调度示意位置，不是 GPS/地图坐标；管理端「港口空闲船只」页的示意图同样按航线关系自动排布。
 
 ---
 

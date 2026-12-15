@@ -57,6 +57,11 @@ export const adminShipApi = {
     remove: (id) => request.delete(`/admin/ships/${id}`)
 }
 
+// 港口空闲船只（docs/api.md §8.7）：只读调度辅助数据，位置由航线与班次推导
+export const adminPortApi = {
+    idleShips: (params, { signal } = {}) => request.get('/admin/ports/idle-ships', { params, signal })
+}
+
 export const adminScheduleApi = {
     list: (params, { signal } = {}) => request.get('/admin/schedules', { params, signal }),
     detail: (id) => request.get(`/admin/schedules/${id}`),

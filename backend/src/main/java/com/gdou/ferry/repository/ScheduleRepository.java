@@ -74,6 +74,10 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
     /** 该船舶下是否有过任何班次（含历史）：删除船舶、改座位数的守卫。 */
     boolean existsByShipId(Long shipId);
 
+    /** 港口空闲船只看板用：一次取回多艘船的全部未删除班次，按发船时间升序。 */
+    @Query("select s from Schedule s where s.shipId in :shipIds order by s.departTime asc, s.id asc")
+    List<Schedule> findByShipIdInOrderByDepartTimeAsc(@Param("shipIds") Collection<Long> shipIds);
+
     /** 状态推进用：待发布 → 售票中。条件更新保证并发下只有一方改到行。 */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Schedule s set s.status = '售票中' where s.id = :id and s.status = '待发布'")

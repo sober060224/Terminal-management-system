@@ -14,6 +14,7 @@ import {
     Document,
     Guide,
     List,
+    Location,
     Menu,
     Ship,
     Tickets,
@@ -26,7 +27,7 @@ import './styles/main.css'
 
 const app = createApp(App)
 
-// 图标按实测白名单注册（navigation.js 的 13 个菜单图标 + LayoutShell.vue 的 ArrowDown / Menu），
+// 图标按实测白名单注册（navigation.js 的 14 个菜单图标 + LayoutShell.vue 的 ArrowDown / Menu），
 // 保留动态字符串 <component :is="m.icon"/> 渲染能力，避免把未使用的图标打进入口包。
 const REGISTERED_ICONS = {
     ArrowDown,
@@ -39,6 +40,7 @@ const REGISTERED_ICONS = {
     Document,
     Guide,
     List,
+    Location,
     Menu,
     Ship,
     Tickets,

@@ -74,7 +74,8 @@ check('管理员登录后落 /admin', (await page.evaluate(() => window.location
 const pages = [
     { hash: '#/admin/routes', keyword: '航线', label: '航线管理', shot: 'm2-01-routes.png' },
     { hash: '#/admin/ships', keyword: '船舶', label: '船舶管理', shot: 'm2-02-ships.png' },
-    { hash: '#/admin/schedules', keyword: '班次', label: '班次管理', shot: 'm2-03-schedules.png' }
+    { hash: '#/admin/schedules', keyword: '班次', label: '班次管理', shot: 'm2-03-schedules.png' },
+    { hash: '#/admin/ports', keyword: '港口', label: '港口空闲船只', shot: 'm2-06-idle-ships.png' }
 ]
 
 for (const p of pages) {
@@ -93,6 +94,15 @@ for (const p of pages) {
 
     await page.screenshot({ path: path.join(SHOTS, p.shot), fullPage: true })
 }
+
+// ---------- 港口空闲船只页（§8.7）：分组表 + 示意地图 ----------
+console.log('\n[港口空闲船只] #/admin/ports 地图')
+await page.goto(`${BASE}/#/admin/ports`, { waitUntil: 'networkidle' })
+await page.waitForTimeout(800)
+check('港口空闲船只页渲染示意地图 SVG', (await page.locator('.port-map svg').count()) >= 1, true)
+const mapLegend = (await page.locator('.port-map .legend').innerText().catch(() => '')).trim()
+check('示意图图例含「空闲可排班」', mapLegend.includes('空闲可排班'), true)
+check('示意图图例含「在途」', mapLegend.includes('在途'), true)
 
 // ---------- 班次详情页（P1-2 回归防线：契约是 data = {schedule, seats} 嵌套） ----------
 // 前端若按扁平读取（data.id / data.routeName ...），详情页字段会长成空文本，下面的非空断言必须失败。
