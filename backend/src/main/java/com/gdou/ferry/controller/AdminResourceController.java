@@ -4,8 +4,10 @@ import com.gdou.ferry.common.Result;
 import com.gdou.ferry.dto.AdminForms;
 import com.gdou.ferry.dto.AdminViews;
 import com.gdou.ferry.dto.PageView;
+import com.gdou.ferry.dto.PortViews;
 import com.gdou.ferry.service.AdminScheduleService;
 import com.gdou.ferry.service.RouteService;
+import com.gdou.ferry.service.ShipAvailabilityService;
 import com.gdou.ferry.service.ShipService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 模块二：航线与班次管理（管理员专属）。
@@ -34,13 +37,16 @@ public class AdminResourceController {
     private final RouteService routeService;
     private final ShipService shipService;
     private final AdminScheduleService adminScheduleService;
+    private final ShipAvailabilityService shipAvailabilityService;
 
     public AdminResourceController(RouteService routeService,
                                    ShipService shipService,
-                                   AdminScheduleService adminScheduleService) {
+                                   AdminScheduleService adminScheduleService,
+                                   ShipAvailabilityService shipAvailabilityService) {
         this.routeService = routeService;
         this.shipService = shipService;
         this.adminScheduleService = adminScheduleService;
+        this.shipAvailabilityService = shipAvailabilityService;
     }
 
     // ---------------------------------------------------------------- 航线
@@ -107,6 +113,20 @@ public class AdminResourceController {
     public Result<Void> deleteShip(@PathVariable Long id) {
         shipService.delete(id);
         return Result.ok("删除船舶成功", null);
+    }
+
+    /**
+     * 各港口空闲船只（docs/api.md §8.7）：只读的排班辅助视图。
+     * 可选传入排班时段，判断该船在该时段内是否还有其它班次占用。
+     */
+    @GetMapping("/ports/idle-ships")
+    public Result<PortViews.PortIdleShipsView> portIdleShips(
+            @RequestParam(required = false) String port,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime departTime,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime arriveTime) {
+        return Result.ok(shipAvailabilityService.idleShips(port, departTime, arriveTime));
     }
 
     // ---------------------------------------------------------------- 班次

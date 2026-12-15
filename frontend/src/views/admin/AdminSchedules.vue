@@ -514,6 +514,7 @@ onBeforeUnmount(() => {
             <div class="head">
                 <h2 class="page-title">班次管理</h2>
                 <div class="head-actions">
+                    <el-button @click="router.push('/admin/ports')">港口空闲船只</el-button>
                     <el-button @click="openBatch">批量生成</el-button>
                     <el-button type="primary" @click="openCreate">新增班次</el-button>
                 </div>

@@ -846,6 +846,46 @@ def main():
     else:
         failures.append("重新排班没有返回 id，跳过只改票价用例")
 
+    # 7.6 港口空闲船只（§8.7）：只读调度视图，位置由班次推导，可选时段占用
+    print("\n[8] 港口空闲船只：位置推导 / 时段占用 / 参数校验")
+    st, body = admin.get_json("/api/admin/ports/idle-ships")
+    check_status("空闲船只查询 200", st, body, 200)
+    idle = (body.get("data") or {}) if isinstance(body, dict) else {}
+    check("空闲船只返回 asOf", bool(idle.get("asOf")), True, body)
+    check("空闲船只返回港口分组", isinstance(idle.get("ports"), list) and len(idle.get("ports")) > 0, True, body)
+    idle_ports = [p.get("port") for p in idle.get("ports", [])]
+    check("空闲船只端口含验收出发港", "验收出发港" in idle_ports, True, body)
+    check("空闲船只端口含验收到达港", "验收到达港" in idle_ports, True, body)
+
+    st, body = admin.get_json("/api/admin/ports/idle-ships?port=" + urllib.parse.quote("验收出发港"))
+    check_status("按港口过滤 200", st, body, 200)
+    groups = ((body.get("data") or {}).get("ports") or []) if isinstance(body, dict) else []
+    check("按港口过滤只返回该港口", [g.get("port") for g in groups], ["验收出发港"], body)
+    start_group = groups[0] if groups else {}
+    check("空闲分组 idleCount 与列表长度一致",
+          start_group.get("idleCount"), len(start_group.get("idleShips") or []), body)
+    idle_ships = start_group.get("idleShips") or []
+    check("空闲船都满足在港/空闲/港口字段",
+          all(s.get("locationType") == "AT_PORT" and s.get("port") == "验收出发港"
+              and s.get("idle") is True for s in idle_ships), True, body)
+
+    # s_reborn 已在该时段占用 ship_id：同一时段再查时它必须从空闲移到 busyShips
+    window_from = iso(depart_del)
+    window_to = iso(depart_del + timedelta(minutes=30))
+    st, body = admin.get_json(
+        "/api/admin/ports/idle-ships?port=" + urllib.parse.quote("验收出发港")
+        + "&departTime=" + window_from + "&arriveTime=" + window_to)
+    check_status("按时段查询空闲船只 200", st, body, 200)
+    groups = ((body.get("data") or {}).get("ports") or []) if isinstance(body, dict) else []
+    busy_ids = [s.get("id") for s in ((groups[0] if groups else {}).get("busyShips") or [])]
+    check("时段内已有班次的船不再空闲", ship_id in busy_ids, True, body)
+
+    st, body = admin.get_json("/api/admin/ports/idle-ships?departTime=" + window_from)
+    check_status("只传发船时间 400", st, body, 400)
+    st, body = admin.get_json(
+        "/api/admin/ports/idle-ships?departTime=" + window_from + "&arriveTime=" + window_from)
+    check_status("到达时间不晚于发船时间 400", st, body, 400)
+
     return 0 if not failures else 1
 
 
