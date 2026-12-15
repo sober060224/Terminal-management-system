@@ -15,7 +15,7 @@ const MENU_ITEMS = [
     { path: '/seller/check-ins', title: '检票记录', icon: 'Tickets', roles: ['SELLER'] },
     { path: '/seller/performance', title: '个人业绩', icon: 'TrendCharts', roles: ['SELLER'] },
     // 管理员已有 /admin/schedules 查看班次，不再走乘客端首页
-    { path: '/', title: '查询班次', icon: 'Van', roles: ['PASSENGER'] },
+    { path: '/', title: '查询班次', icon: 'Compass', roles: ['PASSENGER'] },
     { path: '/my-orders', title: '我的船票', icon: 'Document', roles: ['PASSENGER'] },
     // 常用乘客是辅助入口，排在各角色主业务入口之后
     { path: '/seller/presets', title: '常用乘客', icon: 'Avatar', roles: ['SELLER'] },

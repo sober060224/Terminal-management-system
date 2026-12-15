@@ -8,6 +8,7 @@ import {
     Calendar,
     CircleCheck,
     CirclePlus,
+    Compass,
     DataAnalysis,
     Document,
     Guide,
@@ -16,8 +17,7 @@ import {
     Ship,
     Tickets,
     TrendCharts,
-    UserFilled,
-    Van
+    UserFilled
 } from '@element-plus/icons-vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -38,6 +38,7 @@ const ICONS = {
     Calendar,
     CircleCheck,
     CirclePlus,
+    Compass,
     DataAnalysis,
     Document,
     Guide,
@@ -46,8 +47,7 @@ const ICONS = {
     Ship,
     Tickets,
     TrendCharts,
-    UserFilled,
-    Van
+    UserFilled
 }
 
 const origMatchMedia = window.matchMedia
@@ -85,7 +85,7 @@ function mountShell(role = 'PASSENGER', mobile = false) {
             stubs: { RouterView: { template: '<div class="view-stub" />' } }
         }
     })
-    return { wrapper, setMobile }
+    return { wrapper, setMobile, store }
 }
 
 beforeEach(() => {
@@ -132,5 +132,33 @@ describe('AUD-A4-001 LayoutShell 响应式抽屉导航', () => {
         routeState.path = '/my-orders'
         await nextTick()
         expect(toggle.attributes('aria-expanded')).toBe('false')
+    })
+
+    it('顶栏展示角色工作台、当前页标题与用户名首字头像', () => {
+        const cases = [
+            { role: 'PASSENGER', workspace: '乘客工作台', roleName: '乘客' },
+            { role: 'SELLER', workspace: '售票工作台', roleName: '售票员' },
+            { role: 'ADMIN', workspace: '管理工作台', roleName: '系统管理员' }
+        ]
+        for (const item of cases) {
+            const { wrapper: w } = mountShell(item.role, false)
+            expect(w.find('.workspace-label').text()).toBe(item.workspace)
+            expect(w.find('.crumb').text()).toBe('查询班次')
+            expect(w.find('.user-name').text()).toBe('测试用户')
+            expect(w.find('.user-role-tag').text()).toBe(item.roleName)
+            expect(w.find('.user-avatar').text()).toBe('测')
+            expect(w.find('.user-avatar').attributes('aria-hidden')).toBe('true')
+            w.unmount()
+            wrapper = null
+        }
+    })
+
+    it('缺少用户资料时头像和名称回退为访客', async () => {
+        const { wrapper: w, store } = mountShell('PASSENGER', false)
+        store.profile = null
+        await nextTick()
+        expect(w.find('.user-name').text()).toBe('访客')
+        expect(w.find('.user-avatar').text()).toBe('访')
+        expect(w.find('.user-role-tag').text()).toBe('乘客')
     })
 })

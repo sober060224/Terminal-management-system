@@ -40,7 +40,7 @@ describe('navigation', () => {
 
     it('乘客看到查询和我的船票', () => {
         expect(withoutRoles(navigationFor('PASSENGER'))).toEqual([
-            { path: '/', title: '查询班次', icon: 'Van' },
+            { path: '/', title: '查询班次', icon: 'Compass' },
             { path: '/my-orders', title: '我的船票', icon: 'Document' },
             { path: '/presets', title: '常用乘客', icon: 'Avatar' }
         ])
